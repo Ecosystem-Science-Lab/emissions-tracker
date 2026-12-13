@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -177,4 +177,11 @@ test("command line: report stops on an option that a built-in source does not ac
   const dir = await mkdtemp(join(tmpdir(), "el-opt-"));
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "air-travel", path: "data/travel.json" }] }));
   await assert.rejects(main(["report", "--config", join(dir, "emissions-tracker.json")], () => {}), /"air-travel" does not accept the option "path"\. It accepts: key, label, file/);
+});
+
+test("command line: collect stops on an option that the AI use source does not accept, before it writes a file", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-opt-"));
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ match: "no-project-has-this-name", sources: [{ module: "ai-use", folder: "private-ai" }] }));
+  await assert.rejects(main(["collect", "--config", join(dir, "emissions-tracker.json")], () => {}), /"ai-use" does not accept the option "folder"\. It accepts: key, label, dir/);
+  assert.deepEqual(await readdir(dir), ["emissions-tracker.json"]);
 });

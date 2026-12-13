@@ -18,6 +18,7 @@ import { endpoints, loadMachineConfig, loadProjectConfig, machineHome, sourceOpt
 import { buildReport, publicReport } from "../src/report/build.mjs";
 import { renderHtml } from "../src/report/html.mjs";
 import { startServer } from "../src/collector/node-server.mjs";
+import { BUILTIN_SOURCES, checkOptions } from "../src/sources/index.mjs";
 import { readJsonlDir } from "../src/util/files.mjs";
 
 const HELP = `emissions-tracker: record AI use and travel, and report the emissions.
@@ -128,13 +129,21 @@ function unplacedNote(summary, say) {
 
 async function collect(opts, say) {
   const { machine, project } = await context(opts);
+  aiOptions(project);
   const agents = await loadAgents(project.agents, project.baseDir);
   const { found, report } = await gather({ match: matchOf(opts, machine, project), since: sinceOf(opts), tools: toolsOf(opts), agents });
   await saveCalls(found, report, project, opts, say);
 }
 
-async function saveCalls(found, report, project, opts, say) {
+/** The options of the project's ai-use source. A renamed or misspelled option stops the command before it writes a file. */
+function aiOptions(project) {
   const ai = sourceOptions(project, "ai-use") ?? {};
+  checkOptions(BUILTIN_SOURCES["ai-use"], ai, "ai-use");
+  return ai;
+}
+
+async function saveCalls(found, report, project, opts, say) {
+  const ai = aiOptions(project);
   const dir = resolve(opts.dir && opts.dir !== true ? String(opts.dir) : join(project.baseDir, ai.dir ?? "data/ai-use"));
   const { added, file } = await writeRecords(found, { dir, label: opts.label ?? hostname() });
   const factors = await loadAiFactors(ai.factors ? resolve(project.baseDir, ai.factors) : null, ai.modelClasses, ai.region);
