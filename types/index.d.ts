@@ -1,4 +1,4 @@
-// Type declarations for the public API of emissions-ledger.
+// Type declarations for the public API of emissions-tracker.
 
 export type Range = { low: number; central: number; high: number };
 export type MonthMap = Record<string, Range>;

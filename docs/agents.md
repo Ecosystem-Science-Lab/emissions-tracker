@@ -4,10 +4,10 @@
 |---|---|---|---|
 | Claude Code, terminal and desktop app | Telemetry, one event per model request | `~/.claude/projects` | `env` block of `~/.claude/settings.json` |
 | Gemini CLI | Telemetry, one event per model request | `~/.gemini/tmp` | `telemetry` block of `~/.gemini/settings.json` |
-| Codex, CLI and IDE extension | After each turn its notify hook runs `emissions-ledger push` | `~/.codex/sessions`, `~/.codex/archived_sessions` | `notify` in `~/.codex/config.toml` |
-| Antigravity CLI (`agy`) | Its status line runs `emissions-ledger statusline`, which records each response; the next push sends it | `~/.emissions-ledger/antigravity.jsonl` | `statusLine` in `~/.gemini/antigravity-cli/settings.json` |
+| Codex, CLI and IDE extension | After each turn its notify hook runs `emissions-tracker push` | `~/.codex/sessions`, `~/.codex/archived_sessions` | `notify` in `~/.codex/config.toml` |
+| Antigravity CLI (`agy`) | Its status line runs `emissions-tracker statusline`, which records each response; the next push sends it | `~/.emissions-tracker/antigravity.jsonl` | `statusLine` in `~/.gemini/antigravity-cli/settings.json` |
 
-`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move the Claude Code and Codex folders as they do for the agents themselves. `EMISSIONS_LEDGER_HOME` moves `~/.emissions-ledger`.
+`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move the Claude Code and Codex folders as they do for the agents themselves. `EMISSIONS_TRACKER_HOME` moves `~/.emissions-tracker`.
 
 # Settings Written by Setup
 
@@ -35,16 +35,16 @@
 **Codex**, at the top of `~/.codex/config.toml`:
 
 ```toml
-notify = ["<node>", "<install path>/bin/emissions-ledger.mjs", "push", "--quiet", "--recent", "48"]
+notify = ["<node>", "<install path>/bin/emissions-tracker.mjs", "push", "--quiet", "--recent", "48"]
 ```
 
 Codex allows one notify command. If one is already set, setup leaves it and tells you; add the push command to your own script.
 
-**Antigravity**: its `statusLine` command is pointed at `emissions-ledger statusline`. A status line you had before is kept in `~/.emissions-ledger/config.json`, still shown, and restored by `setup --remove`.
+**Antigravity**: its `statusLine` command is pointed at `emissions-tracker statusline`. A status line you had before is kept in `~/.emissions-tracker/config.json`, still shown, and restored by `setup --remove`.
 
-Codex and Antigravity run the command from where emissions-ledger is installed. Run setup again if you move it.
+Codex and Antigravity run the command from where emissions-tracker is installed. Run setup again if you move it.
 
-**In each repository**, `emissions-ledger tag --project <name>` writes:
+**In each repository**, `emissions-tracker tag --project <name>` writes:
 
 ```text
 .claude/settings.json   { "env": { "OTEL_RESOURCE_ATTRIBUTES": "project=<name>" } }

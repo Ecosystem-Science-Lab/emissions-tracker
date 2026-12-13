@@ -4,7 +4,7 @@ name: Emissions report
 on:
   push:
     branches: [main]
-    paths: ["data/**", "emissions-ledger.json"]
+    paths: ["data/**", "emissions-tracker.json"]
   schedule:
     - cron: "17 6 1 * *" # monthly, so the report date and the months move on
   workflow_dispatch:
@@ -22,8 +22,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: npm install -g github:Ecosystem-Science-Lab/emissions-ledger
-      - run: mkdir -p site && emissions-ledger report --html site/index.html --json site/report.json
+      - run: npm install -g github:Ecosystem-Science-Lab/emissions-tracker
+      - run: mkdir -p site && emissions-tracker report --html site/index.html --json site/report.json
       - uses: actions/upload-pages-artifact@v3
         with: { path: site }
       - id: deploy

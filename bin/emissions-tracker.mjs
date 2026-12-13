@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Command line for emissions-ledger. Run `emissions-ledger help`.
+// Command line for emissions-tracker. Run `emissions-tracker help`.
 import { realpathSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
@@ -17,18 +17,18 @@ import { renderHtml } from "../src/report/html.mjs";
 import { startServer } from "../src/collector/node-server.mjs";
 import { readJsonlDir } from "../src/util/files.mjs";
 
-const HELP = `emissions-ledger: record AI use and travel, and report the emissions.
+const HELP = `emissions-tracker: record AI use and travel, and report the emissions.
 
-Usage: emissions-ledger <command> [options]
+Usage: emissions-tracker <command> [options]
 
 Recording AI use on a machine
   collect     Read the agents' local files and add the calls to a ledger file.
                 --label <name>    ledger file name (default: this computer's name)
-                --dir <path>      AI ledger directory (default: aiLedgerDir in emissions-ledger.json)
+                --dir <path>      AI ledger directory (default: aiLedgerDir in emissions-tracker.json)
   push        Read the agents' local files and send new calls to the collector.
   setup       Point Claude Code, Gemini CLI, Codex and Antigravity at a collector.
                 --endpoint <url>  the collector's base URL
-                --token <token>   or EMISSIONS_LEDGER_TOKEN, or asked for
+                --token <token>   or EMISSIONS_TRACKER_TOKEN, or asked for
                 --force           replace telemetry settings that point elsewhere
                 --no-check        do not test the token first
                 --remove          take the settings out again
@@ -44,19 +44,19 @@ Recording AI use on a machine
 
 Collecting and reporting
   serve       Run a standalone collector.
-                --store <dir>     where calls are stored (or EMISSIONS_LEDGER_STORE)
+                --store <dir>     where calls are stored (or EMISSIONS_TRACKER_STORE)
                 --project <name>  tag a telemetry session must carry; "*" accepts all
                 --port <n>        default 4318;  --host <addr>  default 127.0.0.1
                 --report          also answer GET /report and /report.json
-                The token comes from EMISSIONS_LEDGER_TOKEN.
+                The token comes from EMISSIONS_TRACKER_TOKEN.
   report      Print totals, or write them as a page or JSON.
                 --html <file>     write a self-contained HTML page
                 --json <file>     write the public report as JSON ("-" for standard output)
                 --live <dir>      also read a collector store directory
                 --today <date>    count entries up to this date (YYYY-MM-DD)
 
-  Every command accepts --config <file> (default: emissions-ledger.json in this directory).
-  Docs: https://github.com/Ecosystem-Science-Lab/emissions-ledger
+  Every command accepts --config <file> (default: emissions-tracker.json in this directory).
+  Docs: https://github.com/Ecosystem-Science-Lab/emissions-tracker
 `;
 
 const FLAGS = new Set(["push", "quiet", "force", "no-check", "remove", "report", "help"]);
@@ -84,7 +84,7 @@ async function context(opts) {
 
 function matchOf(opts, machine, project) {
   const m = opts.match ?? project.match ?? machine.match;
-  if (!m || m === true) throw new Error("Give --match <regex> (the text that identifies your project folders), or set it with `emissions-ledger setup`.");
+  if (!m || m === true) throw new Error("Give --match <regex> (the text that identifies your project folders), or set it with `emissions-tracker setup`.");
   return new RegExp(String(m), "i");
 }
 
@@ -123,8 +123,8 @@ async function collect(opts, say) {
 
 async function push(opts, say) {
   const { machine, project } = await context(opts);
-  const url = endpoints(opts.endpoint ?? process.env.EMISSIONS_LEDGER_ENDPOINT ?? machine.endpoint).calls;
-  const token = process.env.EMISSIONS_LEDGER_TOKEN || machine.token;
+  const url = endpoints(opts.endpoint ?? process.env.EMISSIONS_TRACKER_ENDPOINT ?? machine.endpoint).calls;
+  const token = process.env.EMISSIONS_TRACKER_TOKEN || machine.token;
   const { found, report } = await gather({ match: matchOf(opts, machine, project), since: sinceOf(opts), tools: toolsOf(opts) });
   const { pushed } = await pushCalls(found, { url, token, stateFile: join(machineHome(), "pushed.json") });
   printFound(report, say);
@@ -142,7 +142,7 @@ async function setup(opts, say) {
   const machine = await loadMachineConfig();
   const endpoint = opts.endpoint ?? machine.endpoint ?? (opts.remove ? null : await ask("Collector base URL (for example https://example.org/ai-use): "));
   if (!endpoint) throw new Error("Give --endpoint <url>.");
-  let token = opts.token ?? process.env.EMISSIONS_LEDGER_TOKEN ?? null;
+  let token = opts.token ?? process.env.EMISSIONS_TRACKER_TOKEN ?? null;
   if (!opts.remove && !token) token = await ask("Collector token: ");
   await setupMachine({
     endpoint,
@@ -175,10 +175,10 @@ async function tag(opts, say) {
 }
 
 async function serve(opts, say) {
-  const token = process.env.EMISSIONS_LEDGER_TOKEN;
-  const storeDir = opts.store ?? process.env.EMISSIONS_LEDGER_STORE;
-  const projectTag = opts.project ?? process.env.EMISSIONS_LEDGER_PROJECT;
-  if (!token) throw new Error("Set EMISSIONS_LEDGER_TOKEN (for example: openssl rand -hex 32).");
+  const token = process.env.EMISSIONS_TRACKER_TOKEN;
+  const storeDir = opts.store ?? process.env.EMISSIONS_TRACKER_STORE;
+  const projectTag = opts.project ?? process.env.EMISSIONS_TRACKER_PROJECT;
+  if (!token) throw new Error("Set EMISSIONS_TRACKER_TOKEN (for example: openssl rand -hex 32).");
   if (!storeDir || storeDir === true) throw new Error("Give --store <dir>.");
   if (!projectTag || projectTag === true) throw new Error('Give --project <name>, or --project "*" to keep every session.');
   const report = opts.report ? (await context(opts)).project : null;
@@ -249,7 +249,7 @@ export async function main(argv, say = console.log) {
     case "-h":
       return say(HELP);
     default:
-      throw new Error(`Unknown command "${command}". Run \`emissions-ledger help\`.`);
+      throw new Error(`Unknown command "${command}". Run \`emissions-tracker help\`.`);
   }
 }
 

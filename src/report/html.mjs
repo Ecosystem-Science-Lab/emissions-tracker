@@ -116,7 +116,7 @@ ${yearChart(pub, colors)}
 </table></div>
 <h2>AI Use</h2>
 <p>AI use came to ${fmt(ai.model_requests, 0)} model requests, ${fmt(ai.tokens, 0)} tokens and ${fmt(ai.kwh.central, 3)} kWh (range ${fmt(ai.kwh.low, 3)} to ${fmt(ai.kwh.high, 3)}). The AI energy factors are version ${esc(pub.factors.ai_energy)} and the flight factors are version ${esc(pub.factors.flights)}.</p>
-<p class="muted">Each range comes from the low and high factor of its source. Year and month figures are rounded so that they add up to the totals shown. This page was made with emissions-ledger.</p>
+<p class="muted">Each range comes from the low and high factor of its source. Year and month figures are rounded so that they add up to the totals shown. This page was made with emissions-tracker.</p>
 </main>
 </body>
 </html>

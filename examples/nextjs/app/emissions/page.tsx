@@ -1,7 +1,7 @@
-// A page that shows the public report. It reads the committed ledgers (emissions-ledger.json at
+// A page that shows the public report. It reads the committed ledgers (emissions-tracker.json at
 // the app root) and the collector's store, and passes only the rounded public figures on.
 // Style it with your own components; this example keeps the markup minimal.
-import { buildReport, loadProjectConfig, publicReport } from "emissions-ledger";
+import { buildReport, loadProjectConfig, publicReport } from "emissions-tracker";
 
 export const dynamic = "force-dynamic";
 
@@ -9,7 +9,7 @@ const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: n 
 
 export default async function EmissionsPage() {
   const cfg = await loadProjectConfig();
-  if (process.env.EMISSIONS_LEDGER_STORE) cfg.aiLiveStore = process.env.EMISSIONS_LEDGER_STORE;
+  if (process.env.EMISSIONS_TRACKER_STORE) cfg.aiLiveStore = process.env.EMISSIONS_TRACKER_STORE;
   const pub = publicReport(await buildReport(cfg));
   return (
     <main>

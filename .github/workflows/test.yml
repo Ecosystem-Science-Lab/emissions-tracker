@@ -15,4 +15,4 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm test
-      - run: node bin/emissions-ledger.mjs report --config examples/data/emissions-ledger.json --today 2026-12-13
+      - run: node bin/emissions-tracker.mjs report --config examples/data/emissions-tracker.json --today 2026-12-13

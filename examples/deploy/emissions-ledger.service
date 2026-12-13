@@ -1,17 +1,17 @@
 # Standalone collector as a systemd service. Install with setup-server.sh, or by hand:
-#   sudo install -m 644 emissions-ledger.service /etc/systemd/system/
-#   sudo systemctl daemon-reload && sudo systemctl enable --now emissions-ledger
+#   sudo install -m 644 emissions-tracker.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now emissions-tracker
 [Unit]
-Description=emissions-ledger collector
+Description=emissions-tracker collector
 After=network.target
 
 [Service]
 Type=simple
-User=emissions-ledger
-Group=emissions-ledger
-# EMISSIONS_LEDGER_TOKEN, EMISSIONS_LEDGER_STORE and EMISSIONS_LEDGER_PROJECT
-EnvironmentFile=/etc/emissions-ledger/collector.env
-ExecStart=/usr/bin/env emissions-ledger serve --port 4318 --host 127.0.0.1
+User=emissions-tracker
+Group=emissions-tracker
+# EMISSIONS_TRACKER_TOKEN, EMISSIONS_TRACKER_STORE and EMISSIONS_TRACKER_PROJECT
+EnvironmentFile=/etc/emissions-tracker/collector.env
+ExecStart=/usr/bin/env emissions-tracker serve --port 4318 --host 127.0.0.1
 Restart=on-failure
 RestartSec=5
 
@@ -19,7 +19,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/emissions-ledger
+ReadWritePaths=/var/lib/emissions-tracker
 
 [Install]
 WantedBy=multi-user.target

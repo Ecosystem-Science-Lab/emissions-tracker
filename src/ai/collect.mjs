@@ -1,6 +1,6 @@
 // Read AI use from the local files of each coding agent, then write it to a ledger file or
-// send it to a collector. The command line wraps these functions (`emissions-ledger collect`
-// and `emissions-ledger push`).
+// send it to a collector. The command line wraps these functions (`emissions-tracker collect`
+// and `emissions-tracker push`).
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -104,7 +104,7 @@ export async function writeLedger(found, { dir, label }) {
  * `stateFile` remembers what was sent, so a row is sent again only when its counts change.
  */
 export async function pushCalls(found, { url, token, stateFile, batchSize = 1000, fetchImpl = globalThis.fetch }) {
-  if (!token) throw new Error("No collector token. Run `emissions-ledger setup` first, or set EMISSIONS_LEDGER_TOKEN.");
+  if (!token) throw new Error("No collector token. Run `emissions-tracker setup` first, or set EMISSIONS_TRACKER_TOKEN.");
   const sent = await readJson(stateFile, {});
   const pending = [];
   for (const [id, c] of found) {

@@ -3,8 +3,8 @@
 //   Claude Code (CLI and desktop app)  telemetry, in ~/.claude/settings.json "env"
 //   Gemini CLI                         telemetry, in ~/.gemini/settings.json "telemetry"
 //   Codex (CLI and IDE extension)      after each turn its notify hook runs
-//                                      `emissions-ledger push`, set in ~/.codex/config.toml
-//   Antigravity CLI                    its status line runs `emissions-ledger statusline`,
+//                                      `emissions-tracker push`, set in ~/.codex/config.toml
+//   Antigravity CLI                    its status line runs `emissions-tracker statusline`,
 //                                      set in ~/.gemini/antigravity-cli/settings.json
 //
 // Every file is backed up before it is changed. Values that already point somewhere else are
@@ -17,8 +17,8 @@ import { endpoints, machineConfigFile, machineHome } from "../config.mjs";
 
 const HEADERS = "OTEL_EXPORTER_OTLP_HEADERS";
 /** Every command this package installs contains this text, so it can recognize its own. */
-export const MARK = "emissions-ledger";
-export const BIN = fileURLToPath(new URL("../../bin/emissions-ledger.mjs", import.meta.url));
+export const MARK = "emissions-tracker";
+export const BIN = fileURLToPath(new URL("../../bin/emissions-tracker.mjs", import.meta.url));
 
 /* ---------- Claude Code ---------- */
 
@@ -91,7 +91,7 @@ export function removeGemini(settings, base) {
 /** The notify command: push this machine's recent records after each turn. */
 export const codexNotify = (node = process.execPath, bin = BIN) => [node, bin, "push", "--quiet", "--recent", "48"];
 
-const NOTE = "# emissions-ledger: send token use to the collector after each turn";
+const NOTE = "# emissions-tracker: send token use to the collector after each turn";
 
 /** Top-level `notify` line in a config.toml, or -1. Keys after the first [table] are not top level. */
 function notifyLine(lines) {
@@ -386,7 +386,7 @@ export async function setupMachine(opts) {
   log(`settings and token kept in ${p.config}`);
   if (skipped) log("Run again with --force to replace values that point elsewhere (not used for a Codex notify command).");
   log("Start new sessions for the settings to take effect.");
-  log("The collector keeps Claude Code and Gemini CLI telemetry only from repositories that carry the project tag (`emissions-ledger tag`).");
+  log("The collector keeps Claude Code and Gemini CLI telemetry only from repositories that carry the project tag (`emissions-tracker tag`).");
   log(`Codex and Antigravity count projects whose path matches "${match}".`);
   return { tools, skipped };
 }

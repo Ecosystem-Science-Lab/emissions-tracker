@@ -2,7 +2,7 @@
 //
 // Routes, relative to the collector's base URL:
 //   POST /v1/logs      OTLP/HTTP JSON logs from Claude Code, Gemini CLI and Codex telemetry
-//   POST /v1/calls     ledger rows pushed by `emissions-ledger push` (Codex, Antigravity, cloud sessions)
+//   POST /v1/calls     ledger rows pushed by `emissions-tracker push` (Codex, Antigravity, cloud sessions)
 //   POST /v1/metrics   acknowledged and discarded (Gemini CLI sends them and cannot be told not to)
 //   POST /v1/traces    acknowledged and discarded (same)
 //
@@ -55,7 +55,7 @@ export function createCollector({ token, store, project, attribute = "project", 
     if (got.error) return got.error;
     const { calls, skipped } = otlpToCalls(got.body, { project, attribute });
     const stored = await store.append(calls);
-    if (calls.length || skipped) log(`[emissions-ledger] telemetry: stored ${stored}, left out ${skipped}`);
+    if (calls.length || skipped) log(`[emissions-tracker] telemetry: stored ${stored}, left out ${skipped}`);
     return json({ partialSuccess: {} }); // OTLP success: everything was accepted
   }
 
@@ -66,7 +66,7 @@ export function createCollector({ token, store, project, attribute = "project", 
     if (!Array.isArray(list) || list.length > MAX_CALLS) return json({ error: `Send {"calls": [...]} with at most ${MAX_CALLS} rows` }, 400);
     const clean = list.map(cleanPushedCall).filter((c) => c !== null);
     const stored = await store.append(clean);
-    log(`[emissions-ledger] pushed ${list.length}, stored ${stored}, rejected ${list.length - clean.length}`);
+    log(`[emissions-tracker] pushed ${list.length}, stored ${stored}, rejected ${list.length - clean.length}`);
     return json({ received: list.length, accepted: clean.length, stored });
   }
 

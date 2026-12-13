@@ -1,6 +1,6 @@
 // A standalone collector on Node's own HTTP server, for teams without a web app to add it to.
 //
-//   EMISSIONS_LEDGER_TOKEN=... emissions-ledger serve --store /var/lib/emissions-ledger --project my-project
+//   EMISSIONS_TRACKER_TOKEN=... emissions-tracker serve --store /var/lib/emissions-tracker --project my-project
 //
 // With `report` set, it also answers GET .../report (HTML) and GET .../report.json with the
 // public report built from the store and the project's ledgers.
@@ -60,11 +60,11 @@ export function startServer({ port = 4318, host = "127.0.0.1", token, storeDir, 
       if (!request) return send(res, new Response(null, { status: 413 }));
       return send(res, await collector.handle(request));
     } catch (err) {
-      log(`[emissions-ledger] error: ${err.message}`);
+      log(`[emissions-tracker] error: ${err.message}`);
       if (!res.headersSent) res.writeHead(500);
       res.end();
     }
   });
-  server.listen(port, host, () => log(`[emissions-ledger] collector listening on http://${host}:${port}`));
+  server.listen(port, host, () => log(`[emissions-tracker] collector listening on http://${host}:${port}`));
   return server;
 }

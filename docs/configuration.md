@@ -1,8 +1,8 @@
 **Settings files and ledger formats**
 
-# Project Settings: emissions-ledger.json
+# Project Settings: emissions-tracker.json
 
-The file is optional. It goes in the folder you run `emissions-ledger` from, or you can name it with `--config`. It holds no secrets; commit it with the ledgers. Paths are relative to the file.
+The file is optional. It goes in the folder you run `emissions-tracker` from, or you can name it with `--config`. It holds no secrets; commit it with the ledgers. Paths are relative to the file.
 
 ```json
 {
@@ -32,25 +32,25 @@ The file is optional. It goes in the folder you run `emissions-ledger` from, or 
 
 A missing ledger file counts as empty.
 
-# Machine Settings: ~/.emissions-ledger/config.json
+# Machine Settings: ~/.emissions-tracker/config.json
 
-`emissions-ledger setup` writes this file. Only the owner can read it, because it holds the collector token.
+`emissions-tracker setup` writes this file. Only the owner can read it, because it holds the collector token.
 
 ```json
 { "endpoint": "https://example.org/ai-use", "token": "…", "match": "my-project", "project": "my-project" }
 ```
 
-`push` and `statusline` read it. Environment variables override it: `EMISSIONS_LEDGER_ENDPOINT`, `EMISSIONS_LEDGER_TOKEN`. `EMISSIONS_LEDGER_HOME` moves the folder. The folder also holds `pushed.json` (what this machine has sent) and, for Antigravity, `antigravity.jsonl` and `antigravity-state.json`.
+`push` and `statusline` read it. Environment variables override it: `EMISSIONS_TRACKER_ENDPOINT`, `EMISSIONS_TRACKER_TOKEN`. `EMISSIONS_TRACKER_HOME` moves the folder. The folder also holds `pushed.json` (what this machine has sent) and, for Antigravity, `antigravity.jsonl` and `antigravity-state.json`.
 
 # Collector Settings
 
-`emissions-ledger serve` and the handler in your own app read:
+`emissions-tracker serve` and the handler in your own app read:
 
 | Variable | Meaning |
 |---|---|
-| `EMISSIONS_LEDGER_TOKEN` | Shared secret; agents send `Authorization: Bearer <token>` |
-| `EMISSIONS_LEDGER_STORE` | Store directory (`serve --store` overrides) |
-| `EMISSIONS_LEDGER_PROJECT` | Tag a telemetry session must carry; comma-separated for several; `*` for all |
+| `EMISSIONS_TRACKER_TOKEN` | Shared secret; agents send `Authorization: Bearer <token>` |
+| `EMISSIONS_TRACKER_STORE` | Store directory (`serve --store` overrides) |
+| `EMISSIONS_TRACKER_PROJECT` | Tag a telemetry session must carry; comma-separated for several; `*` for all |
 
 # AI Use Ledger: data/ai-use/requests/*.jsonl
 

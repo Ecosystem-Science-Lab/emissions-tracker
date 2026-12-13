@@ -13,9 +13,9 @@ import {
   // reports
   monthlySeries, shownFigures, roundToSum, equivalents,
   loadProjectConfig, buildReport, publicReport, renderHtml,
-} from "emissions-ledger";
+} from "emissions-tracker";
 
-import { createCollector, fileStore, memoryStore, startServer } from "emissions-ledger/collector";
+import { createCollector, fileStore, memoryStore, startServer } from "emissions-tracker/collector";
 ```
 
 # Examples
@@ -23,7 +23,7 @@ import { createCollector, fileStore, memoryStore, startServer } from "emissions-
 **A report from your own data.** Sources are maps of month to `{ low, central, high }` in kg CO₂e. You can pass any number of them.
 
 ```js
-import { monthlySeries, shownFigures } from "emissions-ledger";
+import { monthlySeries, shownFigures } from "emissions-tracker";
 
 const series = monthlySeries(
   {
@@ -39,7 +39,7 @@ const { totals, years, months } = shownFigures(series);
 **Your own page from the public report.**
 
 ```js
-import { buildReport, loadProjectConfig, publicReport } from "emissions-ledger";
+import { buildReport, loadProjectConfig, publicReport } from "emissions-tracker";
 
 const pub = publicReport(await buildReport(await loadProjectConfig()));
 // pub.sources, pub.labels, pub.totals, pub.years, pub.months, pub.equivalents
@@ -50,13 +50,13 @@ Pass only `publicReport` output to a browser. `buildReport` returns the full AI 
 **A collector with another store.**
 
 ```js
-import { createCollector } from "emissions-ledger/collector";
+import { createCollector } from "emissions-tracker/collector";
 
 const store = {
   async append(calls) { /* insert, skipping a call already stored with the same content; return the number written */ },
   async read() { /* return every stored call */ },
 };
-const collector = createCollector({ token: process.env.EMISSIONS_LEDGER_TOKEN, store, project: "my-project" });
+const collector = createCollector({ token: process.env.EMISSIONS_TRACKER_TOKEN, store, project: "my-project" });
 export default { fetch: (req) => collector.handle(req) };
 ```
 
@@ -64,4 +64,4 @@ A call's key is its `request_id`, or its `id` when it has no request ID (see `ca
 
 # Factor Files
 
-`factors/ai-energy.json`, `factors/flights-desnz-2026.json` and `factors/airports.json` are importable as `emissions-ledger/factors/<name>`. Each states its sources and a `version`. To change a factor, copy the file, edit it, raise `version`, and point the project settings at the copy.
+`factors/ai-energy.json`, `factors/flights-desnz-2026.json` and `factors/airports.json` are importable as `emissions-tracker/factors/<name>`. Each states its sources and a `version`. To change a factor, copy the file, edit it, raise `version`, and point the project settings at the copy.

@@ -46,16 +46,16 @@ test("Gemini CLI, Codex and Antigravity: setup adds its settings and can be undo
   assert.deepEqual(mergeGemini({ telemetry: { otlpEndpoint: "http://collector:4318" } }, geminiTelemetry(urls.base, "t")).conflicts, ["telemetry.otlpEndpoint"]);
 
   const toml = 'model = "gpt-5.4"\n\n[profiles.x]\nmodel = "o3"\n';
-  const cmd = codexNotify("/usr/bin/node", "/opt/emissions-ledger/bin/emissions-ledger.mjs");
+  const cmd = codexNotify("/usr/bin/node", "/opt/emissions-tracker/bin/emissions-tracker.mjs");
   const c = mergeCodexToml(toml, cmd);
   assert.deepEqual(c.conflicts, []);
   assert.ok(c.text.indexOf("notify = [") < c.text.indexOf("[profiles.x]"), "notify goes before the first table");
-  assert.ok(c.text.includes('"/opt/emissions-ledger/bin/emissions-ledger.mjs", "push"'));
+  assert.ok(c.text.includes('"/opt/emissions-tracker/bin/emissions-tracker.mjs", "push"'));
   assert.equal(mergeCodexToml(c.text, cmd).text, c.text, "running setup again changes nothing");
   assert.equal(removeCodexToml(c.text).text, toml);
   assert.deepEqual(mergeCodexToml('notify = ["say", "done"]\n', cmd).conflicts, ["notify"]);
 
-  const a = mergeAntigravity({ statusLine: { type: "command", command: "~/statusline.sh" } }, antigravityCommand("/usr/bin/node", "/opt/emissions-ledger/bin/emissions-ledger.mjs"));
+  const a = mergeAntigravity({ statusLine: { type: "command", command: "~/statusline.sh" } }, antigravityCommand("/usr/bin/node", "/opt/emissions-tracker/bin/emissions-tracker.mjs"));
   assert.equal(a.previous, "~/statusline.sh");
   assert.ok(a.settings.statusLine.command.endsWith("statusline"));
   assert.equal(removeAntigravity(a.settings, a.previous).settings.statusLine.command, "~/statusline.sh");
@@ -72,7 +72,7 @@ test("repository tag: project= is set, other attributes are kept", () => {
 
 test("setupMachine: configures the agents found, keeps the token private, and removes cleanly", async () => {
   const home = await mkdtemp(join(tmpdir(), "el-home-"));
-  const env = { CLAUDE_CONFIG_DIR: join(home, ".claude"), CODEX_HOME: join(home, ".codex"), EMISSIONS_LEDGER_HOME: join(home, ".el") };
+  const env = { CLAUDE_CONFIG_DIR: join(home, ".claude"), CODEX_HOME: join(home, ".codex"), EMISSIONS_TRACKER_HOME: join(home, ".el") };
   await mkdir(env.CLAUDE_CONFIG_DIR, { recursive: true });
   await mkdir(env.CODEX_HOME, { recursive: true });
   await writeFile(join(env.CLAUDE_CONFIG_DIR, "settings.json"), '{"model":"opus"}\n');
@@ -83,7 +83,7 @@ test("setupMachine: configures the agents found, keeps the token private, and re
   assert.equal(claude.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, urls.logs);
   assert.equal(claude.model, "opus");
   assert.match(await readFile(join(env.CODEX_HOME, "config.toml"), "utf8"), /notify = \[.*"push"/);
-  const config = JSON.parse(await readFile(join(env.EMISSIONS_LEDGER_HOME, "config.json"), "utf8"));
+  const config = JSON.parse(await readFile(join(env.EMISSIONS_TRACKER_HOME, "config.json"), "utf8"));
   assert.deepEqual(config, { endpoint: urls.base, token: "tok", match: "my-project" });
   await assert.rejects(
     setupMachine({ endpoint: urls.base, token: "tok", match: "x", tools: [], env, fetchImpl: async () => new Response(null, { status: 401 }), log: () => {} }),
@@ -92,5 +92,5 @@ test("setupMachine: configures the agents found, keeps the token private, and re
   await setupMachine({ remove: true, tools: ["claude", "codex"], env, log: () => {} });
   assert.deepEqual(JSON.parse(await readFile(join(env.CLAUDE_CONFIG_DIR, "settings.json"), "utf8")), { model: "opus" });
   assert.equal(await readFile(join(env.CODEX_HOME, "config.toml"), "utf8"), "");
-  assert.equal(JSON.parse(await readFile(join(env.EMISSIONS_LEDGER_HOME, "config.json"), "utf8")).token, undefined);
+  assert.equal(JSON.parse(await readFile(join(env.EMISSIONS_TRACKER_HOME, "config.json"), "utf8")).token, undefined);
 });

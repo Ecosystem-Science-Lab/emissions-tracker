@@ -1,8 +1,8 @@
-**emissions-ledger**
+**emissions-tracker**
 
 Record an organization's AI use, business travel and other activities, convert them to greenhouse gas emissions, and publish the totals.
 
-emissions-ledger reads the token counts of coding agents (Claude Code, Codex, Gemini CLI and the Antigravity CLI), takes flights from a travel ledger, and takes anything else from a ledger of entries with their own factors. It reports kg CO₂e by source, year and month, with a low to high range, as a terminal summary, JSON, or a self-contained HTML page. The figures it publishes are rounded so that they add up and so that a monthly figure does not reveal the length of a single flight.
+emissions-tracker reads the token counts of coding agents (Claude Code, Codex, Gemini CLI and the Antigravity CLI), takes flights from a travel ledger, and takes anything else from a ledger of entries with their own factors. It reports kg CO₂e by source, year and month, with a low to high range, as a terminal summary, JSON, or a self-contained HTML page. The figures it publishes are rounded so that they add up and so that a monthly figure does not reveal the length of a single flight.
 
 It was written for the public emissions page of [SelvaFlux](https://selvaflux.com/emissions) and is maintained by the [Ecosystem Science and Innovation Lab](https://ecosci.nau.edu) at Northern Arizona University.
 
@@ -21,11 +21,11 @@ The AI factors are third-party estimates. No model provider publishes measured e
 Node.js 20 or later. The package has no dependencies.
 
 ```bash
-npm install -g github:Ecosystem-Science-Lab/emissions-ledger
-emissions-ledger help
+npm install -g github:Ecosystem-Science-Lab/emissions-tracker
+emissions-tracker help
 ```
 
-Or clone the repository and run `node bin/emissions-ledger.mjs`. Codex and Antigravity run the command after every turn, so install it globally or run it from a clone. An `npx` copy does not stay at a fixed path.
+Or clone the repository and run `node bin/emissions-tracker.mjs`. Codex and Antigravity run the command after every turn, so install it globally or run it from a clone. An `npx` copy does not stay at a fixed path.
 
 # Quick Start
 
@@ -33,21 +33,21 @@ Or clone the repository and run `node bin/emissions-ledger.mjs`. Codex and Antig
 
 ```bash
 cd my-project
-emissions-ledger collect --match my-project      # writes data/ai-use/requests/<computer>.jsonl
-emissions-ledger report
+emissions-tracker collect --match my-project      # writes data/ai-use/requests/<computer>.jsonl
+emissions-tracker report
 ```
 
 `--match` is a regular expression for the project folders to count, so work in other folders is left out. Agents delete their session files after about 30 days, so run it at least monthly.
 
-**2. Add travel and other entries.** Create `data/travel.json` and `data/other.json` (formats in [docs/configuration.md](docs/configuration.md), examples in [examples/data/](examples/data/)), then run `emissions-ledger report` again.
+**2. Add travel and other entries.** Create `data/travel.json` and `data/other.json` (formats in [docs/configuration.md](docs/configuration.md), examples in [examples/data/](examples/data/)), then run `emissions-tracker report` again.
 
-**3. Publish.** `emissions-ledger report --html report.html` writes a page you can host anywhere. [examples/github-pages/report.yml](examples/github-pages/report.yml) rebuilds it on GitHub Pages whenever the ledgers change.
+**3. Publish.** `emissions-tracker report --html report.html` writes a page you can host anywhere. [examples/github-pages/report.yml](examples/github-pages/report.yml) rebuilds it on GitHub Pages whenever the ledgers change.
 
 **4. Record AI use from several people automatically.** Run a collector, then point each person's agents at it:
 
 ```bash
-emissions-ledger setup --endpoint https://collector.example.org/ai-use --match my-project
-emissions-ledger tag --project my-project        # once, inside the repository; commit the two files
+emissions-tracker setup --endpoint https://collector.example.org/ai-use --match my-project
+emissions-tracker tag --project my-project        # once, inside the repository; commit the two files
 ```
 
 [docs/collector.md](docs/collector.md) compares the ways to run a collector: inside an existing web app, as a standalone service, or not at all.
@@ -64,7 +64,7 @@ emissions-ledger tag --project my-project        # once, inside the repository; 
 # Layout
 
 ```text
-bin/emissions-ledger.mjs   command line
+bin/emissions-tracker.mjs   command line
 src/ai/                    call records, telemetry parsing, energy, collection, machine setup
 src/ai/readers/            one reader per agent's local files
 src/travel/                flight emissions

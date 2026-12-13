@@ -11,7 +11,7 @@ import { FACTORS, equivalents } from "../src/report/equivalents.mjs";
 import { buildReport, publicReport } from "../src/report/build.mjs";
 import { renderHtml } from "../src/report/html.mjs";
 import { loadProjectConfig } from "../src/config.mjs";
-import { main } from "../bin/emissions-ledger.mjs";
+import { main } from "../bin/emissions-tracker.mjs";
 
 const projectDir = fileURLToPath(new URL("fixtures/project/", import.meta.url));
 const flights = await loadFlightFactors();
@@ -108,11 +108,11 @@ test("report: the public report and page carry rounded totals only, nothing abou
 test("command line: report writes JSON and HTML for a project", async () => {
   const out = await mkdtemp(join(tmpdir(), "el-cli-"));
   const lines = [];
-  await main(["report", "--config", join(projectDir, "emissions-ledger.json"), "--today", "2026-12-13", "--json", join(out, "r.json"), "--html", join(out, "r.html")], (s) => lines.push(s));
+  await main(["report", "--config", join(projectDir, "emissions-tracker.json"), "--today", "2026-12-13", "--json", join(out, "r.json"), "--html", join(out, "r.html")], (s) => lines.push(s));
   const pub = JSON.parse(await readFile(join(out, "r.json"), "utf8"));
   assert.equal(pub.name, "Example Lab");
   assert.match(await readFile(join(out, "r.html"), "utf8"), /Example Lab: Greenhouse Gas Emissions/);
   const printed = [];
-  await main(["report", "--config", join(projectDir, "emissions-ledger.json"), "--today", "2026-12-13"], (s) => printed.push(s));
+  await main(["report", "--config", join(projectDir, "emissions-tracker.json"), "--today", "2026-12-13"], (s) => printed.push(s));
   assert.ok(printed.some((l) => l.startsWith("  Total:")));
 });

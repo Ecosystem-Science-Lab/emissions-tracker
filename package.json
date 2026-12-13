@@ -1,5 +1,5 @@
 {
-  "name": "emissions-ledger",
+  "name": "emissions-tracker",
   "version": "0.1.0",
   "description": "Record an organization's AI use and business travel, convert them to greenhouse gas emissions, and publish the totals.",
   "type": "module",
@@ -8,7 +8,7 @@
     "node": ">=20"
   },
   "bin": {
-    "emissions-ledger": "bin/emissions-ledger.mjs"
+    "emissions-tracker": "bin/emissions-tracker.mjs"
   },
   "exports": {
     ".": {
@@ -48,7 +48,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/Ecosystem-Science-Lab/emissions-ledger.git"
+    "url": "https://github.com/Ecosystem-Science-Lab/emissions-tracker.git"
   },
   "types": "./types/index.d.ts"
 }

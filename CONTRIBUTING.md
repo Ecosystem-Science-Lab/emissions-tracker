@@ -6,7 +6,7 @@ Run `npm test` before you send a change. The package has no dependencies. Add on
 
 Agents change their session files and telemetry often. When a version stops being counted, or counts differently:
 
-1. Capture one short session. For telemetry, point the agent at a local collector (`emissions-ledger serve --store /tmp/el --project test`) or any HTTP server that saves request bodies, with `OTEL_EXPORTER_OTLP_PROTOCOL=http/json`. For files, copy the session file.
+1. Capture one short session. For telemetry, point the agent at a local collector (`emissions-tracker serve --store /tmp/el --project test`) or any HTTP server that saves request bodies, with `OTEL_EXPORTER_OTLP_PROTOCOL=http/json`. For files, copy the session file.
 2. Remove anything that identifies a person or an organization: account emails and IDs, user and host names, paths, prompt and response text, and real request and session IDs (replace them with placeholders such as `req_fixture_0002`).
 3. Add it under `test/fixtures/ai/` with a test that states the expected counts, and name the version and date in the test.
 

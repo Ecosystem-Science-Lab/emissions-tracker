@@ -32,7 +32,7 @@ The multipliers are the price ratios of Sonnet 4.5 and Haiku 4.5 to Opus 4.5. Ha
 
 # Converting Electricity to Emissions
 
-Electricity is converted at 0.3497 kg CO₂e per kWh, the United States average for 2023 in the EPA's eGRID data (location-based). Providers do not disclose which data center serves a request, so a national average is used. To use another grid factor, copy the factor file, change `grid.kg_co2e_per_kwh`, raise `version`, and point `aiFactors` in `emissions-ledger.json` at your copy.
+Electricity is converted at 0.3497 kg CO₂e per kWh, the United States average for 2023 in the EPA's eGRID data (location-based). Providers do not disclose which data center serves a request, so a national average is used. To use another grid factor, copy the factor file, change `grid.kg_co2e_per_kwh`, raise `version`, and point `aiFactors` in `emissions-tracker.json` at your copy.
 
 The time of each request is stored, but the estimate does not use the time of day, because hourly grid data applies to a specific location.
 

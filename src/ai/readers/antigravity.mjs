@@ -5,7 +5,7 @@
 // use of the latest model response (context_window.current_usage). Format from
 // https://antigravity.google/docs/cli/statusline (December 2026).
 //
-// `emissions-ledger statusline` runs as that command (see runStatusline). For conversations
+// `emissions-tracker statusline` runs as that command (see runStatusline). For conversations
 // whose project folder matches the machine's pattern, it appends one line per new model
 // response to <machine home>/antigravity.jsonl, which collectAntigravity reads. It then prints
 // the user's previous status line (when setup found one) or a short default.
