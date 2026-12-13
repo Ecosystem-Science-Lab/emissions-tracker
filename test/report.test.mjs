@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -113,10 +113,11 @@ test("report: the public report and page carry rounded totals only, nothing abou
 test("command line: report writes JSON and HTML for a project", async () => {
   const out = await mkdtemp(join(tmpdir(), "el-cli-"));
   const lines = [];
-  await main(["report", "--config", join(projectDir, "emissions-tracker.json"), "--today", "2026-12-13", "--json", join(out, "r.json"), "--html", join(out, "r.html")], (s) => lines.push(s));
-  const pub = JSON.parse(await readFile(join(out, "r.json"), "utf8"));
+  // The folders do not exist yet; the command creates them.
+  await main(["report", "--config", join(projectDir, "emissions-tracker.json"), "--today", "2026-12-13", "--json", join(out, "new", "r.json"), "--html", join(out, "pages", "site", "r.html")], (s) => lines.push(s));
+  const pub = JSON.parse(await readFile(join(out, "new", "r.json"), "utf8"));
   assert.equal(pub.name, "Example Lab");
-  const html = await readFile(join(out, "r.html"), "utf8");
+  const html = await readFile(join(out, "pages", "site", "r.html"), "utf8");
   assert.match(html, /Example Lab: Greenhouse Gas Emissions/);
   assert.match(html, /Car travel/);
   const printed = [];
@@ -134,6 +135,31 @@ test("command line: report stops on an option named load, which a module object 
   const dir = await mkdtemp(join(tmpdir(), "el-opt-"));
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use", load: true, folder: "x" }] }));
   await assert.rejects(main(["report", "--config", join(dir, "emissions-tracker.json")], () => {}), /does not accept the option "load"/);
+});
+
+test("command line: report stops on a settings file or a travel file that is not valid JSON", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-json-"));
+  await writeFile(join(dir, "emissions-tracker.json"), '{ "name": "Lab", }');
+  await assert.rejects(main(["report", "--config", join(dir, "emissions-tracker.json")], () => {}), /emissions-tracker\.json is not valid JSON/);
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "air-travel", file: "travel.json" }] }));
+  await writeFile(join(dir, "travel.json"), '{ "trips": [ { "legs": ] }');
+  await assert.rejects(main(["report", "--config", join(dir, "emissions-tracker.json")], () => {}), /travel\.json is not valid JSON/);
+});
+
+test("command line: serve --report stops before it starts a server when the settings are wrong", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-serve-"));
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "air-travel", path: "x" }] }));
+  const keys = ["EMISSIONS_TRACKER_TOKEN", "EMISSIONS_TRACKER_HOME", "HOME"];
+  const before = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  Object.assign(process.env, { EMISSIONS_TRACKER_TOKEN: "t", EMISSIONS_TRACKER_HOME: join(dir, "home"), HOME: dir });
+  try {
+    await assert.rejects(main(["serve", "--report", "--store", join(dir, "store"), "--project", "*", "--port", "0", "--config", join(dir, "emissions-tracker.json")], () => {}), /does not accept the option "path"/);
+  } finally {
+    for (const k of keys) {
+      if (before[k] === undefined) delete process.env[k];
+      else process.env[k] = before[k];
+    }
+  }
 });
 
 test("command line: collect stops on an option that the AI use source does not accept, before it writes a file", async () => {

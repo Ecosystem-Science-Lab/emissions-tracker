@@ -16,7 +16,7 @@ export const machineHome = (env = process.env) => resolve(env.EMISSIONS_TRACKER_
 
 export const machineConfigFile = (env = process.env) => join(machineHome(env), "config.json");
 
-export const loadMachineConfig = async (env = process.env) => readJson(machineConfigFile(env), {});
+export const loadMachineConfig = async (env = process.env) => readJson(machineConfigFile(env), {}, { strict: true });
 
 /**
  * The collector URLs for a base URL. The base is the address under which the collector answers
@@ -28,6 +28,35 @@ export function endpoints(url) {
   if (!/^https?:\/\/[^/]+/.test(base)) throw new Error(`Not a collector URL: "${url}". Give the base URL, e.g. https://example.org/ai-use`);
   return { base, logs: `${base}/v1/logs`, calls: `${base}/v1/calls` };
 }
+
+/** The comparable form of a collector base URL: origin plus path. Host case, a default port and a final slash do not matter. */
+function baseKey(base) {
+  const u = new URL(base);
+  return `${u.origin}${u.pathname.replace(/\/+$/, "")}`;
+}
+
+/**
+ * The token to send to the collector at base URL `dest`. EMISSIONS_TRACKER_TOKEN is the user's own
+ * choice and goes to any destination. The token that `setup` saved goes only to the endpoint that
+ * `setup` saved, compared by origin and path, so a project file that names another address cannot
+ * make this machine send the token there. `withheld` is true when a saved token exists and the
+ * destination differs; `saved` is the saved endpoint (null when there is none).
+ */
+export function tokenFor(dest, machine, env = process.env) {
+  if (env.EMISSIONS_TRACKER_TOKEN) return { token: env.EMISSIONS_TRACKER_TOKEN, withheld: false, saved: null };
+  if (!machine.token) return { token: null, withheld: false, saved: null };
+  let saved = null;
+  try {
+    saved = endpoints(machine.endpoint).base;
+  } catch {
+    // No usable saved endpoint: the token cannot be matched to any destination.
+  }
+  if (saved && baseKey(saved) === baseKey(dest)) return { token: machine.token, withheld: false, saved };
+  return { token: null, withheld: true, saved };
+}
+
+/** The sentences that say the saved token was kept back. */
+export const withheldNotice = (dest, saved) => `The saved token was not sent. It is for ${saved ?? "an address that was not saved"}, and this command sends to ${dest}.`;
 
 /**
  * Project settings with defaults. `file` defaults to emissions-tracker.json in `cwd`; a missing
@@ -42,7 +71,7 @@ export function endpoints(url) {
  */
 export async function loadProjectConfig({ file = null, cwd = process.cwd() } = {}) {
   const path = resolve(cwd, file || "emissions-tracker.json");
-  const found = await readJson(path, null);
+  const found = await readJson(path, null, { strict: true });
   if (file && !found) throw new Error(`Cannot read the project settings file ${path}`);
   const cfg = { name: null, match: null, equivalents: true, sources: null, agents: [], ...(found ?? {}) };
   if (cfg.sources !== null && !Array.isArray(cfg.sources)) throw new Error(`"sources" in ${path} must be a list`);

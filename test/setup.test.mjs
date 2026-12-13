@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -78,19 +78,32 @@ test("setupMachine: configures the agents found, keeps the token private, and re
   await writeFile(join(env.CLAUDE_CONFIG_DIR, "settings.json"), '{"model":"opus"}\n');
   const lines = [];
   const fetchImpl = async () => new Response('{"partialSuccess":{}}', { status: 200 });
-  await setupMachine({ endpoint: urls.base, token: "tok", match: "my-project", tools: ["claude", "codex"], env, fetchImpl, log: (s) => lines.push(s) });
+  await setupMachine({ endpoint: urls.base, token: "secret-one", match: "my-project", tools: ["claude", "codex"], env, fetchImpl, log: (s) => lines.push(s) });
   const claude = JSON.parse(await readFile(join(env.CLAUDE_CONFIG_DIR, "settings.json"), "utf8"));
   assert.equal(claude.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, urls.logs);
   assert.equal(claude.model, "opus");
   assert.match(await readFile(join(env.CODEX_HOME, "config.toml"), "utf8"), /notify = \[.*"push"/);
   const config = JSON.parse(await readFile(join(env.EMISSIONS_TRACKER_HOME, "config.json"), "utf8"));
-  assert.deepEqual(config, { endpoint: urls.base, token: "tok", match: "my-project" });
+  assert.deepEqual(config, { endpoint: urls.base, token: "secret-one", match: "my-project" });
   await assert.rejects(
     setupMachine({ endpoint: urls.base, token: "tok", match: "x", tools: [], env, fetchImpl: async () => new Response(null, { status: 401 }), log: () => {} }),
     /answered 401\. The collector rejected the token\. Nothing was changed\./,
   );
+  await setupMachine({ endpoint: urls.base, token: "secret-two", match: "my-project", tools: ["claude", "codex"], env, fetchImpl, log: () => {} });
   await setupMachine({ remove: true, tools: ["claude", "codex"], env, log: () => {} });
+  const files = [];
+  const walk = async (dir) => {
+    for (const e of await readdir(dir, { withFileTypes: true })) {
+      if (e.isDirectory()) await walk(join(dir, e.name));
+      else files.push(join(dir, e.name));
+    }
+  };
+  await walk(home);
+  assert.ok(files.some((f) => f.includes(".bak-")), "the settings files were backed up");
+  assert.ok(!files.some((f) => f.includes("config.json.bak-")), "the package's own settings file is not backed up");
+  for (const f of files) assert.ok(!/secret-(one|two)/.test(await readFile(f, "utf8")), `${f} holds a token`);
   assert.deepEqual(JSON.parse(await readFile(join(env.CLAUDE_CONFIG_DIR, "settings.json"), "utf8")), { model: "opus" });
   assert.equal(await readFile(join(env.CODEX_HOME, "config.toml"), "utf8"), "");
   assert.equal(JSON.parse(await readFile(join(env.EMISSIONS_TRACKER_HOME, "config.json"), "utf8")).token, undefined);
+  assert.equal(JSON.parse(await readFile(join(env.EMISSIONS_TRACKER_HOME, "config.json"), "utf8")).endpoint, undefined);
 });

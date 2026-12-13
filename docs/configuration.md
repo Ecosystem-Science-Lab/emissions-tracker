@@ -28,9 +28,9 @@ The file is optional. It goes in the folder you run `emissions-tracker` from, or
 | `equivalents` | `true` | `false` leaves the equivalents sentence out |
 | `sources` | the first three lines above | What the report counts, in the order it shows them. Each entry names a `module` and gives that module's options |
 | `agents` | none | Extra agent modules for `collect` and `push`, as paths or package names. The built-in agents always run |
-| `collector` | none | `{ "endpoint": "https://example.org/ai-use" }`: where `push` and the cloud hook send calls. Never put the token here ([cloud.md](cloud.md)) |
+| `collector` | none | `{ "endpoint": "https://example.org/ai-use" }`: where `push` and the cloud hook send calls. Never put the token here ([cloud.md](cloud.md)). The token that `setup` saved is sent only when this address is the saved endpoint |
 
-A missing data file counts as empty.
+A missing data file counts as empty. A settings file or a data file that exists and is not valid JSON stops the command with an error that names the file.
 
 ## Sources
 
@@ -40,7 +40,7 @@ Each entry in `sources` has a `module` and that module's options. `module` is a 
 
 | Option | Default | Meaning |
 |---|---|---|
-| `dir` | `data/ai-use` | `collect` writes `<dir>/requests/<label>.jsonl`; the report reads every file there |
+| `dir` | `data/ai-use` | `collect` writes `<dir>/requests/<label>.jsonl`; the report reads every file there. A relative path starts at the settings file, and an absolute path is used as it is |
 | `liveStore` | none | A collector store directory to read as well (`report --live` sets it for one run) |
 | `factors` | `factors/ai-energy.json` | Your own copy of the AI factor file |
 | `modelClasses` | none | Extra model classes, checked before the factor file's: `[{ "match": "^my-model", "multiplier": 0.3, "class": "small" }]` |
@@ -69,7 +69,7 @@ When `sources` is left out, the report uses `ai-use`, `air-travel` and `entries`
 { "endpoint": "https://example.org/ai-use", "token": "…", "match": "my-project", "project": "my-project" }
 ```
 
-`push` and `statusline` read it. Environment variables override it: `EMISSIONS_TRACKER_ENDPOINT`, `EMISSIONS_TRACKER_TOKEN`. `EMISSIONS_TRACKER_HOME` moves the folder. The folder also holds `pushed.json` (what this machine has sent) and, for Antigravity, `antigravity.jsonl` and `antigravity-state.json`.
+`push`, the cloud hook and `statusline` read it. Environment variables override it: `EMISSIONS_TRACKER_ENDPOINT`, `EMISSIONS_TRACKER_TOKEN`. The saved token goes only to the saved endpoint (the same origin and path, so a final slash or a capital letter in the host does not matter). When `push` or the hook is told to send somewhere else, by `--endpoint`, `EMISSIONS_TRACKER_ENDPOINT` or the project settings, `push` stops with an error and the hook sends the placeholder token instead. A token in `EMISSIONS_TRACKER_TOKEN` is sent to whichever address is chosen. `EMISSIONS_TRACKER_HOME` moves the folder. The folder also holds `pushed.json` (what this machine has sent) and, for Antigravity, `antigravity.jsonl` and `antigravity-state.json`.
 
 ## Collector Settings
 
