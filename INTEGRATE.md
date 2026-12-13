@@ -123,7 +123,7 @@ emissions-tracker collect --label <computer-name>
 
 If the project has a `package.json`, add an npm script for it, for example `"emissions:collect": "emissions-tracker collect"`.
 
-**Done when** `emissions-tracker collect --label test` prints one line for each agent, with its counts of records and files. If it wrote `requests/test.jsonl`, delete that file unless the person wants to keep it.
+**Done when** `emissions-tracker collect --label test` prints one line for each agent, with its counts of records and files. If `requests/test.jsonl` did not exist before this command, delete it unless the person wants to keep it.
 
 ### Setup B: Collector Inside the Project's Web App
 
@@ -174,7 +174,7 @@ emissions-tracker tag --cloud
 
 [docs/cloud.md](docs/cloud.md) has the detail.
 
-**Done when** the output of `emissions-tracker hook --always < /dev/null` has a line that starts with `Sent`, `Wrote`, `No records`, `All` or `The record` (for example "All 4 records are already in other files"), and no line that starts with `emissions-tracker hook:`. Delete any `cloud*.jsonl` file afterwards.
+**Done when** the output of `emissions-tracker hook --always < /dev/null` has a line that starts with `Sent`, `Wrote`, `No records`, `All` or `The record` (for example "All 4 records are already in other files"), and no line that starts with `emissions-tracker hook:`. If the output has a `Wrote` line for a file that did not exist before, delete that file. Keep each other `cloud*.jsonl` file: those files are the records of earlier sessions. A `Sent 0` line or a `No records` line shows that the hook runs. It does not show that the collector accepts records, because the hook sends no request when it has no new record.
 
 ### Each Person's Machine (Setups B, C and D)
 
