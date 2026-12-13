@@ -1,0 +1,23 @@
+name: Request
+description: New source, coding agent, factor, option or document
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: The task that you cannot do with the package now, or that needs too many steps.
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: Proposed change
+      description: The command, option, output or document text that you propose.
+    validations:
+      required: true
+  - type: textarea
+    id: sources
+    attributes:
+      label: Sources
+      description: For a new factor or method, give the publication, its date, and the page or table of each value.
