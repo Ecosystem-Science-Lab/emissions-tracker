@@ -55,7 +55,7 @@ Rules the loader checks:
 - A source can return several lines (the `entries` source returns one per category) or none.
 - A module can list the option names it accepts as `options: ["survey"]`. The loader then stops on any other option, which catches a misspelled name. The built-in sources do this.
 
-**Published fields.** The public report contains `months` (rounded, see [method-other.md](method-other.md)), `label`, `info` and `factors`. `details` stays in `buildReport` output for your own use. Put nothing in `info` that you would not publish.
+**Published fields.** The public report contains `months` (rounded, see [method-other.md](method-other.md)), `label`, `info` and `factors`. `details` stays in `buildReport` output for your own use. Put nothing in `info` that you would not publish. The command line and the report page treat an `info` as AI use when it has `model_requests` above 0, a number `tokens`, and numbers `kwh.low`, `kwh.central` and `kwh.high`; an `info` of your own with `model_requests` and no `tokens` or `kwh` is not shown as AI use.
 
 A worked example, which splits utility bills across the months they cover, is in [examples/sources/electricity-bills.mjs](../examples/sources/electricity-bills.mjs). The test fixture [test/fixtures/project/sources/fixed-monthly.mjs](../test/fixtures/project/sources/fixed-monthly.mjs) is the shortest possible source.
 

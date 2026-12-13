@@ -17,7 +17,7 @@ import { mergeRepoClaude, mergeRepoGeminiEnv, readJsonFile, readText, setupMachi
 import { endpoints, loadMachineConfig, loadProjectConfig, machineHome, sourceOptions, tokenFor, withSourceOptions, withheldNotice } from "../src/config.mjs";
 import { buildReport, publicReport } from "../src/report/build.mjs";
 import { renderHtml } from "../src/report/html.mjs";
-import { kwhDigits } from "../src/report/series.mjs";
+import { isAiInfo, kwhDigits } from "../src/report/series.mjs";
 import { startServer } from "../src/collector/node-server.mjs";
 import { BUILTIN_SOURCES, checkOptions } from "../src/sources/index.mjs";
 import { readJsonlDir } from "../src/util/files.mjs";
@@ -350,10 +350,19 @@ async function report(opts, say) {
     await writeFile(String(opts.html), renderHtml(pub));
     say(`Wrote ${opts.html}`);
   }
-  // The note goes to the screen, so it stays out of JSON on standard output.
+  // The notes go to the screen, so they stay out of JSON on standard output.
+  const notes = () => {
+    for (const i of Object.values(pub.info ?? {})) {
+      if (i?.undated_model_requests > 0) say(`The report leaves out ${i.undated_model_requests} AI ${i.undated_model_requests === 1 ? "request that has" : "requests that have"} no valid time.`);
+    }
+    for (const d of Object.values(r.details ?? {})) unplacedNote(d?.summary, say);
+  };
   if (opts.json === "-" || opts.json === true) return;
-  if (opts.json || opts.html) return Object.values(r.details ?? {}).forEach((d) => unplacedNote(d?.summary, say));
-  if (!pub.sources.length) return say(`No emissions recorded up to ${pub.as_of}.`);
+  if (opts.json || opts.html) return notes();
+  if (!pub.sources.length) {
+    say(`No emissions recorded up to ${pub.as_of}.`);
+    return notes();
+  }
   const t = pub.totals;
   const d = (x) => (x < 10 ? 2 : x < 100 ? 1 : 0);
   const kg = (x) => `${fixed(x, d(x))} kg CO2e`;
@@ -365,9 +374,9 @@ async function report(opts, say) {
   if (pub.equivalents) say(pub.equivalents);
   // Each source that publishes model requests, whatever its key.
   for (const ai of Object.values(pub.info ?? {})) {
-    if (ai?.model_requests) say(`AI use: ${count(ai.model_requests, "model request", "model requests")}, ${n(ai.tokens)} tokens.`);
+    if (isAiInfo(ai)) say(`AI use: ${count(ai.model_requests, "model request", "model requests")}, ${n(ai.tokens)} tokens.`);
   }
-  for (const d of Object.values(r.details ?? {})) unplacedNote(d?.summary, say);
+  notes();
 }
 
 export async function main(argv, say = console.log) {

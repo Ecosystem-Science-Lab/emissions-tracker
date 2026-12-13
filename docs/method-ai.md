@@ -6,7 +6,7 @@ Each figure is an estimate. No AI company publishes the measured energy or emiss
 
 ## Recorded Data
 
-For each request to a model, the agent reports the number of tokens that the model processed, in four types: fresh input, cache write, cache read and output. Output includes the reasoning tokens that the model writes. Each stored record contains those counts with the time, the model, the tool, a session ID and a request ID. It contains no prompts, responses or file names. [agents.md](agents.md) describes how the package reads each agent's counts and counts each request once. A request dated after the report date (`--today`) is left out, as a flight or an entry dated after it is.
+For each request to a model, the agent reports the number of tokens that the model processed, in four types: fresh input, cache write, cache read and output. Output includes the reasoning tokens that the model writes. Each stored record contains those counts with the time, the model, the tool, a session ID and a request ID. It contains no prompts, responses or file names. [agents.md](agents.md) describes how the package reads each agent's counts and counts each request once. A request dated after the report date (`--today`) is left out, as a flight or an entry dated after it is. The date of a request is the first 10 characters of its time as written (the agents write UTC). A request with no valid time (no time, or text that does not start with `YYYY-MM-DD` or that `Date.parse` cannot read) is in no month, so the report leaves it out of every figure and counts it. `report` prints that count.
 
 ## Calculation
 
@@ -69,7 +69,7 @@ The parameter limits are those for dense models. The dataset counts a mixture-of
 
 `factors/ai-model-classes.json` lists the 411 name patterns in the 220 rows of the dataset's `model_class_mapping.csv`. The package tries a pattern from the start of the model name, and `*` stands for any text. Where several patterns match, the package uses the pattern with the longest text before its first `*`: `gpt-5.4-mini` matches `gpt-5*-mini` (small) before `gpt-5` (frontier). The package tries the name in lower case, without a cloud path or a vendor prefix (`us.anthropic.`), with dots as hyphens, and with spaces as hyphens. Two steps are the package's own and are not in the dataset's calculator: spaces as hyphens, and the out-of-scope rule. By that rule, a pattern for a model that is not a text model wins over a longer pattern for a text model, so `gpt-4o-mini-transcribe` (an audio model) matches `gpt-4o*-transcribe` and not `gpt-4o-mini` (small).
 
-Three rules apply before or after the dataset's patterns:
+Three rules apply before or after the dataset's patterns. The order is: your `modelClasses`, then the out-of-scope patterns, then `model_classes` of the factor file, then the other dataset patterns. So `gemini-4-neon-tts` (a speech model) is not placed as mid by the Gemini 4 Neon entry of the factor file, and a `modelClasses` entry of yours can still place it.
 
 - **Patterns in the factor file.** `model_classes` in `factors/ai-energy.json` places three Gemini 4 models, which dataset version 3.2.0 does not list. The package places them by the dataset's tier rule, from Google's price list of 13 December 2026: Carbon is frontier, Neon is mid, Hydrogen is small. The dataset places Gemini 4 Argon in the frontier class.
 - **Patterns in your settings.** `modelClasses` on the `ai-use` source places a model before every other pattern ([extending.md](extending.md#other-ai-models)).

@@ -2,7 +2,7 @@
 // scripts/update-ai-factors.mjs builds from the dataset of Llopis-Garcia (2026). The matching rule
 // follows the dataset's reference calculator (ai_inference_emissions.py, CC BY 4.0). This package
 // adds two steps of its own: spaces as hyphens in a name (nameForms), and the out-of-scope rule
-// (a pattern for a model that is not a text model wins over a longer pattern for a text model).
+// (a pattern for a model that is not a text model wins over a longer pattern for a text model, and over the factor file's own patterns).
 
 export const CLASSES = /** @type {const} */ (["small", "mid", "frontier"]);
 
@@ -57,13 +57,15 @@ export function compilePatterns(patterns) {
  */
 export function classify(model, factors) {
   if (!factors?.model_patterns) throw new Error("classify needs the factors that loadAiFactors returns");
-  for (const c of factors.model_classes ?? []) {
-    if (new RegExp(c.match, "i").test(String(model))) return { class: c.class, placed: true, basis: c.basis ?? "placed by a `match` pattern in the factor file or the settings file", pattern: c.match };
-  }
   const forms = nameForms(model);
   // A pattern for a model that is not a text model wins over a longer pattern for a text model:
   // "gpt-4o-mini-transcribe" is an audio model, although "gpt-4o-mini" is the longer prefix.
   const outOfScope = factors.model_patterns.find((p) => p.class === "out-of-scope" && forms.some((f) => p.rx.test(f)));
+  // The order: the settings' modelClasses, the out-of-scope patterns, model_classes of the factor file, the other dataset patterns.
+  for (const c of factors.model_classes ?? []) {
+    if (outOfScope && !c.settings) continue;
+    if (new RegExp(c.match, "i").test(String(model))) return { class: c.class, placed: true, basis: c.basis ?? "placed by a `match` pattern in the factor file or the settings file", pattern: c.match };
+  }
   if (outOfScope) return { class: factors.unmatched_model_class, placed: false, basis: `the dataset lists "${outOfScope.pattern}" as a model that is not a text model (${outOfScope.note})`, pattern: outOfScope.pattern };
   for (const p of factors.model_patterns) {
     if (!forms.some((f) => p.rx.test(f))) continue;

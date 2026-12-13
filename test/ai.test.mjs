@@ -45,7 +45,7 @@ test("Claude Code: tokens in the session total that are missing from the logs ar
   assert.deepEqual([gaps[0].model, gaps[0].input, gaps[0].output, gaps[0].cache_read, gaps[0].unlogged], ["claude-haiku-5-5", 300, 40, 0, true]);
 });
 
-test("energy: each model name takes the class that the dataset or the factor file gives it", () => {
+test("energy: each model name takes the class that the dataset or the factor file gives it", async () => {
   const cls = (m) => classify(m, factors).class;
   assert.deepEqual(
     ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "us.anthropic.claude-sonnet-4-5-20250929-v1:0", "gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex", "gpt-5.6-terra", "gemini-3.1-pro-preview", "gemini-3-flash-preview", "gemini-4-carbon", "Gemini 4 Argon (Medium)", "Gemini 4 Neon", "Gemini 3.6 Flash"].map(cls),
@@ -59,6 +59,10 @@ test("energy: each model name takes the class that the dataset or the factor fil
   // An audio model whose name starts like a text model: the out-of-scope pattern wins over the longer "gpt-4o-mini".
   assert.deepEqual([classify("gpt-4o-mini-transcribe", factors).class, classify("gpt-4o-mini-transcribe", factors).placed], ["frontier", false]);
   assert.equal(classify("gpt-4o-mini", factors).class, "small");
+  // Order: the settings' modelClasses, then out-of-scope patterns, then the factor file's model_classes, then the dataset patterns.
+  assert.deepEqual([classify("gemini-4-neon-tts", factors).class, classify("gemini-4-neon-tts", factors).placed], ["frontier", false]);
+  assert.equal(classify("gemini-4-neon", factors).class, "mid");
+  assert.deepEqual([classify("gemini-4-neon-tts", await loadAiFactors(null, [{ match: "^gemini-4-neon-tts", class: "small" }])).class], ["small"]);
 });
 
 test("energy: one request matches a hand calculation", () => {

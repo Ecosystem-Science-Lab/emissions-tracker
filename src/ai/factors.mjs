@@ -26,7 +26,7 @@ export function resolveGrid(region, table) {
 }
 
 const finite = (v) => typeof v === "number" && Number.isFinite(v);
-const isRange = (r, min = 0) => finite(r?.low) && finite(r?.central) && finite(r?.high) && r.low >= min && r.central >= min && r.high >= min;
+const isRange = (r) => finite(r?.low) && finite(r?.central) && finite(r?.high) && r.low >= 0 && r.low <= r.central && r.central <= r.high;
 
 /**
  * Stop with an error that names the file and the field when the factor file lacks a number that
@@ -38,13 +38,13 @@ function checkFactors(f, file) {
     const k = f.classes[c];
     if (!k || typeof k !== "object") bad(`classes.${c}`, "is missing");
     for (const field of ["kwh_per_million_effective_tokens", "embodied_kg_co2e_per_million_effective_tokens", "construction_kg_co2e_per_million_effective_tokens"]) {
-      if (!isRange(k[field])) bad(`classes.${c}.${field}`, "needs numbers of 0 or more for low, central and high");
+      if (!isRange(k[field])) bad(`classes.${c}.${field}`, "needs numbers of 0 or more, with low at most central and central at most high");
     }
-    if (!finite(k.training_kg_co2e_per_million_billed_tokens)) bad(`classes.${c}.training_kg_co2e_per_million_billed_tokens`, "needs a number");
+    if (!(finite(k.training_kg_co2e_per_million_billed_tokens) && k.training_kg_co2e_per_million_billed_tokens >= 0)) bad(`classes.${c}.training_kg_co2e_per_million_billed_tokens`, "needs a number of 0 or more");
   }
   const w = f.token_weights;
-  for (const field of ["output", "input", "cache_write"]) if (!finite(w[field])) bad(`token_weights.${field}`, "needs a number");
-  if (!isRange(w.cache_read, -Infinity)) bad("token_weights.cache_read", "needs numbers for low, central and high");
+  for (const field of ["output", "input", "cache_write"]) if (!(finite(w[field]) && w[field] >= 0)) bad(`token_weights.${field}`, "needs a number of 0 or more");
+  if (!isRange(w.cache_read)) bad("token_weights.cache_read", "needs numbers of 0 or more for low, central and high, with low at most central and central at most high");
   if (!(finite(w.divisor) && w.divisor > 0)) bad("token_weights.divisor", "needs a number above 0");
   if (!CLASSES.includes(f.unmatched_model_class)) bad("unmatched_model_class", `must be one of: ${CLASSES.join(", ")}`);
   if (f.grid?.id != null && f.grid.kg_co2e_per_kwh != null) bad("grid", 'has both "id" and "kg_co2e_per_kwh". Remove "id" to use your own number');
@@ -73,7 +73,7 @@ function checkClassEntry(c, i, where) {
 export async function loadAiFactors(file = null, extraClasses = null, region = null) {
   const name = file ?? shipped("ai-energy.json");
   const f = await readJson(name);
-  if (f.wh_per_million_tokens || !f.classes || !f.token_weights) throw new Error(`${name} has the layout of version 0.2 or earlier. Copy factors/ai-energy.json from the package again and make your changes in the copy.`);
+  if (!f || f.wh_per_million_tokens || !f.classes || !f.token_weights) throw new Error(`${name} has the layout of version 0.2 or earlier. Copy factors/ai-energy.json from the package again and make your changes in the copy.`);
   checkFactors(f, name);
   if (f.model_classes != null && !Array.isArray(f.model_classes)) throw new Error(`${name}: model_classes must be a list`);
   f.model_classes = [...(f.model_classes ?? [])];
@@ -82,7 +82,7 @@ export async function loadAiFactors(file = null, extraClasses = null, region = n
     if (!Array.isArray(extraClasses)) throw new Error('"modelClasses" in the settings must be a list, for example [{ "match": "^my-model", "class": "small" }]');
     extraClasses.forEach((c, i) => checkClassEntry(c, i, "modelClasses in the settings"));
     if (extraClasses.length) {
-      f.model_classes = [...extraClasses, ...f.model_classes];
+      f.model_classes = [...extraClasses.map((c) => ({ ...c, settings: true })), ...f.model_classes];
       f.version = `${f.version}+project`;
     }
   }

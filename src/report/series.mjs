@@ -44,6 +44,9 @@ export function monthlySeries(sources, endMonth) {
 /** Decimal places shown for a value of this size: two below 10, one below 100, none from 100. */
 export const digitsFor = (n) => (n < 10 ? 2 : n < 100 ? 1 : 0);
 
+/** True for the `info` of an AI use source: model requests above 0, a token count, and kWh numbers. A user's source can have its own `info`. */
+export const isAiInfo = (i) => i?.model_requests > 0 && Number.isFinite(i.tokens) && ["low", "central", "high"].every((k) => Number.isFinite(i.kwh?.[k]));
+
 /** Decimal places for a figure in kWh: 3 below 10 kWh, 1 below 100 kWh, 0 from 100 kWh. */
 export const kwhDigits = (n) => (n < 10 ? 3 : n < 100 ? 1 : 0);
 

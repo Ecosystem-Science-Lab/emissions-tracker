@@ -122,7 +122,7 @@ for (const r of mapping) {
 patterns.sort((a, b) => (a.pattern < b.pattern ? -1 : 1));
 await writeFile(
   out("ai-model-classes.json"),
-  `{\n  "source": ${JSON.stringify({ ...dataset, file: "model_class_mapping.csv" })},\n  "built": "${built}",\n  "rule": "The package matches a pattern from the start of the model name, and * stands for any text. Where several patterns match, the package uses the one with the longest text before its first *. One exception: a pattern for a model that is not a text model (class out-of-scope) wins over every other pattern that matches.",\n  "patterns": ${lines(patterns)}\n}\n`,
+  `{\n  "source": ${JSON.stringify({ ...dataset, file: "model_class_mapping.csv" })},\n  "built": "${built}",\n  "rule": "The package matches a pattern from the start of the model name, and * stands for any text. Where several patterns match, the package uses the one with the longest text before its first *. One exception: a pattern for a model that is not a text model (class out-of-scope) wins over every other pattern of this file.",\n  "patterns": ${lines(patterns)}\n}\n`,
 );
 
 // Grid carbon intensity by country, US eGRID subregion and aggregate, and the grid of each cloud region.

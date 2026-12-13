@@ -1,7 +1,7 @@
 {
   "source": {"title":"AI Inference Emission and Resource Factors for Corporate GHG Inventories","author":"Guillermo Llopis-Garcia","version":"3.2.0","record":"https://zenodo.org/records/24460344","license":"CC BY 4.0","file":"model_class_mapping.csv"},
   "built": "2026-12-13",
-  "rule": "The package matches a pattern from the start of the model name, and * stands for any text. Where several patterns match, the package uses the one with the longest text before its first *. One exception: a pattern for a model that is not a text model (class out-of-scope) wins over every other pattern that matches.",
+  "rule": "The package matches a pattern from the start of the model name, and * stands for any text. Where several patterns match, the package uses the one with the longest text before its first *. One exception: a pattern for a model that is not a text model (class out-of-scope) wins over every other pattern of this file.",
   "patterns": [
     {"pattern":"abab","class":"frontier","provider":"MiniMax","basis":"size","note":"MiniMax-M3 is MoE about 428B total / 23B active and M2 230B total / 10B active (both 200B and above)","assigned":"2026-10"},
     {"pattern":"ada-embedding","class":"out-of-scope","provider":"OpenAI","basis":"out-of-scope","note":"Embedding models","assigned":"2026-10"},

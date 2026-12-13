@@ -1,7 +1,7 @@
 // A self-contained HTML page from the public report (publicReport in build.mjs). It uses only
 // the shown, rounded figures, so it can be published as it is. Restyle it through the CSS
 // variables at the top of the page, or build your own page from the JSON.
-import { kwhDigits } from "./series.mjs";
+import { isAiInfo, kwhDigits } from "./series.mjs";
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const fmt = (n, d) => n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -68,7 +68,7 @@ export function renderHtml(pub, { title = null, intro = null } = {}) {
     .filter((m) => m.total > 0)
     .map((m) => `<tr><th scope="row">${monthName(m.month)}</th>${pub.sources.map((s) => `<td>${kg(m.values[s], m.digits[s])}</td>`).join("")}<td>${kg(m.total)}</td></tr>`)
     .join("");
-  const ai = Object.values(pub.info ?? {}).find((i) => i?.model_requests) ?? null;
+  const ai = Object.values(pub.info ?? {}).find(isAiInfo) ?? null;
   const kd = ai ? kwhDigits(ai.kwh.central) : 0;
   const factorText = Object.entries(pub.factors ?? {}).map(([k, v]) => `${esc(k)} ${esc(v)}`).join(", ");
   return `<!DOCTYPE html>
