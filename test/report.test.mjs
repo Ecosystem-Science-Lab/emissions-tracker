@@ -154,6 +154,31 @@ test("command line: the region of the AI use source changes the electricity part
   await assert.rejects(run({ factors: join(world.dir, "old.json") }), /layout of version 0\.2 or earlier/);
 });
 
+test("command line: the first example of the dataset's README gives the result of the dataset's calculator", async () => {
+  // gpt-4o (mid class) on Azure Sweden Central, 10 million input and 2 million output tokens. The dataset's calculator
+  // gives 0.0871292 kg CO2e and a high case of 0.114365 (CHANGELOG of dataset v3.1.0). The request below has 1,000 times
+  // the tokens, so the report shows more digits: 87.1 kg and 114 kg.
+  const dir = await mkdtemp(join(tmpdir(), "el-example-"));
+  await mkdir(join(dir, "data", "ai-use", "requests"), { recursive: true });
+  await writeFile(join(dir, "data", "ai-use", "requests", "a.jsonl"), JSON.stringify({ id: "a", request_id: "q1", ts: "2026-03-01T10:00:00.000Z", model: "gpt-4o", input: 10e9, cache_write: 0, cache_read: 0, output: 2e9, tool: "codex", source: "codex" }) + "\n");
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use", region: "azure:swedencentral" }] }));
+  await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--json", join(dir, "r.json")], () => {});
+  const pub = JSON.parse(await readFile(join(dir, "r.json"), "utf8"));
+  // Effective tokens: (2e9 + 0.30 x 10e9) / 1.339 = 3,734.13 million.
+  // Electricity: 3,734.13 x 0.235694 kWh = 880.11 kWh, at 0.0384 kg per kWh. Hardware: x 0.00334385. Construction: x 0.00150451.
+  // Training: 12,000 million tokens x 0.00293425.
+  const parts = pub.info.ai_use.kg_co2e_parts;
+  near(pub.info.ai_use.kwh.central, 880.112, 0.001);
+  near(parts.electricity, 33.796, 0.001);
+  near(parts.hardware, 12.486, 0.001);
+  near(parts.construction, 5.618, 0.001);
+  near(parts.training, 35.211, 0.001);
+  near(parts.electricity + parts.hardware + parts.construction + parts.training, 87.1, 0.05);
+  // High case: 3,734.13 x (0.0384 x 0.389395 + 0.00417981 + 0.00205708) + 35.211 = 114.3.
+  near(pub.totals.ai_use.high, 114, 0.5);
+  near(pub.totals.ai_use.shown, 87, 0.5);
+});
+
 test("command line: report names a model that no class pattern matches, until modelClasses places it", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-unplaced-"));
   await mkdir(join(dir, "data", "ai-use", "requests"), { recursive: true });

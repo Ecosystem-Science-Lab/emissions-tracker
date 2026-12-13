@@ -162,7 +162,7 @@ Agents change their log formats and telemetry often. The most useful contributio
 
 emissions-tracker was written for the [SelvaFlux emissions page](https://selvaflux.com/emissions). The [Ecosystem Science and Innovation Lab](https://ecosci.nau.edu) at Northern Arizona University maintains it.
 
-The AI factors, model classes and grid factors are those of the dataset [AI Inference Emission and Resource Factors for Corporate GHG Inventories, v3.0.0](https://doi.org/10.5281/zenodo.23371447) by Guillermo Llopis-Garcia, which has the licence CC BY 4.0. `scripts/update-ai-factors.mjs` converts its tables to JSON, and `factors/ai-energy.json` copies its class values.
+The AI factors, model classes and grid factors are those of the dataset [AI Inference Emission and Resource Factors for Corporate GHG Inventories, v3.2.0](https://doi.org/10.5281/zenodo.24460344) by Guillermo Llopis-Garcia, which has the licence CC BY 4.0. `scripts/update-ai-factors.mjs` converts its tables to JSON, and `factors/ai-energy.json` copies its class values.
 
 The airport table is built from [OurAirports](https://ourairports.com/data/), which is in the public domain. The flight factors are the UK government's [greenhouse gas conversion factors for 2026](https://www.gov.uk/government/publications/greenhouse-gas-reporting-conversion-factors-2026), which contain public sector information licensed under the Open Government Licence v3.0.
 

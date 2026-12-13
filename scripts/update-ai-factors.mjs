@@ -1,11 +1,16 @@
 #!/usr/bin/env node
 // Rebuild factors/ai-model-classes.json and factors/grid-intensity.json from the dataset of
 // Llopis-Garcia (2026), "AI Inference Emission and Resource Factors for Corporate GHG Inventories"
-// (CC BY 4.0). The record for dataset v3.0.0 is https://doi.org/10.5281/zenodo.23371447.
+// The files come from dataset v3.2.0, https://doi.org/10.5281/zenodo.24460344 (CC BY 4.0).
+//
+// Version 3.2.0 is the last version that was published with the licence CC BY 4.0. Each version from
+// 3.3.0 has a non-commercial licence for six months after its publication, and then CC BY 4.0. This
+// package has the MIT licence, so the script stops on a version that does not yet have CC BY 4.0.
 //
 //   npm run ai-factors:update                        download the three CSV files and rebuild
-//   node scripts/update-ai-factors.mjs --from <dir>   use files already downloaded
-//   node scripts/update-ai-factors.mjs --record <id>  read another version of the dataset
+//   node scripts/update-ai-factors.mjs --record <id>  read another version (its Zenodo record number)
+//   node scripts/update-ai-factors.mjs --from <dir>   use files already downloaded. Without --record
+//                                                     and --dataset-version they are taken as v3.2.0.
 //
 // The class energies and the token weights in factors/ai-energy.json are few. They are copied by
 // hand from term_constants.csv, token_basis_constants.csv and model_factors.csv; docs/method-ai.md
@@ -18,7 +23,8 @@ const arg = (name) => {
   const i = process.argv.indexOf(name);
   return i > 0 ? process.argv[i + 1] : null;
 };
-const RECORD = arg("--record") ?? "23371447";
+const PINNED = { record: "24460344", version: "3.2.0" };
+const RECORD = arg("--record") ?? PINNED.record;
 const FROM = arg("--from");
 const out = (name) => fileURLToPath(new URL(`../factors/${name}`, import.meta.url));
 const CLASS = { A: "small", B: "mid", C: "frontier", "out-of-scope": "out-of-scope" };
@@ -57,18 +63,37 @@ function parseCsv(text) {
   return body.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ""])));
 }
 
+/** A response from Zenodo. Zenodo answers 403 to the default client name of Node.js, so the request gives its own. */
+async function get(url) {
+  const res = await fetch(url, { headers: { "user-agent": "update-ai-factors-script/1.0" } });
+  if (!res.ok) throw new Error(`${url} answered ${res.status}`);
+  return res;
+}
+
 async function source(name) {
   if (FROM) return readFile(join(FROM, name), "utf8");
-  const url = `https://zenodo.org/api/records/${RECORD}/files/${name}/content`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url} answered ${res.status}`);
-  return res.text();
+  return (await get(`https://zenodo.org/api/records/${RECORD}/files/${name}/content`)).text();
+}
+
+/** The version of the dataset. A download also checks that the licence of the version allows a copy in this package. */
+async function datasetVersion() {
+  if (FROM) {
+    const version = arg("--dataset-version") ?? (RECORD === PINNED.record ? PINNED.version : null);
+    if (!version) throw new Error("Give --dataset-version <x.y.z> with --from and --record.");
+    return version;
+  }
+  const { metadata } = await (await get(`https://zenodo.org/api/records/${RECORD}`)).json();
+  if (metadata.license?.id !== "cc-by-4.0") {
+    throw new Error(`Version ${metadata.version} of the dataset has the licence "${metadata.license?.id}". This package can include only a version with the licence CC BY 4.0. Version ${PINNED.version} (record ${PINNED.record}) has it.`);
+  }
+  return metadata.version;
 }
 
 const lines = (items) => `[\n${items.map((x) => `    ${JSON.stringify(x)}`).join(",\n")}\n  ]`;
 const dataset = {
   title: "AI Inference Emission and Resource Factors for Corporate GHG Inventories",
   author: "Guillermo Llopis-Garcia",
+  version: await datasetVersion(),
   record: `https://zenodo.org/records/${RECORD}`,
   license: "CC BY 4.0",
 };

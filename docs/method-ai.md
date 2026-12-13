@@ -1,6 +1,6 @@
 # Method: AI use
 
-The package applies the token-based method of Llopis-Garcia (2026), a peer-reviewed method for the AI services that an organization buys. The numbers below are those in `factors/ai-energy.json` version 0.3.0 (13 December 2026), which holds the values of that paper's dataset, version 3.0.0. The calculation reads the factor file each time a report is built. The AI use files store tokens, so a change to a factor changes every figure, past figures included.
+The package applies the token-based method of Llopis-Garcia (2026), a peer-reviewed method for the AI services that an organization buys. The numbers below are those in `factors/ai-energy.json` version 0.3.0 (13 December 2026), which holds the values of that paper's dataset, version 3.2.0 ([Dataset Version](#dataset-version)). The calculation reads the factor file each time a report is built. The AI use files store tokens, so a change to a factor changes every figure, past figures included.
 
 Each figure is an estimate. No AI company publishes the measured energy or emissions of its models per token. A closed model such as Claude Opus therefore takes the factors of a class of open models whose energy was measured ([Model Classes](#model-classes)).
 
@@ -67,11 +67,11 @@ The dataset measures open models and puts them in three classes by size. A close
 
 The parameter limits are those for dense models. The dataset counts a mixture-of-experts model by its total parameters, with limits of 50 billion and 200 billion.
 
-`factors/ai-model-classes.json` holds the 371 name patterns in the 187 rows of the dataset's `model_class_mapping.csv`. The package tries a pattern from the start of the model name, and `*` stands for any text. Where several patterns match, the package uses the pattern with the longest text before its first `*`: `gpt-5.4-mini` matches `gpt-5*-mini` (small) before `gpt-5` (frontier). The package tries the name in lower case, without a cloud path or a vendor prefix (`us.anthropic.`), with dots as hyphens, and with spaces as hyphens.
+`factors/ai-model-classes.json` holds the 411 name patterns in the 220 rows of the dataset's `model_class_mapping.csv`. The package tries a pattern from the start of the model name, and `*` stands for any text. Where several patterns match, the package uses the pattern with the longest text before its first `*`: `gpt-5.4-mini` matches `gpt-5*-mini` (small) before `gpt-5` (frontier). The package tries the name in lower case, without a cloud path or a vendor prefix (`us.anthropic.`), with dots as hyphens, and with spaces as hyphens.
 
 Three rules apply before or after the dataset's patterns:
 
-- **Patterns in the factor file.** `model_classes` in `factors/ai-energy.json` places the four Gemini 4 models, which dataset version 3.0.0 does not list. The package places them by the dataset's tier rule, from Google's price list of 13 December 2026: Carbon and Argon are frontier, Neon is mid, Hydrogen is small.
+- **Patterns in the factor file.** `model_classes` in `factors/ai-energy.json` places three Gemini 4 models, which dataset version 3.2.0 does not list. The package places them by the dataset's tier rule, from Google's price list of 13 December 2026: Carbon is frontier, Neon is mid, Hydrogen is small. The dataset places Gemini 4 Argon in the frontier class.
 - **Patterns in your settings.** `modelClasses` on the `ai-use` source places a model before every other pattern ([extending.md](extending.md#other-ai-models)).
 - **Models that no pattern matches.** A model that no pattern matches takes the frontier class, which gives the highest figure. `emissions-tracker collect` and `emissions-tracker report` name these models. A model that the dataset marks as an image, audio or embedding model also takes the frontier class, because the method does not apply to those models.
 
@@ -148,6 +148,15 @@ Version 0.2 of the factor file used the estimates of Couch (2026) and Hausfather
 
 For the coding request above, version 0.2 gives 6.75 Wh and 2.36 g CO₂e. Version 0.3 gives 4.28 Wh and 3.25 g CO₂e: less electricity, and more emissions because of the higher grid factor and the three added terms.
 
+## Dataset Version
+
+The package uses version 3.2.0 of the dataset (23 November 2026). Its token weights and class values are those that the paper prints.
+
+- **Corrections to version 3.0.0.** Version 3.1.0 gives two cloud regions in Quebec (`azure:canadaeast`, `gcp:northamerica-northeast1`) the Quebec grid, and it gives the Central African Republic a grid factor of 0.0238 in place of 0. Version 3.2.0 adds model names.
+- **Check against the dataset's calculator.** For the first example in the dataset's README (`gpt-4o`, Azure Sweden Central, 10 million input tokens, 2 million output tokens), the dataset's calculator gives 0.0871 kg CO₂e and a high case of 0.114. The package gives the same two values, and a test checks them. The README of version 3.0.0 printed 0.0849 for this example, which was an error in the README that version 3.1.0 corrects.
+- **Licence of later versions.** Each version from 3.3.0 has a non-commercial licence for six months after its publication, and the licence CC BY 4.0 after that time. This package has the MIT licence, so it includes a version only when that version has the licence CC BY 4.0. `scripts/update-ai-factors.mjs` stops on a version with another licence.
+- **Cache-read weight in version 3.8.0.** Version 3.8.0 (5 December 2026) replaces the cache-read weight of 0.05. The new weight is 0.30 × O / (512 + O), where O is the number of output tokens of the request, and its lowest value is 0.03. For a request with 400 output tokens the weight is 0.13. The dataset's author states that the rule is derived and not yet measured, and that the figures for a coding agent's request increase by up to 69%. With the values of version 3.8.2, the coding request above is 5.09 g CO₂e, which is 1.57 times the central value of this package and below its high value of 6.71 g. This package does not use version 3.8.
+
 ## Changing a Factor
 
 1. To use a newer version of the dataset, run `npm run ai-factors:update -- --record <Zenodo record ID>`. The command rebuilds `factors/ai-model-classes.json` and `factors/grid-intensity.json`. Then copy the class values from `term_constants.csv` and `model_factors.csv`, and the token weights from `token_basis_constants.csv`, into `factors/ai-energy.json`.
@@ -159,7 +168,7 @@ To use your own values in one project, copy `factors/ai-energy.json`, change the
 ## Sources
 
 - Llopis-Garcia, G. (2026). Accounting for purchased artificial intelligence inference in corporate greenhouse gas inventories: A token-based method. *Sustainable Production and Consumption*, 70, 320–347. [doi:10.1016/j.spc.2026.11.003](https://doi.org/10.1016/j.spc.2026.11.003). Accepted manuscript: [arXiv:2606.10660](https://arxiv.org/abs/2606.10660).
-- Llopis-Garcia, G. (2026). AI Inference Emission and Resource Factors for Corporate GHG Inventories, dataset v3.0.0. Zenodo. [doi:10.5281/zenodo.23371447](https://doi.org/10.5281/zenodo.23371447). Licence: CC BY 4.0.
+- Llopis-Garcia, G. (2026). AI Inference Emission and Resource Factors for Corporate GHG Inventories, dataset v3.2.0. Zenodo. [doi:10.5281/zenodo.24460344](https://doi.org/10.5281/zenodo.24460344). Licence: CC BY 4.0.
 - Chung, J.-W., and others (2025). The ML.ENERGY Benchmark: Toward Automated Inference Energy Measurement and Optimization. [NeurIPS 2025, Datasets and Benchmarks Track](https://neurips.cc/virtual/2025/poster/121781). The dataset takes its energy measurements from the ML.ENERGY Leaderboard, version 3.
 - Google. [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing), read 13 December 2026.
 
