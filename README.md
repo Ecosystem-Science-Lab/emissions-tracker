@@ -58,10 +58,13 @@ emissions-tracker tag --project my-project        # once, inside the repository;
 
 [docs/collector.md](docs/collector.md) compares the ways to run a collector: inside an existing web app, as a standalone service, or not at all.
 
+**5. Record cloud sessions.** `emissions-tracker tag --cloud` adds a hook to the repository that records each cloud coding session, such as Claude Code on the web. See [docs/cloud.md](docs/cloud.md).
+
 # Documentation
 
 - [INTEGRATE.md](INTEGRATE.md): step-by-step setup in another project, written for a coding agent
 - [docs/collector.md](docs/collector.md): choosing and running a collector
+- [docs/cloud.md](docs/cloud.md): recording cloud coding sessions (Claude Code on the web)
 - [docs/agents.md](docs/agents.md): what each coding agent reports, the settings `setup` changes, and what has been verified
 - [docs/configuration.md](docs/configuration.md): settings files and ledger formats
 - [docs/extending.md](docs/extending.md): your own sources, agents, AI models and telemetry events

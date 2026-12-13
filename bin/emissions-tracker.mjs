@@ -3,13 +3,14 @@
 import { realpathSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
 import { dedupeCalls } from "../src/ai/calls.mjs";
 import { summarize } from "../src/ai/energy.mjs";
 import { TOOLS, gather, pushCalls, writeLedger } from "../src/ai/collect.mjs";
 import { loadAgents } from "../src/ai/agents.mjs";
+import { PROXY_TOKEN, cloudHookCommand, cloudLabel, folderPattern, isCloudSession, mergeRepoCloudHook, removeRepoCloudHook } from "../src/ai/cloud.mjs";
 import { loadAiFactors } from "../src/ai/factors.mjs";
 import { runStatusline } from "../src/ai/readers/antigravity.mjs";
 import { mergeRepoClaude, mergeRepoGeminiEnv, readJsonFile, readText, setupMachine, writeText } from "../src/ai/setup.mjs";
@@ -36,6 +37,15 @@ Recording AI use on a machine
                 --remove          take the settings out again
   tag         Add the project tag to this repository (.claude/settings.json, .gemini/.env).
                 --project <name>  the tag (default: the machine's project setting)
+                --cloud           also add a Claude Code Stop hook that records AI use in
+                                  cloud sessions (docs/cloud.md)
+                --hook-command <command>   run this in the hook instead of the default
+                --remove-cloud    take the Stop hook out again
+  hook        Record this cloud session's AI use; run by the Stop hook that tag --cloud adds.
+                Sends to the collector when one is set (--endpoint, EMISSIONS_TRACKER_ENDPOINT,
+                or "collector": { "endpoint" } in emissions-tracker.json), otherwise or on
+                failure writes <ledgerDir>/requests/cloud-<session>.jsonl. Does nothing outside
+                a cloud session unless given --always. Never fails the hook.
   statusline  Used by Antigravity as its status line command.
 
   collect and push accept:
@@ -62,7 +72,7 @@ Collecting and reporting
   Docs: https://github.com/Ecosystem-Science-Lab/emissions-tracker
 `;
 
-const FLAGS = new Set(["push", "quiet", "force", "no-check", "remove", "report", "help"]);
+const FLAGS = new Set(["push", "quiet", "force", "no-check", "remove", "report", "help", "cloud", "remove-cloud", "always"]);
 
 /** --key value pairs; known flags take no value. Other words (such as the JSON that Codex's notify hook appends) are ignored. */
 export function parseArgs(argv) {
@@ -79,9 +89,9 @@ export function parseArgs(argv) {
 const n = (x) => x.toLocaleString("en-US");
 const fixed = (x, d) => x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 
-async function context(opts) {
+async function context(opts, cwd = process.cwd()) {
   const machine = await loadMachineConfig();
-  const project = await loadProjectConfig({ file: opts.config });
+  const project = await loadProjectConfig({ file: opts.config, cwd });
   return { machine, project };
 }
 
@@ -115,6 +125,10 @@ async function collect(opts, say) {
   const { machine, project } = await context(opts);
   const agents = await loadAgents(project.agents, project.baseDir);
   const { found, report } = await gather({ match: matchOf(opts, machine, project), since: sinceOf(opts), tools: toolsOf(opts), agents });
+  await toLedger(found, report, project, opts, say);
+}
+
+async function toLedger(found, report, project, opts, say) {
   const ai = sourceOptions(project, "ai-use") ?? {};
   const dir = resolve(opts.dir && opts.dir !== true ? String(opts.dir) : join(project.baseDir, ai.ledgerDir ?? "data/ai-use"));
   const { added, file } = await writeLedger(found, { dir, label: opts.label ?? hostname() });
@@ -128,13 +142,58 @@ async function collect(opts, say) {
 
 async function push(opts, say) {
   const { machine, project } = await context(opts);
-  const url = endpoints(opts.endpoint ?? process.env.EMISSIONS_TRACKER_ENDPOINT ?? machine.endpoint).calls;
+  const url = endpoints(opts.endpoint ?? process.env.EMISSIONS_TRACKER_ENDPOINT ?? project.collector?.endpoint ?? machine.endpoint).calls;
   const token = process.env.EMISSIONS_TRACKER_TOKEN || machine.token;
   const agents = await loadAgents(project.agents, project.baseDir);
   const { found, report } = await gather({ match: matchOf(opts, machine, project), since: sinceOf(opts), tools: toolsOf(opts), agents });
   const { pushed } = await pushCalls(found, { url, token, stateFile: join(machineHome(), "pushed.json") });
   printFound(report, say);
   say(`Sent ${n(pushed)} new or changed records to ${url}.`);
+}
+
+/** Claude Code passes the hook's input as JSON on standard input. */
+async function hookInput() {
+  if (process.stdin.isTTY) return {};
+  let text = "";
+  process.stdin.setEncoding("utf8");
+  const read = (async () => {
+    for await (const chunk of process.stdin) text += chunk;
+  })();
+  let timer;
+  await Promise.race([read, new Promise((r) => (timer = setTimeout(r, 2000)))]);
+  clearTimeout(timer);
+  process.stdin.destroy();
+  try {
+    return JSON.parse(text);
+  } catch {
+    return {};
+  }
+}
+
+/** The `hook` command. `env` and `input` stand in for the process's own in tests. */
+export async function hook(opts, say, env = process.env, input = null) {
+  if (!opts.always && !isCloudSession(env)) return;
+  input ??= await hookInput();
+  const dir = env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
+  const { machine, project } = await context(opts, dir);
+  const match = new RegExp(String(opts.match ?? project.match ?? machine.match ?? folderPattern(basename(dir))), "i");
+  const agents = await loadAgents(project.agents, project.baseDir);
+  const { found, report } = await gather({ match, since: sinceOf(opts), tools: toolsOf(opts), agents, env });
+  const endpoint = opts.endpoint ?? env.EMISSIONS_TRACKER_ENDPOINT ?? project.collector?.endpoint ?? machine.endpoint;
+  if (endpoint && endpoint !== true) {
+    const url = endpoints(String(endpoint)).calls;
+    // In a cloud session the platform's proxy can add the real token (docs/cloud.md).
+    const token = env.EMISSIONS_TRACKER_TOKEN || machine.token || PROXY_TOKEN;
+    try {
+      const { pushed } = await pushCalls(found, { url, token, stateFile: join(machineHome(env), "pushed.json") });
+      say(`Sent ${n(pushed)} new or changed records to ${url}.`);
+      return;
+    } catch (err) {
+      say(`Could not send to the collector (${err.message}). Writing the ledger instead.`);
+    }
+  }
+  const label = opts.label && opts.label !== true ? String(opts.label) : cloudLabel(input.session_id ?? env.CLAUDE_CODE_SESSION_ID);
+  await toLedger(found, report, project, { ...opts, label }, say);
 }
 
 async function ask(question) {
@@ -145,6 +204,7 @@ async function ask(question) {
 }
 
 async function setup(opts, say) {
+  if (isCloudSession() && !opts.remove) say("This is a cloud session: settings written here are lost with the container. See docs/cloud.md for the Stop hook that records cloud sessions.");
   const machine = await loadMachineConfig();
   const endpoint = opts.endpoint ?? machine.endpoint ?? (opts.remove ? null : await ask("Collector base URL (for example https://example.org/ai-use): "));
   if (!endpoint) throw new Error("Give --endpoint <url>.");
@@ -164,8 +224,20 @@ async function setup(opts, say) {
 }
 
 async function tag(opts, say) {
+  if (opts["remove-cloud"] || opts.cloud) {
+    const root = resolve(opts.dir && opts.dir !== true ? String(opts.dir) : ".");
+    const claude = join(root, ".claude", "settings.json");
+    const { settings } = await readJsonFile(claude);
+    const command = opts["hook-command"] && opts["hook-command"] !== true ? String(opts["hook-command"]) : cloudHookCommand();
+    const next = opts["remove-cloud"] ? removeRepoCloudHook(settings) : mergeRepoCloudHook(settings, command);
+    await writeText(claude, `${JSON.stringify(next, null, 2)}\n`, { existed: false });
+    say(opts["remove-cloud"] ? `Took the cloud Stop hook out of ${claude}.` : `Added the cloud Stop hook to ${claude}. Commit it. See docs/cloud.md for sending to a collector.`);
+    if (opts["remove-cloud"]) return;
+  }
   const machine = await loadMachineConfig();
   const project = opts.project && opts.project !== true ? String(opts.project) : machine.project;
+  // The cloud hook works without the telemetry tag, so --cloud alone does not need one.
+  if (opts.cloud && !project) return;
   if (!project || !/^[A-Za-z0-9_.-]+$/.test(project)) throw new Error("Give --project <name> (letters, digits, dot, dash, underscore).");
   const root = resolve(opts.dir ?? ".");
   const claude = join(root, ".claude", "settings.json");
@@ -245,6 +317,9 @@ export async function main(argv, say = console.log) {
       return setup(opts, say);
     case "tag":
       return tag(opts, say);
+    case "hook":
+      // A Stop hook must never fail the turn, so errors are reported and the exit code stays 0.
+      return hook(opts, quiet).catch((err) => quiet(`emissions-tracker hook: ${err.message}`));
     case "statusline":
       return runStatusline();
     case "serve":

@@ -134,6 +134,8 @@ export type SourceSpec = string | ({ module: string } & Record<string, unknown>)
 export interface ProjectConfig {
   name: string | null; match: string | null; equivalents: boolean;
   sources: SourceSpec[] | null; agents: Array<string | AgentModule>;
+  /** Where `push` and the cloud hook send calls (not the token). */
+  collector?: { endpoint?: string };
   baseDir: string; file: string | null; [k: string]: unknown;
 }
 /** One report line returned by a source module. `info` and `factors` are published; `details` stays private. */
@@ -176,3 +178,13 @@ export function withSourceOptions(cfg: ProjectConfig, module: string, extra: Rec
 export function endpoints(url: string): { base: string; logs: string; calls: string };
 
 export { createCollector, fileStore, memoryStore } from "./collector.js";
+
+// Cloud sessions (docs/cloud.md)
+export const HOOK_MARK: string;
+export const PROXY_TOKEN: string;
+export function isCloudSession(env?: Record<string, string | undefined>): boolean;
+export function cloudHookCommand(args?: string): string;
+export function cloudLabel(sessionId?: string | null): string;
+export function folderPattern(name: string): string;
+export function mergeRepoCloudHook<T extends Record<string, unknown>>(settings: T, command?: string): T & { hooks: Record<string, unknown> };
+export function removeRepoCloudHook<T extends Record<string, unknown>>(settings: T): T;

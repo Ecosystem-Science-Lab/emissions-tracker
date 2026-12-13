@@ -21,3 +21,4 @@ export { readActivity } from "./sources/activity.mjs";
 export { renderHtml } from "./report/html.mjs";
 export { endpoints, loadMachineConfig, loadProjectConfig, machineHome, sourceOptions, withSourceOptions } from "./config.mjs";
 export { createCollector, fileStore, memoryStore } from "./collector/index.mjs";
+export { HOOK_MARK, PROXY_TOKEN, cloudHookCommand, cloudLabel, folderPattern, isCloudSession, mergeRepoCloudHook, removeRepoCloudHook } from "./ai/cloud.mjs";

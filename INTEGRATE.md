@@ -19,11 +19,12 @@ Read the target repository and note:
 Ask only what reading the repository did not settle. Ask one question at a time and suggest a default for each.
 
 1. **What should be counted?** AI use, flights, and anything else, such as car travel, train travel, hotel nights, shipping or office electricity. For each extra item, ask where its records are (a spreadsheet, an expense export, utility bills) and which emission factor to use.
-2. **How many people or machines use AI agents on this work?** One person on one machine suits setup A. Several people, or counts that arrive as they happen, need a collector (setups B to D).
-3. **Where should a collector run, if one is needed?** Inside the existing web app (B), as a small separate service (C), or in an OpenTelemetry Collector they already run (D). See the table in [docs/collector.md](docs/collector.md).
-4. **Should the figures be published?** As a page in the existing site, as a standalone HTML file, or not at all.
-5. **Should monthly figures be public, or years only?** A month with a flight shows that a flight happened that month ([docs/privacy.md](docs/privacy.md)).
-6. **What is the project tag?** A short name such as `my-project`. It also sets the default `match` pattern, the regular expression for the folders whose AI use counts. The repository's name usually works for both.
+2. **Do people work on this project in cloud coding sessions** (Claude Code on the web or in the Claude app)? If so, step 5 adds a hook for them.
+3. **How many people or machines use AI agents on this work?** One person on one machine suits setup A. Several people, or counts that arrive as they happen, need a collector (setups B to D).
+4. **Where should a collector run, if one is needed?** Inside the existing web app (B), as a small separate service (C), or in an OpenTelemetry Collector they already run (D). See the table in [docs/collector.md](docs/collector.md).
+5. **Should the figures be published?** As a page in the existing site, as a standalone HTML file, or not at all.
+6. **Should monthly figures be public, or years only?** A month with a flight shows that a flight happened that month ([docs/privacy.md](docs/privacy.md)).
+7. **What is the project tag?** A short name such as `my-project`. It also sets the default `match` pattern, the regular expression for the folders whose AI use counts. The repository's name usually works for both.
 
 Do not ask for the collector token in chat. The person creates it and gives it to `emissions-tracker setup` themselves.
 
@@ -113,6 +114,14 @@ emissions-tracker tag --project my-project
 
 If `.claude/settings.json` or `.gemini/.env` already exist, `tag` adds to them and keeps what is there.
 
+**For cloud sessions**, add the Stop hook and commit `.claude/settings.json`:
+
+```bash
+emissions-tracker tag --cloud
+```
+
+With a collector, also add `"collector": { "endpoint": "<base URL>" }` to `emissions-tracker.json`, and tell the person to save the collector token as a network secret of their cloud environment, for the collector's host, as an `Authorization` header with the `Bearer` prefix. Without a collector, the hook writes `cloud-<session>.jsonl` ledger files that each session commits. [docs/cloud.md](docs/cloud.md) has the detail. If the project already has a Stop hook that records AI use, use `--hook-command` to run that instead.
+
 **Each person then connects their own machine.** This changes files in their home directory, so leave it to them and give them the command:
 
 ```bash
@@ -146,7 +155,7 @@ This project records its emissions with emissions-tracker (settings in `emission
 - Add each trip to `data/emissions/travel.json` once it has been taken, one leg per flight.
 - Add other activities to their ledgers as they happen (see `sources` in `emissions-tracker.json`).
 - Do not edit the AI use ledger by hand; `emissions-tracker collect` writes it.
-- In a cloud session, run `emissions-tracker collect --label cloud` before the session ends and commit the ledger file.
+- In a cloud session, commit and push the files in `data/emissions/ai-use/requests/` before the session ends (when the project has no collector).
 - Keep `.claude/settings.json` and `.gemini/.env`: they tag sessions in this repository for the collector.
 ```
 
@@ -159,6 +168,7 @@ Run each check that applies and report the result to the person:
 - `emissions-tracker report` prints the expected sources with no error.
 - `emissions-tracker report --json -` shows no trip, airport, model name, session ID or path.
 - **Setup A:** `emissions-tracker collect --label test` reports the files it read. Delete the test ledger file afterwards unless the person wants to keep it.
+- **Cloud hook:** `emissions-tracker hook --always < /dev/null` in the repository runs without error. Without a collector it writes a `cloud-*.jsonl` ledger file; delete that file afterwards.
 - **Setups B and C:** an unauthenticated POST to `<base>/v1/logs` returns 401, and `emissions-tracker setup --endpoint <base>` passes its token check. After one prompt in a new tagged session, the collector logs `stored 1`.
 - The project's own lint, tests and build still pass.
 

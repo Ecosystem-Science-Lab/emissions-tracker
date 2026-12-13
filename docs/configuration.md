@@ -28,6 +28,7 @@ The file is optional. It goes in the folder you run `emissions-tracker` from, or
 | `equivalents` | `true` | `false` leaves the equivalents sentence out |
 | `sources` | the first three lines above | What the report counts, in the order it shows them. Each entry names a `module` and gives that module's options |
 | `agents` | none | Extra agent modules for `collect` and `push`, as paths or package names. The built-in agents always run |
+| `collector` | none | `{ "endpoint": "https://example.org/ai-use" }`: where `push` and the cloud hook send calls. Never put the token here ([cloud.md](cloud.md)) |
 
 A missing ledger file counts as empty.
 

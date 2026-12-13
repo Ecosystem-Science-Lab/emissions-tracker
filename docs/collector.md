@@ -97,10 +97,7 @@ To keep every session from a machine instead (for a collector that serves one pe
 
 # Cloud Sessions
 
-Cloud coding sessions start from a fresh container without your user settings, so `setup` does not reach them, and their session files disappear when the session ends. Two ways to count them:
-
-- Before the session ends, run `emissions-tracker collect --label cloud-<date>` in it and commit the ledger file, or run `emissions-tracker push --match <pattern>` with `EMISSIONS_TRACKER_ENDPOINT` and `EMISSIONS_TRACKER_TOKEN` set.
-- Set the telemetry variables of [agents.md](agents.md) as environment variables of the cloud environment, with the token stored as a secret if the platform offers one.
+Cloud coding sessions start from a fresh container without the settings `setup` writes. A Stop hook committed in the repository records them instead, by sending to the collector or by writing a ledger file. See [cloud.md](cloud.md).
 
 # Collector Reference
 
