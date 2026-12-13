@@ -67,10 +67,12 @@ export function createCollector({ token, store, project, attribute = "project", 
     if (got.error) return got.error;
     const list = got.body?.calls;
     if (!Array.isArray(list) || list.length > MAX_CALLS) return json({ error: `Send {"calls": [...]} with at most ${MAX_CALLS} rows` }, 400);
-    const clean = list.map((r) => cleanPushedCall(r, { tools: accepted })).filter((c) => c !== null);
+    const cleaned = list.map((r) => cleanPushedCall(r, { tools: accepted }));
+    const clean = cleaned.filter((c) => c !== null);
     const stored = await store.append(clean);
     log(`[emissions-tracker] pushed ${list.length}, stored ${stored}, rejected ${list.length - clean.length}`);
-    return json({ received: list.length, accepted: clean.length, stored });
+    // `refused` lists the positions in `calls` of the rows that were not accepted, so the sender knows which to send again.
+    return json({ received: list.length, accepted: clean.length, stored, refused: cleaned.flatMap((c, i) => (c === null ? [i] : [])) });
   }
 
   async function discard(req) {

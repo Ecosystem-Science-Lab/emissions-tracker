@@ -39,7 +39,7 @@ test("collector: pushed rows are cleaned before they are stored", async () => {
   const c = createCollector({ token: "secret", store, project: "my-project", log: quiet });
   const row = { id: "codex-resp:r1", model: "gpt-5.4", tool: "codex", ts: "2026-12-09T10:00:00.000Z", session: "s", input: 3, output: 1, cwd: "/home/dev/x" };
   const res = await c.handle(post("/v1/calls", { calls: [row, { ...row, id: "bad", tool: "nope" }] }));
-  assert.deepEqual(await res.json(), { received: 2, accepted: 1, stored: 1 });
+  assert.deepEqual(await res.json(), { received: 2, accepted: 1, stored: 1, refused: [1] });
   assert.equal((await store.read())[0].cwd, undefined);
   assert.equal((await c.handle(post("/v1/calls", { nope: 1 }))).status, 400);
 });

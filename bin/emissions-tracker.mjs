@@ -154,16 +154,16 @@ async function saveCalls(found, report, project, opts, say, match) {
   const { added, file, written } = await writeRecords(found, { dir, label: opts.label ?? hostname() });
   printFound(report, say);
   if (!found.size) say(`No session matched ${match.source}. --match is a regular expression for project folder paths.`);
-  if (!written) return say("No records, so no file was written.");
+  if (!written) return say(found.size ? `All ${n(found.size)} records are already in other files of ${join(dir, "requests")}, so no file was written.` : "No records, so no file was written.");
   const factors = await loadAiFactors(ai.factors ? resolve(project.baseDir, ai.factors) : null, ai.modelClasses, ai.region);
   const summary = summarize(dedupeCalls(await readJsonlDir(join(dir, "requests"))), factors);
   say(`New records: ${n(added)}. Total in the AI use directory: ${count(summary.total.calls, "record", "records")}, ${n(summary.total.tokens)} tokens.`);
   say(`Wrote ${file}`);
   printTotals(summary, say);
-  if (project.sources && !sourceOptions(project, "ai-use") && !named) say(`The settings list no "ai-use" source, so \`report\` does not read ${dir}. Add { "module": "ai-use", "dir": "..." } to "sources", or give --dir.`);
+  if (project.sources && !sourceOptions(project, "ai-use") && !named) say(`The settings list no "ai-use" source, so \`report\` does not read ${dir}. Add { "module": "ai-use", "dir": "..." } to "sources". \`report\` reads only the folders that its sources name.`);
 }
 
-const notAccepted = (rejected) => `The collector did not accept ${n(rejected)} records. The next run sends them again. A collector accepts a tool that is not built in only with --tools.`;
+const notAccepted = (rejected) => `The collector did not accept ${n(rejected)} records. The next run sends them again. One possible cause: a collector accepts a tool that is not built in only with --tools.`;
 
 async function push(opts, say) {
   const { machine, project } = await context(opts);
@@ -242,20 +242,29 @@ async function runHook(opts, say, env, input) {
 
 async function ask(question) {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
-  const answer = (await rl.question(question)).trim();
-  rl.close();
-  return answer;
+  try {
+    return await new Promise((done, fail) => {
+      rl.once("close", () => fail(new Error("No answer was read, because standard input is closed. Give --endpoint and --token, or set EMISSIONS_TRACKER_TOKEN.")));
+      rl.question(question).then((a) => done(a.trim()), fail);
+    });
+  } finally {
+    rl.close();
+  }
 }
 
 async function setup(opts, say) {
   if (isCloudSession() && !opts.remove) say("This is a cloud session: settings written here are lost with the container. See docs/cloud.md for the Stop hook that records cloud sessions.");
   const machine = await loadMachineConfig();
-  const endpoint = opts.endpoint ?? machine.endpoint ?? (opts.remove ? null : await ask("Collector base URL (for example https://example.org/ai-use): "));
-  if (!endpoint) throw new Error("Give --endpoint <url>.");
+  // A removal asks nothing and needs no address: setupMachine falls back to the saved one, then to the one an earlier removal kept.
+  let endpoint = opts.endpoint && opts.endpoint !== true ? String(opts.endpoint) : null;
+  if (!opts.remove) {
+    endpoint ??= machine.endpoint ?? (await ask("Collector base URL (for example https://example.org/ai-use): "));
+    if (!endpoint) throw new Error("Give --endpoint <url>.");
+  }
   let token = opts.token ?? process.env.EMISSIONS_TRACKER_TOKEN ?? null;
   if (!opts.remove && !token) token = await ask("Collector token: ");
   await setupMachine({
-    endpoint,
+    endpoint: endpoint ?? undefined,
     token,
     match: opts.match && opts.match !== true ? String(opts.match) : undefined,
     project: opts.project && opts.project !== true ? String(opts.project) : undefined,
@@ -303,7 +312,7 @@ async function serve(opts, say) {
   if (!token) throw new Error("Set EMISSIONS_TRACKER_TOKEN (for example: openssl rand -hex 32).");
   if (!storeDir || storeDir === true) throw new Error("Give --store <dir>.");
   if (!projectTag || projectTag === true) throw new Error('Give --project <name>, or --project "*" to keep every session.');
-  const report = opts.report ? withSourceOptions((await context(opts)).project, "ai-use", { liveStore: resolve(String(storeDir)) }) : null;
+  const report = opts.report ? withSourceOptions(await loadProjectConfig({ file: opts.config }), "ai-use", { liveStore: resolve(String(storeDir)) }) : null;
   // Build the report once before the server starts, so a wrong settings file stops the command here and not at the first request.
   if (report) await buildReport(report);
   startServer({
@@ -319,7 +328,8 @@ async function serve(opts, say) {
 }
 
 async function report(opts, say) {
-  let { project } = await context(opts);
+  // The report reads only the project settings, so damaged machine settings do not stop it.
+  let project = await loadProjectConfig({ file: opts.config });
   if (opts.live) project = withSourceOptions(project, "ai-use", { liveStore: resolve(String(opts.live)) });
   if (!project.file && opts.json !== "-" && opts.json !== true) {
     say(`No emissions-tracker.json found in ${project.baseDir}. Using the default paths data/ai-use, data/travel.json and data/other.json in that folder.`);

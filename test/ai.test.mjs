@@ -292,20 +292,30 @@ test("push: rows are checked and reduced to the stored fields", () => {
 test("push: only new or changed rows are sent, without working directories", async () => {
   const stateFile = join(await mkdtemp(join(tmpdir(), "el-push-")), "pushed.json");
   const sent = [];
+  let html = false;
   const fetchImpl = async (url, init) => {
-    sent.push(JSON.parse(init.body).calls);
-    return new Response("{}", { status: 200 });
+    const calls = JSON.parse(init.body).calls;
+    sent.push(calls);
+    return html ? new Response("<html>login</html>", { status: 200 }) : new Response(JSON.stringify({ accepted: calls.length }), { status: 200 });
   };
   const { found } = await gather({ match, tools: ["claude"], paths: { claudeProjects: projects } });
+  // A reply that is not a collector's (here a login page with status 200) is an error, and the rows are not recorded as sent.
+  html = true;
+  await assert.rejects(pushCalls(found, { url: "https://example.org/v1/calls", token: "t", stateFile, fetchImpl }), /did not answer as a collector does/);
+  html = false;
   assert.equal((await pushCalls(found, { url: "https://example.org/v1/calls", token: "t", stateFile, fetchImpl })).pushed, 4);
   assert.equal((await pushCalls(found, { url: "https://example.org/v1/calls", token: "t", stateFile, fetchImpl })).pushed, 0);
   assert.ok(!JSON.stringify(sent).includes("/home/dev"));
   await assert.rejects(pushCalls(found, { url: "x", token: "", stateFile, fetchImpl }), /No collector token/);
 });
 
-test("push: rows that the collector refuses are counted, kept for the next run, and stored once the tool is allowed", async () => {
+test("push: refused rows are counted and sent again, and the others are recorded as sent", async () => {
   const stateFile = join(await mkdtemp(join(tmpdir(), "el-push-")), "pushed.json");
-  const found = new Map([["x1", { ...blankCall(), id: "x1", request_id: "r1", ts: "2026-03-01T00:00:00Z", model: "m1", tool: "my-agent", source: "my-agent-push", session: "s1", input: 10, output: 5 }]]);
+  const row = { ...blankCall(), ts: "2026-03-01T00:00:00Z", model: "m1", session: "s1", input: 10, output: 5 };
+  const found = new Map([
+    ["x1", { ...row, id: "x1", request_id: "r1", tool: "my-agent", source: "my-agent-push" }],
+    ["x2", { ...row, id: "x2", request_id: "r2", tool: "claude-code", source: "claude-code" }],
+  ]);
   const storeDir = await mkdtemp(join(tmpdir(), "el-store-"));
   const run = async (tools) => {
     const server = startServer({ port: 0, token: "t", storeDir, project: ["*"], tools, log: () => {} });
@@ -316,10 +326,12 @@ test("push: rows that the collector refuses are counted, kept for the next run, 
       await new Promise((r) => server.close(r));
     }
   };
-  assert.deepEqual(await run([]), { pushed: 0, rejected: 1 });
-  assert.equal((await fileStore(storeDir).read()).length, 0);
-  assert.deepEqual(await run(["my-agent"]), { pushed: 1, rejected: 0 });
+  assert.deepEqual(await run([]), { pushed: 1, rejected: 1 });
   assert.equal((await fileStore(storeDir).read()).length, 1);
+  // The accepted row is recorded as sent, so only the refused row goes again.
+  assert.deepEqual(await run([]), { pushed: 0, rejected: 1 });
+  assert.deepEqual(await run(["my-agent"]), { pushed: 1, rejected: 0 });
+  assert.equal((await fileStore(storeDir).read()).length, 2);
 });
 
 test("command line: the JSON that Codex's notify hook appends is ignored", () => {

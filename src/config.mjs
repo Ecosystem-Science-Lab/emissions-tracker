@@ -24,16 +24,16 @@ export const loadMachineConfig = async (env = process.env) => readJson(machineCo
  * /v1/calls is accepted and reduced to its base.
  */
 export function endpoints(url) {
-  const base = String(url || "").trim().replace(/\/+$/, "").replace(/\/v1\/(logs|calls)$/, "");
-  if (!/^https?:\/\/[^/]+/.test(base)) throw new Error(`Not a collector URL: "${url}". Give the base URL, e.g. https://example.org/ai-use`);
+  const text = String(url || "").trim();
+  // The calls and logs paths are added to the end, so a query or fragment would swallow them.
+  if (/[?#]/.test(text)) throw new Error(`Not a collector URL: "${url}". A collector URL has no query and no fragment.`);
+  const base = text.replace(/\/+$/, "").replace(/\/v1\/(logs|calls)$/, "");
+  if (!/^https?:\/\/[^/]+/i.test(base)) throw new Error(`Not a collector URL: "${url}". Give the base URL, e.g. https://example.org/ai-use`);
   return { base, logs: `${base}/v1/logs`, calls: `${base}/v1/calls` };
 }
 
-/** The comparable form of a collector base URL: origin plus path. Host case, a default port and a final slash do not matter. */
-function baseKey(base) {
-  const u = new URL(base);
-  return `${u.origin}${u.pathname.replace(/\/+$/, "")}`;
-}
+/** The URL that a send requests, in the form `fetch` uses. The scheme and host case, a default port and a final slash do not change it. */
+const target = (base) => new URL(endpoints(base).calls).href;
 
 /**
  * The token to send to the collector at base URL `dest`. EMISSIONS_TRACKER_TOKEN is the user's own
@@ -48,10 +48,10 @@ export function tokenFor(dest, machine, env = process.env) {
   let saved = null;
   try {
     saved = endpoints(machine.endpoint).base;
+    if (target(saved) === target(dest)) return { token: machine.token, withheld: false, saved };
   } catch {
-    // No usable saved endpoint: the token cannot be matched to any destination.
+    // No usable saved endpoint, or a destination that is not an address: the token cannot be matched.
   }
-  if (saved && baseKey(saved) === baseKey(dest)) return { token: machine.token, withheld: false, saved };
   return { token: null, withheld: true, saved };
 }
 

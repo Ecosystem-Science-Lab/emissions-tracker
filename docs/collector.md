@@ -80,7 +80,7 @@ Once a collector answers, each person runs, once per machine:
 emissions-tracker setup --endpoint https://example.org/ai-use --match my-project
 ```
 
-It checks the token against the collector before it changes anything, sets up each agent it finds, backs up each agent settings file first, and keeps the token in `~/.emissions-tracker/config.json` (readable by the owner only). `--tools claude,gemini` limits it; `--remove` takes everything out again, including the saved token and endpoint. Backup copies are written with the token replaced by `<removed>`. A backup copy from an earlier version of this package (a file name ending in `.bak-<time>`) can contain the token, so delete those files after a token change or a removal. [agents.md](agents.md) lists every setting it writes.
+It checks the token against the collector before it changes anything, sets up each agent it finds, backs up each agent settings file first, and keeps the token in `~/.emissions-tracker/config.json` (readable by the owner only). `--tools claude,gemini` limits it; `--remove` takes everything out again. With `--tools`, it takes out only those agents and keeps the saved token and address for the others. A full removal deletes the saved token and moves the saved address to `removed_endpoint`, which only `--remove` reads, so a second `--remove` still finds the settings. Without a saved address, `--remove` leaves a Claude Code or Gemini CLI setting alone and prints the address it sends to. Run `--remove --endpoint <that address>` to take it out. Backup copies of the Claude Code and Gemini CLI settings are written with the token header replaced by `<removed>`, for the collector addresses that this package knows (the one you give, the saved one, and the one a removal kept). A header for another address stays in the backup, because the backup is then the only copy of that value. A backup copy from an earlier version of this package (a file name ending in `.bak-<time>`) can contain the token, so delete those files after a token change or a removal. [agents.md](agents.md) lists every setting it writes.
 
 Then, in each repository to be counted, once:
 
@@ -104,9 +104,9 @@ Cloud coding sessions start from a fresh container without the settings `setup` 
 | Route | Body | Answer |
 |---|---|---|
 | `POST <base>/v1/logs` | OTLP/HTTP JSON logs | `{"partialSuccess":{}}` |
-| `POST <base>/v1/calls` | `{"calls": [AI use rows]}`, at most 5,000 | `{"received", "accepted", "stored"}` |
+| `POST <base>/v1/calls` | `{"calls": [AI use rows]}`, at most 5,000 | `{"received", "accepted", "stored", "refused"}` |
 | `POST <base>/v1/metrics`, `/v1/traces` | anything | `{"partialSuccess":{}}`, nothing kept |
 
 `/v1/logs` and `/v1/calls` need `Authorization: Bearer <token>` and a JSON content type. `/v1/metrics` and `/v1/traces` answer 200 to every POST, without a token, and keep nothing. Status codes on `/v1/logs` and `/v1/calls`: 401 wrong token, 413 body over 4 MB, 415 not JSON (set the exporter protocol to `http/json`), 503 no token or store configured.
 
-On `/v1/calls`, `accepted` is lower than `received` when the collector refuses rows, for example rows of a tool that is not built in and was not named with `--tools`. `push` then prints how many rows the collector refused, and sends them again on its next run.
+On `/v1/calls`, `accepted` is lower than `received` when the collector refuses rows, for example rows of a tool that is not built in and was not named with `--tools`. `refused` lists the positions in `calls` of the refused rows. `push` records the accepted rows as sent, prints how many rows the collector refused, and sends the refused rows again on its next run. A reply with no `accepted` number (a login page, for example) is an error, and `push` records nothing from that batch. A reply with `accepted` but no `refused` list (an earlier collector version) leads `push` to record no row of that batch. A redirect is also an error: `push` and `setup` do not follow redirects, because that would send the token again. Give the final address.
