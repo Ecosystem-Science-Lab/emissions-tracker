@@ -268,15 +268,15 @@ async function backup(file, log, text) {
   log(`  backup: ${copy}`);
 }
 
-/** The settings of Claude Code or Gemini CLI as a backup writes them: the token header of our own endpoints is replaced, so the copy has no token. */
-function withoutToken(tool, settings, ours) {
+/** The settings of Claude Code or Gemini CLI as a backup writes them: the token header is replaced, whatever address the file names. */
+function withoutToken(tool, settings) {
   const copy = structuredClone(settings);
-  if (tool === "claude" && copy.env && ours.has(copy.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT)) copy.env[HEADERS] = "<removed>";
-  if (tool === "gemini" && copy.telemetry && ours.has(copy.telemetry.otlpEndpoint)) copy.telemetry.otlpHeaders = "<removed>";
+  if (tool === "claude" && copy.env && typeof copy.env === "object" && HEADERS in copy.env) copy.env[HEADERS] = "<removed>";
+  if (tool === "gemini" && copy.telemetry && typeof copy.telemetry === "object" && "otlpHeaders" in copy.telemetry) copy.telemetry.otlpHeaders = "<removed>";
   return copy;
 }
 
-const backupText = (tool, settings, ours) => `${JSON.stringify(withoutToken(tool, settings, ours), null, 2)}\n`;
+const backupText = (tool, settings) => `${JSON.stringify(withoutToken(tool, settings), null, 2)}\n`;
 
 export async function writeText(file, text, { existed = false, secret = false, backupText: copyText, log = () => {} }) {
   await mkdir(dirname(file), { recursive: true });
@@ -304,14 +304,16 @@ async function setUpTool(tool, p, urls, token, opts, config) {
     const { settings, existed } = await readJsonFile(p.claude);
     const { settings: next, conflicts } = mergeSettings(settings, telemetryEnv(urls.logs, token));
     if (conflicts.length && !opts.force) return `skipped: ${p.claude} already sets ${conflicts.join(", ")}`;
-    await writeJson(p.claude, next, { ...io, existed, secret: true, backupText: backupText("claude", settings, opts.ours) });
+    if (conflicts.includes(HEADERS)) opts.log(`  the earlier value of ${HEADERS} is not in the backup copy`);
+    await writeJson(p.claude, next, { ...io, existed, secret: true, backupText: backupText("claude", settings) });
     return `telemetry set in ${p.claude}`;
   }
   if (tool === "gemini") {
     const { settings, existed } = await readJsonFile(p.gemini);
     const { settings: next, conflicts } = mergeGemini(settings, geminiTelemetry(urls.base, token));
     if (conflicts.length && !opts.force) return `skipped: ${p.gemini} already sets ${conflicts.join(", ")}`;
-    await writeJson(p.gemini, next, { ...io, existed, secret: true, backupText: backupText("gemini", settings, opts.ours) });
+    if (settings.telemetry?.otlpHeaders && settings.telemetry.otlpEndpoint !== urls.base) opts.log("  the earlier value of telemetry.otlpHeaders is not in the backup copy");
+    await writeJson(p.gemini, next, { ...io, existed, secret: true, backupText: backupText("gemini", settings) });
     return `telemetry set in ${p.gemini}`;
   }
   if (tool === "codex") {
@@ -356,7 +358,7 @@ async function takeDownTool(tool, p, urls, opts, config) {
         ? removeGemini(settings, urls.base)
         : removeAntigravity(settings, config.antigravity_previous_statusline);
   if (!r.removed.length) return "nothing to remove";
-  await writeJson(file, r.settings, { ...io, secret: tool !== "antigravity", backupText: tool === "antigravity" ? undefined : backupText(tool, settings, opts.ours) });
+  await writeJson(file, r.settings, { ...io, secret: tool !== "antigravity", backupText: tool === "antigravity" ? undefined : backupText(tool, settings) });
   return `removed ${r.removed.join(", ")} from ${file}`;
 }
 
@@ -374,16 +376,6 @@ export async function setupMachine(opts) {
   // `remove` also reads the address that an earlier removal kept, so a second removal still finds the agents' settings.
   const address = o.endpoint ?? config.endpoint ?? (o.remove ? config.removed_endpoint : undefined);
   const urls = o.remove && !address ? null : endpoints(address);
-  // Backups of Claude Code and Gemini CLI settings leave out the token header of these addresses.
-  o.ours = new Set();
-  for (const a of [o.endpoint, config.endpoint, config.removed_endpoint]) {
-    try {
-      const u = endpoints(a);
-      o.ours.add(u.logs).add(u.base);
-    } catch {
-      // Not an address that this package could have written.
-    }
-  }
   const found = await detect(p);
   const tools = o.tools ?? Object.keys(found).filter((t) => found[t]);
 

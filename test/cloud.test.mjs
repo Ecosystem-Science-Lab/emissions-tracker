@@ -94,6 +94,15 @@ test("hook: a pattern that matches no session writes no file and says so", async
   await assert.rejects(readdir(join(dir, "data")));
 });
 
+test("hook: an invalid collector address is printed, and the AI use file is written", async () => {
+  const { dir, env } = await cloudProject();
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ collector: { endpoint: "http://127.0.0.1:9/?x=1" } }));
+  const lines = [];
+  await hook({ tools: "claude" }, (s) => lines.push(s), env, { session_id: "sess-0003-abcd" });
+  assert.match(lines.join("\n"), /Not a collector URL/);
+  assert.deepEqual(await readdir(join(dir, "data", "ai-use", "requests")), ["cloud-sess0003abcd.jsonl"]);
+});
+
 test("hook: sends to the collector, and writes the AI use file when the collector refuses", async () => {
   const { root, dir, env } = await cloudProject();
   const storeDir = join(root, "store");
@@ -146,6 +155,11 @@ test("the saved token goes only to the saved endpoint", async () => {
       assert.rejects(main(["push", "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], quiet), /saved token was not sent/),
     );
     assert.deepEqual(collector.seen, ["Bearer set-by-proxy"], "the push sent nothing");
+    // The final address is requested with /v1/calls added once, so a doubled suffix is another address.
+    await withEnv(shell, () =>
+      assert.rejects(main(["push", "--endpoint", `${collector.url}/v1/calls/v1/calls`, "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], quiet), /saved token was not sent/),
+    );
+    assert.deepEqual(collector.seen, ["Bearer set-by-proxy"], "the push with a doubled suffix sent nothing");
     // An address with a query is not a collector address, so the saved token cannot be sent with it.
     await withEnv(shell, () =>
       assert.rejects(main(["push", "--endpoint", `${collector.url}?x=1`, "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], quiet), /Not a collector URL/),
