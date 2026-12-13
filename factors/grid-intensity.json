@@ -2,7 +2,7 @@
   "source": {"title":"AI Inference Emission and Resource Factors for Corporate GHG Inventories","author":"Guillermo Llopis-Garcia","version":"3.2.0","record":"https://zenodo.org/records/24460344","license":"CC BY 4.0","file":"grid_intensity_all.csv and cloud_regions.csv"},
   "built": "2026-12-13",
   "year": 2023,
-  "basis": "Location-based annual averages that include the fuel supply chain (life-cycle basis). Countries and the two aggregates: Ember yearly electricity data, 2023. US subregions: US EPA eGRID2023 total output emission rates, multiplied by 1.1232 to put them on the Ember basis.",
+  "basis": "Location-based annual averages that include the fuel supply chain (life-cycle basis). Countries, the European Union and the world: Ember yearly electricity data, 2023. US subregions: US EPA eGRID2023 total output emission rates times 1.1232, which gives them the same basis as the Ember values.",
   "grids": {
     "ABW": {"name":"Aruba","kind":"country","kg_co2e_per_kwh":0.55},
     "AFG": {"name":"Afghanistan","kind":"country","kg_co2e_per_kwh":0.1237},

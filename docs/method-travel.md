@@ -2,7 +2,7 @@
 
 ## Calculation
 
-- **Distance**: great circle between the two airports, from `factors/airports.json`. A leg can give `distance_km` instead, for a route the table cannot measure.
+- **Distance**: great circle between the two airports, from `factors/airports.json`. A leg can give `distance_km` instead, for a route whose distance the package cannot calculate from the table.
 - **Factors**: UK DESNZ 2026 greenhouse gas conversion factors for company reporting, "International, to/from non-UK" flights, by cabin class, in kg CO₂e per passenger-km (`factors/flights-desnz-2026.json`).
 - **Central**: with RF (DESNZ's indicative multiplier for non-CO₂ effects: contrails, water vapour, NOx) plus well-to-tank (extraction, refining and transport of the fuel). This is DESNZ's recommended basis for reporting flights.
 - **Low**: without RF, plus well-to-tank.
@@ -22,17 +22,17 @@ For economy, the central factor is 0.10916 + 0.01656 = 0.12572 kg CO₂e per pas
 
 ## Dates
 
-Each leg counts in the calendar month of its own date, so a trip that leaves in May and returns in June counts in both months. A leg dated after the report date has not produced emissions yet and is left out until its date arrives. Enter a trip after it has been taken: a leg entered ahead of time appears on the day of the flight, which tells anyone who compares the page from day to day when you flew.
+Each leg counts in the calendar month of its own date, so a trip that leaves in May and returns in June counts in both months. A leg dated after the report date has not produced emissions yet and is left out until the report date reaches the date of the leg. Enter a trip after it has been taken: a leg entered ahead of time appears on the day of the flight, which tells anyone who compares the page from day to day when you flew.
 
 ## Airports
 
-`factors/airports.json` holds the 4,000 or so airports with an IATA code and scheduled passenger service, from [OurAirports](https://ourairports.com/data/) (public domain). Rebuild it with `npm run airports:update`. Add an airport that is missing (an airstrip, a private field) under `airports` in your travel file.
+`factors/airports.json` lists about 4,000 airports: those with an IATA code and scheduled passenger service, from [OurAirports](https://ourairports.com/data/) (public domain). Rebuild it with `npm run airports:update`. Add an airport that is missing (an airstrip, a private field) under `airports` in your travel file.
 
 ## Not Counted
 
-This method does not count ground travel to and from airports, hotel nights, or rental and field vehicles. Enter them in the other-entries file with a factor you choose ([method-other.md](method-other.md)). A trip can note what it leaves out in its `left_out` field.
+This method does not count ground travel to and from airports, hotel nights, or rental and field vehicles. Enter them in the other-entries file with a factor you choose ([method-other.md](method-other.md)). Use the `left_out` field of a trip to list the activities that its estimate excludes.
 
-Removals that your work helps bring about are not subtracted from the emissions.
+Removals that your work helps cause are not subtracted from the emissions.
 
 ## Sources
 

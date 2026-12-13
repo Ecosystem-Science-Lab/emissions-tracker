@@ -82,10 +82,10 @@ export async function loadSources(cfg, { today }) {
     const ctx = { options, today, config: cfg, resolve: (p) => (p ? resolvePath(cfg.baseDir ?? process.cwd(), p) : null) };
     for (const line of (await mod.load(ctx)) ?? []) {
       const where = `source "${mod.name ?? spec.module ?? spec}"`;
-      if (!KEY.test(String(line.key))) throw new Error(`${where} returned an invalid key "${line.key}"`);
+      if (!KEY.test(String(line.key))) throw new Error(`${where} returned an invalid key "${line.key}". A key has 1 to 60 letters, digits, hyphens or underscores.`);
       if (seen.has(line.key)) throw new Error(`${where} returned the key "${line.key}", which another source already uses`);
       for (const [m, r] of Object.entries(line.months ?? {})) {
-        if (!/^\d{4}-\d{2}$/.test(m) || ![r?.low, r?.central, r?.high].every(Number.isFinite)) throw new Error(`${where}, key "${line.key}": month "${m}" needs { low, central, high } numbers`);
+        if (!/^\d{4}-\d{2}$/.test(m) || ![r?.low, r?.central, r?.high].every(Number.isFinite)) throw new Error(`${where}, key "${line.key}": month "${m}" must be YYYY-MM and must have numbers for low, central and high`);
       }
       seen.add(line.key);
       lines.push({ label: line.key, months: {}, ...line });

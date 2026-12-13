@@ -1,12 +1,12 @@
 # Method: AI use
 
-The package applies the token-based method of Llopis-Garcia (2026), a peer-reviewed method for the AI services that an organization buys. The numbers below are those in `factors/ai-energy.json` version 0.3.0 (13 December 2026), which holds the values of that paper's dataset, version 3.2.0 ([Dataset Version](#dataset-version)). The calculation reads the factor file each time a report is built. The AI use files store tokens, so a change to a factor changes every figure, past figures included.
+The package applies the token-based method of Llopis-Garcia (2026), a peer-reviewed method for the AI services that an organization buys. The numbers below are those in `factors/ai-energy.json` version 0.3.0 (13 December 2026), which contains the values of that paper's dataset, version 3.2.0 ([Dataset Version](#dataset-version)). The calculation reads the factor file each time a report is built. The AI use files store token counts, so a change to a factor changes every figure, past figures included.
 
 Each figure is an estimate. No AI company publishes the measured energy or emissions of its models per token. A closed model such as Claude Opus therefore takes the factors of a class of open models whose energy was measured ([Model Classes](#model-classes)).
 
 ## Recorded Data
 
-Each request to a model reports the number of tokens it processed, in four types: fresh input, cache write, cache read and output. Output includes the reasoning tokens that the model writes. Each stored record holds those counts with the time, the model, the tool, a session ID and a request ID. It holds no prompts, responses or file names. [agents.md](agents.md) describes how the package reads each agent's counts and counts each request once.
+For each request to a model, the agent reports the number of tokens that the model processed, in four types: fresh input, cache write, cache read and output. Output includes the reasoning tokens that the model writes. Each stored record contains those counts with the time, the model, the tool, a session ID and a request ID. It contains no prompts, responses or file names. [agents.md](agents.md) describes how the package reads each agent's counts and counts each request once.
 
 ## Calculation
 
@@ -35,7 +35,7 @@ kg CO₂e = effective tokens / 1,000,000 × (electricity × grid factor + server
 | Electricity of the data center, kWh per million tokens | 0.0720 | 0.2357 | 0.8777 | Effective tokens |
 | Manufacture and transport of the servers, kg CO₂e per million tokens | 0.00089 | 0.00334 | 0.01284 | Effective tokens |
 | Construction of the data center, kg CO₂e per million tokens | 0.00046 | 0.00150 | 0.00560 | Effective tokens |
-| Final training runs of the model, kg CO₂e per million tokens | 0.00060 | 0.00293 | 0.01284 | All tokens, cache reads included |
+| Final training runs of the model, kg CO₂e per million tokens | 0.00060 | 0.00293 | 0.01284 | All tokens including cache reads |
 
 The values are those of the dataset's `term_constants.csv`. Electricity is the measured energy of the accelerators on NVIDIA H100 hardware, multiplied by 1.50 for the host server, by 1.10 for idle capacity and by 1.20 for cooling and power distribution (PUE). The training term divides the emissions that Meta disclosed for the training of Llama 3.1 by the tokens that a model serves in a service life of 12 months.
 
@@ -57,7 +57,7 @@ Training is charged on all tokens, so it is a large part of the figure for a cod
 
 ## Model Classes
 
-The dataset measures open models and puts them in three classes by size. A closed model has no disclosed size, so the dataset places it by the price tier that its vendor gives it:
+The dataset has measurements of open models, in three classes by size. A closed model has no disclosed size, so the dataset places it by the price tier that its vendor gives it:
 
 | Class | Open models (measured) | Closed models (placed by price tier) |
 |---|---|---|
@@ -67,7 +67,7 @@ The dataset measures open models and puts them in three classes by size. A close
 
 The parameter limits are those for dense models. The dataset counts a mixture-of-experts model by its total parameters, with limits of 50 billion and 200 billion.
 
-`factors/ai-model-classes.json` holds the 411 name patterns in the 220 rows of the dataset's `model_class_mapping.csv`. The package tries a pattern from the start of the model name, and `*` stands for any text. Where several patterns match, the package uses the pattern with the longest text before its first `*`: `gpt-5.4-mini` matches `gpt-5*-mini` (small) before `gpt-5` (frontier). The package tries the name in lower case, without a cloud path or a vendor prefix (`us.anthropic.`), with dots as hyphens, and with spaces as hyphens.
+`factors/ai-model-classes.json` lists the 411 name patterns in the 220 rows of the dataset's `model_class_mapping.csv`. The package tries a pattern from the start of the model name, and `*` stands for any text. Where several patterns match, the package uses the pattern with the longest text before its first `*`: `gpt-5.4-mini` matches `gpt-5*-mini` (small) before `gpt-5` (frontier). The package tries the name in lower case, without a cloud path or a vendor prefix (`us.anthropic.`), with dots as hyphens, and with spaces as hyphens.
 
 Three rules apply before or after the dataset's patterns:
 
@@ -79,13 +79,13 @@ The dataset has a factor of its own for each of 18 measured open models. This pa
 
 ## Grid Factor
 
-The grid factor converts electricity to emissions. `factors/grid-intensity.json` holds the dataset's values for 2023: 210 countries, 27 US eGRID subregions, Quebec, the European Union and the world. They are location-based annual averages that include the supply chain of the fuel, from Ember and from the US EPA's eGRID.
+The grid factor converts electricity to emissions. `factors/grid-intensity.json` lists the dataset's values for 2023: 210 countries, 27 US eGRID subregions, Quebec, the European Union and the world. They are location-based annual averages that include the supply chain of the fuel, from Ember and from the US EPA's eGRID.
 
 AI companies do not say which data center serves a request. The method gives an unknown region the world average, 0.4832 kg CO₂e per kWh, and the package does the same. Your own location has no effect on the result.
 
 Set `region` on the `ai-use` source only when your provider guarantees a region, for example when you use models through Amazon Bedrock, Google Vertex AI or Azure in one region. Give a grid ID (`EU27`, `USA`, `DEU`, `SRVC`) or a cloud region as `provider:region` (`aws:us-east-1`, `azure:swedencentral`, `gcp:europe-north1`). The dataset maps 143 cloud regions to their grids ([configuration.md](configuration.md)).
 
-For the coding request above, the United States average (0.3929) gives a result 12% below the result at the world average.
+For the coding request above, the United States average (0.3929 kg CO₂e per kWh) gives a result 12% below the result at the world average.
 
 The time of each request is stored, but the estimate does not use the time of day.
 
@@ -120,8 +120,8 @@ Excluded:
 
 - model development other than the final training runs
 - network transfer
-- the electricity of the user's own computer
-- the web searches and page fetches that a model makes (each record states how many there are, but the calculation gives them no energy; the model requests before and after them are converted)
+- electricity of the user's own computer
+- web searches and page fetches that a model makes (each record states how many there are, but the calculation gives them no energy; the model requests before and after them are converted)
 - water use
 - AI use outside the four coding agents
 
@@ -141,7 +141,7 @@ Version 0.2 of the factor file used the estimates of Couch (2026) and Hausfather
 |---|---|---|
 | Source | Two blog articles | Peer-reviewed paper with an open dataset |
 | Energy of the frontier class, Wh per million tokens (output, fresh input, cache read) | 1,950, 390, 39 | 656, 197, 33 |
-| Grid factor, kg CO₂e per kWh | 0.3497 (US average, eGRID2023, power plants only) | 0.4832 (world average, 2023, fuel supply chain included) |
+| Grid factor, kg CO₂e per kWh | 0.3497 (US average, eGRID2023, power plants only) | 0.4832 (world average for 2023 including the fuel supply chain) |
 | Server manufacture, construction, training | Excluded | Included |
 | GPT-5 and later without a suffix, GPT Codex, o3 | mid | frontier |
 | GPT-5.6 Terra | mid | small |

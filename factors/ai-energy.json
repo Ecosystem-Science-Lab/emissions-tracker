@@ -46,17 +46,17 @@
     {
       "class": "frontier",
       "match": "gemini[- ]4[- ]carbon",
-      "basis": "Not in dataset v3.2.0. Placed by the dataset's tier rule from Google's price list of 13 December 2026: Gemini 4 Carbon is the most capable model of the generation ($20 per million output tokens)."
+      "basis": "Dataset v3.2.0 does not list Gemini 4 Carbon. The package gives it the frontier class by the dataset's tier rule. Google's price list of 13 December 2026 calls it the most capable model of the generation ($20 per million output tokens)."
     },
     {
       "class": "mid",
       "match": "gemini[- ]4[- ]neon",
-      "basis": "Not in dataset v3.2.0. Placed by the dataset's tier rule from Google's price list of 13 December 2026: the standard tier of the generation ($15 per million output tokens)."
+      "basis": "Dataset v3.2.0 does not list Gemini 4 Neon. The package gives it the mid class by the dataset's tier rule. In Google's price list of 13 December 2026 it is the standard tier of the generation ($15 per million output tokens)."
     },
     {
       "class": "small",
       "match": "gemini[- ]4[- ]hydrogen",
-      "basis": "Not in dataset v3.2.0. Placed by the dataset's tier rule from Google's price list of 13 December 2026: the efficiency tier of the generation ($7.50 per million output tokens)."
+      "basis": "Dataset v3.2.0 does not list Gemini 4 Hydrogen. The package gives it the small class by the dataset's tier rule. In Google's price list of 13 December 2026 it is the efficiency tier of the generation ($7.50 per million output tokens)."
     }
   ],
   "grid": {

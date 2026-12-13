@@ -184,16 +184,16 @@ export async function checkEndpoint(logsUrl, token, fetchImpl = globalThis.fetch
     });
     return res.status;
   } catch (err) {
-    return `nothing (${err.cause?.code ?? err.message})`;
+    return `no response (${err.cause?.code ?? err.message})`;
   }
 }
 
 export const EXPLAIN = {
   401: "The collector rejected the token.",
-  403: "The request was blocked before it reached the collector (a firewall or CDN rule).",
-  404: "Nothing answers at this URL. Check the base URL and that the collector is deployed.",
+  403: "A firewall or CDN rule blocked the request before it reached the collector.",
+  404: "No collector answers at this URL. Check the base URL and that the collector is deployed.",
   413: "The request was too large for a proxy in front of the collector. Allow bodies of 4 MB.",
-  503: "The collector is running but has no token or store configured.",
+  503: "The collector is running, but it has no token or no store. Set both in its settings (docs/collector.md).",
 };
 
 const exists = async (p) => {
@@ -241,7 +241,7 @@ export async function readJsonFile(file) {
     if (!settings || typeof settings !== "object" || Array.isArray(settings)) throw new Error("not an object");
     return { settings, existed };
   } catch {
-    throw new Error(`${file} is not plain JSON (it may hold comments), so it was left alone. Make the change by hand (docs/agents.md).`);
+    throw new Error(`${file} is not plain JSON (it may contain comments), so setup did not change it. Make the change manually (docs/agents.md).`);
   }
 }
 
@@ -290,7 +290,7 @@ async function setUpTool(tool, p, urls, token, opts, config) {
   if (tool === "codex") {
     const { text, existed } = await readText(p.codex);
     const { text: next, conflicts } = mergeCodexToml(text, codexNotify());
-    if (conflicts.length) return `skipped: ${p.codex} already has a notify command; add \`${BIN} push --quiet --recent 48\` to it by hand`;
+    if (conflicts.length) return `skipped: ${p.codex} already has a notify command; add \`${BIN} push --quiet --recent 48\` to it manually`;
     await writeText(p.codex, next, { ...io, existed });
     return `notify hook set in ${p.codex}`;
   }
@@ -354,7 +354,7 @@ export async function setupMachine(opts) {
   }
 
   const token = String(o.token ?? "").trim();
-  if (!token || /\s/.test(token)) throw new Error("No usable token given.");
+  if (!token || /\s/.test(token)) throw new Error("Give a token that has no spaces (--token or EMISSIONS_TRACKER_TOKEN).");
   const match = o.match ?? config.match;
   if (!match) throw new Error("Give --match <pattern>: the text that identifies your project folders (for example the repository name).");
   try {
@@ -365,7 +365,7 @@ export async function setupMachine(opts) {
 
   if (o.check) {
     const status = await checkEndpoint(urls.logs, token, o.fetchImpl);
-    if (status !== 200) throw new Error(`${urls.logs} answered ${status}. ${EXPLAIN[status] ?? ""} Nothing was changed.`.replace(/\s+/g, " "));
+    if (status !== 200) throw new Error(`${urls.logs} ${typeof status === "number" ? "answered" : "gave"} ${status}. ${EXPLAIN[status] ?? ""} Nothing was changed.`.replace(/\s+/g, " "));
     log("The collector accepted the token.");
   }
 
@@ -386,7 +386,7 @@ export async function setupMachine(opts) {
   // This package's own settings file is not backed up: a copy would keep an old token.
   await writeJson(p.config, config, { secret: true, log });
   log(`settings and token kept in ${p.config}`);
-  if (skipped) log("Run again with --force to replace values that point elsewhere (not used for a Codex notify command).");
+  if (skipped) log("Run again with --force to replace telemetry settings for another collector. --force does not change a Codex notify command.");
   log("Start new sessions for the settings to take effect.");
   log("The collector keeps Claude Code and Gemini CLI telemetry only from repositories that carry the project tag (`emissions-tracker tag`).");
   log(`Codex and Antigravity count projects whose path matches "${match}".`);

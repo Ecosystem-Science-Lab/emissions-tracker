@@ -113,7 +113,7 @@ for (const r of mapping) {
 patterns.sort((a, b) => (a.pattern < b.pattern ? -1 : 1));
 await writeFile(
   out("ai-model-classes.json"),
-  `{\n  "source": ${JSON.stringify({ ...dataset, file: "model_class_mapping.csv" })},\n  "built": "${built}",\n  "rule": "A pattern is matched from the start of the model name, and * stands for any text. Where several patterns match, the one with the longest text before its first * is used.",\n  "patterns": ${lines(patterns)}\n}\n`,
+  `{\n  "source": ${JSON.stringify({ ...dataset, file: "model_class_mapping.csv" })},\n  "built": "${built}",\n  "rule": "The package matches a pattern from the start of the model name, and * stands for any text. Where several patterns match, the package uses the one with the longest text before its first *.",\n  "patterns": ${lines(patterns)}\n}\n`,
 );
 
 // Grid carbon intensity by country, US eGRID subregion and aggregate, and the grid of each cloud region.
@@ -132,6 +132,6 @@ const gridLines = Object.entries(grids).map(([id, g]) => `    ${JSON.stringify(i
 const cloudLines = Object.keys(cloud).sort().map((k) => `    ${JSON.stringify(k)}: ${JSON.stringify(cloud[k])}`);
 await writeFile(
   out("grid-intensity.json"),
-  `{\n  "source": ${JSON.stringify({ ...dataset, file: "grid_intensity_all.csv and cloud_regions.csv" })},\n  "built": "${built}",\n  "year": 2023,\n  "basis": "Location-based annual averages that include the fuel supply chain (life-cycle basis). Countries and the two aggregates: Ember yearly electricity data, 2023. US subregions: US EPA eGRID2023 total output emission rates, multiplied by 1.1232 to put them on the Ember basis.",\n  "grids": {\n${gridLines.join(",\n")}\n  },\n  "cloud_regions": {\n${cloudLines.join(",\n")}\n  }\n}\n`,
+  `{\n  "source": ${JSON.stringify({ ...dataset, file: "grid_intensity_all.csv and cloud_regions.csv" })},\n  "built": "${built}",\n  "year": 2023,\n  "basis": "Location-based annual averages that include the fuel supply chain (life-cycle basis). Countries, the European Union and the world: Ember yearly electricity data, 2023. US subregions: US EPA eGRID2023 total output emission rates times 1.1232, which gives them the same basis as the Ember values.",\n  "grids": {\n${gridLines.join(",\n")}\n  },\n  "cloud_regions": {\n${cloudLines.join(",\n")}\n  }\n}\n`,
 );
 console.log(`Wrote ${patterns.length} model patterns, ${Object.keys(grids).length} grids and ${Object.keys(cloud).length} cloud regions.`);

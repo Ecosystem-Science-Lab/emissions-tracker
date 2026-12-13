@@ -4,7 +4,7 @@ A person has asked you, a coding agent, to add emissions tracking to their proje
 
 ## Linked Pages
 
-Links in this file are relative to the emissions-tracker repository. Read a linked page when a step sends you to it:
+Links in this file are relative to the emissions-tracker repository. Read a linked page when a step refers to it:
 
 - before step 3, at `https://raw.githubusercontent.com/Ecosystem-Science-Lab/emissions-tracker/main/<path>`
 - after step 3, in the installed package at `node_modules/emissions-tracker/<path>`, or at `$(npm root -g)/emissions-tracker/<path>` for a global install
@@ -15,7 +15,7 @@ Links in this file are relative to the emissions-tracker repository. Read a link
 - **The person changes their own home-directory settings.** Change only files in the target repository. Give the person the `emissions-tracker setup` command to run.
 - **Records come from the person.** Add a trip, an entry or personal data only when the person gives it to you. Leave a data file empty until then.
 - **Each factor names its source.** A factor that you add states the published table and the version it comes from, and the person confirms it.
-- **The package's factor files stay as shipped.** To change a factor, copy the file into the project and point the source's options at the copy.
+- **Keep the package's factor files unchanged.** To change a factor, copy the file into the project and set the source's options to use the copy.
 
 ## Step 1: Read the Target Repository
 
@@ -42,7 +42,7 @@ Ask only the questions that step 1 did not answer. Ask one question at a time an
    | A. No collector: each person runs `emissions-tracker collect` and commits a file | One person on one machine, or a few people who commit to the same repository |
    | B. Collector inside the project's web app | Several people, and a JavaScript web server that the project controls |
    | C. Collector as a standalone service | Several people, and no suitable web app |
-   | D. The organization's own OpenTelemetry Collector | Organization that already runs one |
+   | D. Organization's own OpenTelemetry Collector | Organization that already runs one |
 
 4. **Publication.** Page in the existing site, standalone HTML file, or no page.
 5. **Months or years.** A month with a flight shows that a flight happened in that month ([docs/privacy.md](docs/privacy.md)). Publish monthly figures, or years only?
@@ -96,16 +96,16 @@ For each other item from step 2, use the first row of this table that fits its r
 |---|---|
 | Date and quantity on each line (miles, km, kWh, litres) | `activity` source with a CSV or JSON file and a factor per unit |
 | Small number of items, each with its own factor or kg CO₂e figure | Entries in `other.json` |
-| Records that need parsing or arithmetic (bills that cover parts of two months, an API) | Source module in the target repository, for example `emissions/sources/<name>.mjs`, listed in `sources` by its relative path. [docs/extending.md](docs/extending.md) has the contract and an example. Add a test with a small fixture if the project has tests. |
+| Records that need parsing or arithmetic (bills that cover parts of two months, an API) | Write a source module in the target repository, for example `emissions/sources/<name>.mjs`. List its relative path in `sources`. [docs/extending.md](docs/extending.md) has the contract and an example. Add a test with a small fixture if the project has tests. |
 
-An `activity` source for car travel:
+Example of an `activity` source for car travel:
 
 ```json
 { "module": "activity", "key": "car", "label": "Car travel", "file": "data/emissions/car.csv",
   "unit": "mile", "kg_co2e_per_unit": 0.393, "factor_name": "car_per_mile", "factor_version": "EPA 2026" }
 ```
 
-The package ships factors for AI use and flights only. For any other item, get the factor from the person, or propose one from a published table and name the table: the UK [DESNZ conversion factors](https://www.gov.uk/government/publications/greenhouse-gas-reporting-conversion-factors-2026) or the [US EPA emission factors hub](https://www.epa.gov/climateleadership/ghg-emission-factors-hub). Record the factor's source in the data file or in `factor_name` and `factor_version`.
+The package includes factors for AI use and flights only. For any other item, get the factor from the person, or propose one from a published table and name the table: the UK [DESNZ conversion factors](https://www.gov.uk/government/publications/greenhouse-gas-reporting-conversion-factors-2026) or the [US EPA emission factors hub](https://www.epa.gov/climateleadership/ghg-emission-factors-hub). Record the factor's source in the data file or in `factor_name` and `factor_version`.
 
 **Done when** `emissions-tracker report` (or `npx --no emissions-tracker report`) runs with no error. With empty data files it prints `No emissions recorded up to <date>.`
 
@@ -169,7 +169,7 @@ emissions-tracker tag --cloud
 ```
 
 - **With a collector:** add `"collector": { "endpoint": "<base URL>" }` to `emissions-tracker.json`. Tell the person to save the collector token as a network secret of their cloud environment, for the collector's host, as an `Authorization` header with the `Bearer` prefix.
-- **Without a collector:** the hook writes `cloud-<session>.jsonl` AI use files, and each session commits them.
+- **Without a collector:** the hook writes `cloud-<session>.jsonl` AI use files, and the agent commits them in each session.
 - **If the project has its own Stop hook that records AI use:** use `--hook-command` to run that hook.
 
 [docs/cloud.md](docs/cloud.md) has the detail.
@@ -184,7 +184,7 @@ This command changes files in the person's home directory, so give it to each pe
 emissions-tracker setup --endpoint https://<their-host>/<collector-path> --match my-project
 ```
 
-**Done when** the person reports that the command passed its token check, and that one prompt in a new session in the tagged repository arrived:
+**Done when** the person reports that the command passed its token check, and that the request of one prompt in a new session in the tagged repository was recorded:
 
 - **Setups B and C:** the collector's log shows `stored 1`.
 - **Setup D:** the exported file contains the request, and `emissions-tracker report` counts it after the script converts the file.
@@ -201,7 +201,7 @@ Do this part only if step 2 named an AI tool or a model that is not built in. [d
 
 ## Step 6: Publish
 
-Skip this step if the person chose no page. Build the page from `publicReport` output only. It holds rounded totals and no trip, model, session or hour. `buildReport` output also holds `details`, with trip lines and hourly AI use, so keep it on the server.
+Skip this step if the person chose no page. Build the page from `publicReport` output only. It contains rounded totals and no trip, model, session or hour. `buildReport` output also includes `details`, with trip lines and hourly AI use, so keep it on the server.
 
 - **Page in the existing site.** Copy [examples/nextjs/app/emissions/page.tsx](examples/nextjs/app/emissions/page.tsx) and restyle it with the site's own components. Read the report on the server, at request time or at build time.
 - **Standalone page.** Run `emissions-tracker report --html public/emissions.html`. [examples/github-pages/report.yml](examples/github-pages/report.yml) rebuilds it on GitHub Pages when a data file changes.
@@ -232,8 +232,8 @@ This project records its emissions with emissions-tracker (settings in `emission
 1. Run the project's own lint, tests and build. They must pass as they did before your changes.
 2. Run `emissions-tracker report` and confirm that it lists the sources that the person asked for.
 3. Tell the person:
-   - the files that you added or changed;
-   - the commands that they must run themselves (the global install, `setup-server.sh`, `emissions-tracker setup`), in order;
+   - files that you added or changed;
+   - commands that they must run themselves (the global install, `setup-server.sh`, `emissions-tracker setup`), in order;
    - each **Done when** check that you could not run, and how they can run it.
 
 **Done when** the person has that report.

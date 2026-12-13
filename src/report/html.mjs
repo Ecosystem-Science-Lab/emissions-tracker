@@ -18,7 +18,7 @@ function aiParts(ai) {
   const keys = Object.keys(PART_NAMES).filter((k) => parts[k] > 0);
   const shares = roundToSum(keys.map((k) => (parts[k] / total) * 100), 0, 100);
   const list = keys.map((k, i) => `${PART_NAMES[k]} is ${shares[i] < 1 ? "less than 1%" : `${fmt(shares[i], 0)}%`}`);
-  const grid = ai.grid ? ` Electricity is converted at ${fmt(ai.grid.g_co2e_per_kwh / 1000, 3)} kg CO₂e per kWh${ai.grid.name ? ` (${esc(ai.grid.name)} average, 2023)` : ""}.` : "";
+  const grid = ai.grid ? ` The grid factor is ${fmt(ai.grid.g_co2e_per_kwh / 1000, 3)} kg CO₂e per kWh${ai.grid.name ? ` (${esc(ai.grid.name)} average, 2023)` : ""}.` : "";
   return ` Of the emissions from AI use, ${list.slice(0, -1).join(", ")}${list.length > 1 ? " and " : ""}${list[list.length - 1]}.${grid}`;
 }
 
@@ -86,6 +86,7 @@ h1 { font-size: 1.7rem; line-height: 1.25; margin: 0 0 8px; }
 h2 { font-size: 1.2rem; margin: 40px 0 12px; }
 p { margin: 0 0 12px; }
 .muted { color: var(--muted); font-size: 0.92rem; }
+a { color: inherit; }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 20px 0; }
 .card { background: var(--panel); border-radius: 8px; padding: 14px 16px; }
 .card b { display: block; font: 600 1.5rem/1.2 var(--mono); font-variant-numeric: tabular-nums; }
@@ -131,8 +132,8 @@ ${yearChart(pub, colors)}
 <tbody>${monthRows}</tbody>
 </table></div>
 ${ai ? `<h2>AI Use</h2>
-<p>AI use came to ${fmt(ai.model_requests, 0)} model requests, ${fmt(ai.tokens, 0)} tokens and ${fmt(ai.kwh.central, 3)} kWh of data center electricity (range ${fmt(ai.kwh.low, 3)} to ${fmt(ai.kwh.high, 3)}).${aiParts(ai)}</p>
-<p class="muted">No AI company publishes the measured energy of its models. Each model takes the published factors of a class of measured open models (Llopis-Garcia 2026).</p>` : ""}
+<p>AI use was ${fmt(ai.model_requests, 0)} model requests, ${fmt(ai.tokens, 0)} tokens and ${fmt(ai.kwh.central, 3)} kWh of data center electricity (range ${fmt(ai.kwh.low, 3)} to ${fmt(ai.kwh.high, 3)}).${aiParts(ai)}</p>
+<p class="muted">No AI company publishes the measured energy of its models. This report gives each model the published factors of a class of measured open models (<a href="https://doi.org/10.1016/j.spc.2026.11.003">Llopis-Garcia 2026</a>).</p>` : ""}
 ${factorText ? `<p class="muted">Factor versions: ${factorText}.</p>` : ""}
 <p class="muted">Each range comes from the low and high factor of its source. Year and month figures are rounded so that they add up to the totals shown. This page was made with emissions-tracker.</p>
 </main>

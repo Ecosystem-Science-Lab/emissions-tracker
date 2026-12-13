@@ -15,7 +15,7 @@ It reads token counts from four coding agents (Claude Code, Codex, Gemini CLI an
 ## Features
 
 - **AI use from each agent's own counts.** The package reads the token counts of each model request from telemetry or from local session files. It stores no prompts, responses or file names.
-- **Peer-reviewed method for AI emissions.** Tokens become emissions by the method and open dataset of Llopis-Garcia (2026), by token type and model class. The figure includes data center electricity, server manufacture, data center construction and model training.
+- **Peer-reviewed method for AI emissions.** The package calculates emissions from token counts with the method and open dataset of Llopis-Garcia (2026), by token type and model class. The figure includes data center electricity, server manufacture, data center construction and model training.
 - **Flights by distance and cabin class.** Each flight is its great circle distance times the UK DESNZ 2026 factor for its cabin class.
 - **Other activities with your own factors.** Car miles, electricity, hotel nights and shipping are a quantity times a factor per unit.
 - **Range for each figure.** Each total has a low and a high value, from the low and high factors of its source.
@@ -83,7 +83,7 @@ emissions-tracker report
 
 **3. Publish.** `emissions-tracker report --html report.html` writes a page that you can host anywhere. [examples/github-pages/report.yml](examples/github-pages/report.yml) rebuilds it on GitHub Pages whenever the data files change.
 
-**4. Record AI use from several people automatically.** Run a collector, then point each person's agents at it:
+**4. Record AI use from several people automatically.** Run a collector, then set up each person's agents to send their records to it:
 
 ```bash
 emissions-tracker setup --endpoint https://collector.example.org/ai-use --match my-project
@@ -102,7 +102,7 @@ emissions-tracker tag --project my-project        # once, inside the repository;
 | Air travel | Travel file with one entry for each trip and one leg for each flight | Great circle distance times the UK DESNZ 2026 factors by cabin class, with and without non-CO₂ effects. [docs/method-travel.md](docs/method-travel.md) |
 | Activities such as car miles or kWh | CSV or JSON file of dates and quantities | Quantity times your factor per unit. [docs/configuration.md](docs/configuration.md#sources) |
 | Other items | Entries with a quantity and a factor, or with a kg CO₂e figure | Your factor, by category. [docs/method-other.md](docs/method-other.md) |
-| Your own records | Source module that you write | The calculation in your module. [docs/extending.md](docs/extending.md) |
+| Your own records | Source module that you write | Calculation in your module. [docs/extending.md](docs/extending.md) |
 
 Each line of the report comes from a source module that `emissions-tracker.json` lists. Built-in sources and your own sources load the same way. You can add an AI tool that is not built in as an agent module. See [docs/extending.md](docs/extending.md).
 
@@ -120,7 +120,7 @@ The provider does not say where a request is served, so electricity is converted
 
 For each model request, the package stores the time, model, tool, session ID, request ID and token counts. It stores no prompt, response, file name, account email or path.
 
-The published report contains rounded totals by source, year and month, with no trip, airport, model name, session or hour. The travel file holds the dates and airports that you enter, so keep it in a private repository if they must stay private.
+The published report contains rounded totals by source, year and month, with no trip, airport, model name, session or hour. The travel file contains the dates and airports that you enter, so keep it in a private repository if they must stay private.
 
 [docs/privacy.md](docs/privacy.md) lists the data that is read, sent, stored and published.
 
@@ -162,7 +162,7 @@ Agents change their log formats and telemetry often. The most useful contributio
 
 emissions-tracker was written for the [SelvaFlux emissions page](https://selvaflux.com/emissions). The [Ecosystem Science and Innovation Lab](https://ecosci.nau.edu) at Northern Arizona University maintains it.
 
-The AI factors, model classes and grid factors are those of the dataset [AI Inference Emission and Resource Factors for Corporate GHG Inventories, v3.2.0](https://doi.org/10.5281/zenodo.24460344) by Guillermo Llopis-Garcia, which has the licence CC BY 4.0. `scripts/update-ai-factors.mjs` converts its tables to JSON, and `factors/ai-energy.json` copies its class values.
+The AI factors, model classes and grid factors are those of the dataset [AI Inference Emission and Resource Factors for Corporate GHG Inventories, v3.2.0](https://doi.org/10.5281/zenodo.24460344) by Guillermo Llopis-Garcia, which has the licence CC BY 4.0. `scripts/update-ai-factors.mjs` converts its tables to JSON, and `factors/ai-energy.json` contains copies of its class values.
 
 The airport table is built from [OurAirports](https://ourairports.com/data/), which is in the public domain. The flight factors are the UK government's [greenhouse gas conversion factors for 2026](https://www.gov.uk/government/publications/greenhouse-gas-reporting-conversion-factors-2026), which contain public sector information licensed under the Open Government Licence v3.0.
 

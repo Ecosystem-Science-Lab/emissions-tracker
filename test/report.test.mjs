@@ -146,7 +146,7 @@ test("command line: the region of the AI use source changes the electricity part
   for (const part of ["hardware", "construction", "training"]) assert.equal(a.kg_co2e_parts[part], b.kg_co2e_parts[part]);
   // Training: 213,207,643 tokens at 0.0128445 kg per million.
   near(a.kg_co2e_parts.training, 2.739, 0.0005);
-  assert.match(world.html, /Of the emissions from AI use, data center electricity is 70%, model training is 27%, the manufacture of the servers is 2% and the construction of the data centers is 1%\. Electricity is converted at 0\.483 kg CO₂e per kWh \(World average, 2023\)\./);
+  assert.match(world.html, /Of the emissions from AI use, data center electricity is 70%, model training is 27%, the manufacture of the servers is 2% and the construction of the data centers is 1%\. The grid factor is 0\.483 kg CO₂e per kWh \(World average, 2023\)\./);
   assert.match(world.html, /No AI company publishes the measured energy of its models/);
   await assert.rejects(run({ region: "mars-1" }), /"mars-1" is not a region of factors\/grid-intensity\.json/);
   // A copy of the factor file from version 0.2 stops the report.
@@ -192,7 +192,7 @@ test("command line: report names a model that no class pattern matches, until mo
   // Frontier class: (500,000 + 0.30 x 1,000,000) / 1.339 effective tokens at 0.4425 kg per million, plus training on 1.5 million tokens.
   const unplaced = await run({});
   assert.ok(unplaced.includes("  AI use: 0.28 kg CO2e (0.11 to 0.45)"), unplaced.join("\n"));
-  assert.ok(unplaced.some((l) => l.startsWith("No model class matches: my-new-model. These models take the frontier class.")));
+  assert.ok(unplaced.some((l) => l.startsWith("No model class matches: my-new-model. The report uses the frontier class for these models.")));
   const placed = await run({ modelClasses: [{ match: "^my-new-model", class: "small" }] });
   assert.ok(placed.includes("  AI use: 0.02 kg CO2e (0.01 to 0.04)"), placed.join("\n"));
   assert.ok(!placed.some((l) => l.startsWith("No model class matches")));
