@@ -123,7 +123,7 @@ emissions-tracker collect --label <computer-name>
 
 If the project has a `package.json`, add an npm script for it, for example `"emissions:collect": "emissions-tracker collect"`.
 
-**Done when** `emissions-tracker collect --label test` prints one line for each agent, with its counts of records and files. If `requests/test.jsonl` did not exist before this command, delete it unless the person wants to keep it.
+**Done when** `emissions-tracker collect --label setup-check` prints one line for each agent, with its counts of records and files. Before you run it, make sure that `requests/setup-check.jsonl` does not exist, and use another label if it does. Afterwards, delete the file that the command wrote, unless the person wants to keep it.
 
 ### Setup B: Collector Inside the Project's Web App
 
