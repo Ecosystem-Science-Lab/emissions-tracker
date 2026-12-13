@@ -9,7 +9,7 @@
 // The handler takes a standard Request and returns a standard Response, so it runs unchanged
 // in Node (see node-server.mjs), Next.js route handlers, Deno, Bun and similar runtimes.
 import { timingSafeEqual } from "node:crypto";
-import { cleanPushedCall } from "../ai/calls.mjs";
+import { KNOWN_TOOLS, cleanPushedCall } from "../ai/calls.mjs";
 import { otlpToCalls } from "../ai/otlp.mjs";
 
 // A Claude Code batch of 512 events, the exporter's largest, is about 1 MB.
@@ -29,8 +29,11 @@ function authorized(req, token) {
  * @param {{ token: string | undefined, store: { append(calls: any[]): Promise<number> } | null,
  *   project: string | string[], attribute?: string, log?: (line: string) => void }} opts
  *   `project` is the tag a telemetry session must carry to be kept; "*" keeps every session.
+ *   `tools` adds tool names accepted on /v1/calls (for custom agent modules).
+ *   `events` adds telemetry event handlers (see otlpToCalls).
  */
-export function createCollector({ token, store, project, attribute = "project", log = console.log }) {
+export function createCollector({ token, store, project, attribute = "project", tools = [], events = null, log = console.log }) {
+  const accepted = [...KNOWN_TOOLS, ...tools];
   /** The parsed body, or the Response to send when the request cannot be accepted. */
   async function readBody(req) {
     if (!token || !store) return { error: json({ error: "The collector has no token or store configured" }, 503) };
@@ -53,7 +56,7 @@ export function createCollector({ token, store, project, attribute = "project", 
   async function logs(req) {
     const got = await readBody(req);
     if (got.error) return got.error;
-    const { calls, skipped } = otlpToCalls(got.body, { project, attribute });
+    const { calls, skipped } = otlpToCalls(got.body, { project, attribute, events });
     const stored = await store.append(calls);
     if (calls.length || skipped) log(`[emissions-tracker] telemetry: stored ${stored}, left out ${skipped}`);
     return json({ partialSuccess: {} }); // OTLP success: everything was accepted
@@ -64,7 +67,7 @@ export function createCollector({ token, store, project, attribute = "project", 
     if (got.error) return got.error;
     const list = got.body?.calls;
     if (!Array.isArray(list) || list.length > MAX_CALLS) return json({ error: `Send {"calls": [...]} with at most ${MAX_CALLS} rows` }, 400);
-    const clean = list.map(cleanPushedCall).filter((c) => c !== null);
+    const clean = list.map((r) => cleanPushedCall(r, { tools: accepted })).filter((c) => c !== null);
     const stored = await store.append(clean);
     log(`[emissions-tracker] pushed ${list.length}, stored ${stored}, rejected ${list.length - clean.length}`);
     return json({ received: list.length, accepted: clean.length, stored });

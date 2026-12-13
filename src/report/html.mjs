@@ -55,7 +55,8 @@ export function renderHtml(pub, { title = null, intro = null } = {}) {
     .filter((m) => m.total > 0)
     .map((m) => `<tr><th scope="row">${monthName(m.month)}</th>${pub.sources.map((s) => `<td>${kg(m.values[s], m.digits[s])}</td>`).join("")}<td>${kg(m.total)}</td></tr>`)
     .join("");
-  const ai = pub.ai_use;
+  const ai = pub.info?.ai_use?.model_requests ? pub.info.ai_use : null;
+  const factorText = Object.entries(pub.factors ?? {}).map(([k, v]) => `${esc(k)} ${esc(v)}`).join(", ");
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -114,8 +115,9 @@ ${yearChart(pub, colors)}
 <thead><tr><th scope="col">Month</th>${head}<th scope="col">Total</th></tr></thead>
 <tbody>${monthRows}</tbody>
 </table></div>
-<h2>AI Use</h2>
-<p>AI use came to ${fmt(ai.model_requests, 0)} model requests, ${fmt(ai.tokens, 0)} tokens and ${fmt(ai.kwh.central, 3)} kWh (range ${fmt(ai.kwh.low, 3)} to ${fmt(ai.kwh.high, 3)}). The AI energy factors are version ${esc(pub.factors.ai_energy)} and the flight factors are version ${esc(pub.factors.flights)}.</p>
+${ai ? `<h2>AI Use</h2>
+<p>AI use came to ${fmt(ai.model_requests, 0)} model requests, ${fmt(ai.tokens, 0)} tokens and ${fmt(ai.kwh.central, 3)} kWh (range ${fmt(ai.kwh.low, 3)} to ${fmt(ai.kwh.high, 3)}).</p>` : ""}
+${factorText ? `<p class="muted">Factor versions: ${factorText}.</p>` : ""}
 <p class="muted">Each range comes from the low and high factor of its source. Year and month figures are rounded so that they add up to the totals shown. This page was made with emissions-tracker.</p>
 </main>
 </body>

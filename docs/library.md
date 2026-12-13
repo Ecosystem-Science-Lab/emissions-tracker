@@ -10,9 +10,11 @@ import {
   summarize, callWh, classify,                // tokens to kWh and kg CO2e
   // travel and other entries
   loadFlightFactors, legKg, travelByMonth, summarizeTravel, otherByMonth,
+  // modules
+  loadSources, resolveSource, BUILTIN_SOURCES, loadAgents, BUILTIN_AGENTS, loadAiFactors,
   // reports
   monthlySeries, shownFigures, roundToSum, equivalents,
-  loadProjectConfig, buildReport, publicReport, renderHtml,
+  loadProjectConfig, withSourceOptions, buildReport, publicReport, renderHtml,
 } from "emissions-tracker";
 
 import { createCollector, fileStore, memoryStore, startServer } from "emissions-tracker/collector";
@@ -42,10 +44,26 @@ const { totals, years, months } = shownFigures(series);
 import { buildReport, loadProjectConfig, publicReport } from "emissions-tracker";
 
 const pub = publicReport(await buildReport(await loadProjectConfig()));
-// pub.sources, pub.labels, pub.totals, pub.years, pub.months, pub.equivalents
+// pub.sources, pub.labels, pub.totals, pub.years, pub.months, pub.equivalents, pub.info, pub.factors
 ```
 
-Pass only `publicReport` output to a browser. `buildReport` returns the full AI summary, including hourly totals.
+Pass only `publicReport` output to a browser. `buildReport` also returns each source's `details`, which hold the full AI summary (including hourly totals) and the trip lines.
+
+**Sources in code.** A source can be an object instead of a module path, which suits a report built inside an app:
+
+```js
+import { buildReport, loadProjectConfig, publicReport, withSourceOptions } from "emissions-tracker";
+
+let cfg = await loadProjectConfig();
+cfg = withSourceOptions(cfg, "ai-use", { liveStore: process.env.EMISSIONS_TRACKER_STORE });
+cfg.sources = [
+  ...cfg.sources,
+  { name: "commuting", load: async ({ today }) => [{ key: "commuting", label: "Commuting", months: await commutingByMonth(today) }] },
+];
+const pub = publicReport(await buildReport(cfg));
+```
+
+`withSourceOptions` returns a copy of the settings with extra options for one module (here the collector store for `ai-use`), adding that source if the settings did not list it. The module contracts are in [extending.md](extending.md).
 
 **A collector with another store.**
 

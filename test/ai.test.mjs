@@ -12,7 +12,7 @@ import { collectCodex, parseRollout } from "../src/ai/readers/codex.mjs";
 import { collectGemini } from "../src/ai/readers/gemini-cli.mjs";
 import { collectAntigravity, usageLine } from "../src/ai/readers/antigravity.mjs";
 import { gather, pushCalls, writeLedger } from "../src/ai/collect.mjs";
-import { loadAiFactors } from "../src/report/build.mjs";
+import { loadAiFactors } from "../src/ai/factors.mjs";
 import { parseArgs } from "../bin/emissions-tracker.mjs";
 
 const fx = (...p) => fileURLToPath(new URL(join("fixtures", "ai", ...p), import.meta.url));

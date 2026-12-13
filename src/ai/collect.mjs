@@ -2,60 +2,30 @@
 // send it to a collector. The command line wraps these functions (`emissions-tracker collect`
 // and `emissions-tracker push`).
 import { mkdir, readdir, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { mergeCall, toLedgerRow } from "./calls.mjs";
-import { collectCalls, unloggedCalls } from "./readers/claude-code.mjs";
-import { collectCodex } from "./readers/codex.mjs";
-import { collectGemini } from "./readers/gemini-cli.mjs";
-import { collectAntigravity } from "./readers/antigravity.mjs";
-import { machineHome } from "../config.mjs";
+import { BUILTIN_AGENTS, defaultPaths } from "./agents.mjs";
 import { readJson, readJsonl } from "../util/files.mjs";
 
-export const TOOLS = ["claude", "codex", "gemini", "antigravity"];
-
-/** Where each agent keeps its files on this machine. Environment variables follow each agent's own. */
-export function defaultPaths(env = process.env) {
-  const home = homedir();
-  return {
-    claudeProjects: join(env.CLAUDE_CONFIG_DIR || join(home, ".claude"), "projects"),
-    codexHome: env.CODEX_HOME || join(home, ".codex"),
-    geminiDir: join(home, ".gemini"),
-    antigravityFile: join(machineHome(env), "antigravity.jsonl"),
-  };
-}
+export { defaultPaths };
+export const TOOLS = BUILTIN_AGENTS.map((a) => a.id);
 
 /**
  * Calls found on this machine for projects whose path matches `match`.
- * @param {{ match: RegExp, since?: number, tools?: string[], paths?: Partial<ReturnType<typeof defaultPaths>>, now?: string }} opts
- * @returns {Promise<{ found: Map<string, any>, report: Record<string, { files: number, records: number, shortfalls?: number }> }>}
+ * `agents` defaults to the built-in agents (see loadAgents for custom ones); `tools` limits
+ * them by id. `paths` overrides where the built-in agents look.
  */
-export async function gather({ match, since = 0, tools = TOOLS, paths = {}, now = new Date().toISOString() }) {
+export async function gather({ match, since = 0, tools = null, agents = BUILTIN_AGENTS, paths = {}, env = process.env, now = new Date().toISOString() }) {
   if (!(match instanceof RegExp)) throw new Error("gather needs a `match` pattern for the project paths to count");
-  const p = { ...defaultPaths(), ...paths };
+  const p = { ...defaultPaths(env), ...paths };
   const found = new Map();
   const report = {};
-  const take = (tool, calls, files, extra = {}) => {
-    for (const [id, c] of calls) found.set(id, c);
-    report[tool] = { files, records: calls.size, ...extra };
-  };
-  if (tools.includes("claude")) {
-    const { calls, files } = await collectCalls(p.claudeProjects, match, since);
-    const unlogged = await unloggedCalls(p.claudeProjects, match, calls, since);
-    for (const u of unlogged) calls.set(u.id, { ...u, collected_at: now });
-    take("claude-code", calls, files, { shortfalls: unlogged.length });
-  }
-  if (tools.includes("codex")) {
-    const { calls, files } = await collectCodex(p.codexHome, match, since);
-    take("codex", calls, files);
-  }
-  if (tools.includes("gemini")) {
-    const { calls, files } = await collectGemini(p.geminiDir, match, since);
-    take("gemini-cli", calls, files);
-  }
-  if (tools.includes("antigravity")) {
-    const { calls, files } = await collectAntigravity(p.antigravityFile, since);
-    take("antigravity", calls, files);
+  for (const agent of agents) {
+    if (tools && !tools.includes(agent.id)) continue;
+    const { calls, files = 0, ...extra } = await agent.collect({ match, since, env, now, paths: p });
+    const list = calls instanceof Map ? [...calls.values()] : (calls ?? []);
+    for (const c of list) found.set(c.id, { ...c, tool: c.tool ?? agent.tool });
+    report[agent.tool] = { files, records: list.length, ...extra };
   }
   return { found, report };
 }

@@ -18,11 +18,13 @@ export function createCollector(opts: {
   store: Pick<Store, "append"> | null;
   project: string | string[];
   attribute?: string;
+  tools?: string[];
+  events?: Record<string, (attrs: Record<string, unknown>, record: unknown) => Call | null> | null;
   log?: (line: string) => void;
 }): Collector;
 export function fileStore(dir: string): Store & { file: string };
 export function memoryStore(): Store;
 export function startServer(opts: {
-  port?: number; host?: string; token: string; storeDir: string; project: string | string[];
+  port?: number; host?: string; token: string; storeDir: string; project: string | string[]; tools?: string[];
   report?: Partial<ProjectConfig> | null; log?: (line: string) => void;
 }): import("node:http").Server;

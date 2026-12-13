@@ -90,11 +90,16 @@ test("report: the public report and page carry rounded totals only, nothing abou
   const cfg = await loadProjectConfig({ cwd: projectDir });
   const r = await buildReport(cfg, { today: "2026-12-13" });
   const pub = publicReport(r);
-  assert.deepEqual(pub.sources, ["air_travel", "ai_use", "Hotel nights", "Shipping"]);
+  assert.deepEqual(pub.sources, ["ai_use", "air_travel", "hotel_nights", "shipping", "car", "office"]);
   assert.equal(pub.labels.air_travel, "Air travel");
-  assert.equal(pub.ai_use.model_requests, 2);
+  assert.equal(pub.info.ai_use.model_requests, 2);
+  assert.deepEqual(pub.info.office, { months_counted: 2 });
+  assert.equal(pub.factors.car_epa, "2026-08");
+  assert.equal(pub.labels.hotel_nights, "Hotel nights");
+  assert.ok(!("details" in pub), "private details stay out");
+  assert.ok(r.details.air_travel.trips.length === 2, "the owner still gets the trip lines");
   const text = JSON.stringify(pub) + renderHtml(pub);
-  for (const secret of ["ZZ101", "JFK", "LHR", "GRU", "XFS", "Fixture", "conference", "2025-09-14", "claude-opus", "gpt-5.4", "req-1", "s1\"", "room-night", "NRT"]) {
+  for (const secret of ["Fixture drive", "999", "ZZ101", "JFK", "LHR", "GRU", "XFS", "Fixture", "conference", "2025-09-14", "claude-opus", "gpt-5.4", "req-1", "s1\"", "room-night", "NRT"]) {
     assert.ok(!text.includes(secret), `the public report contains ${secret}`);
   }
   assert.ok(!/\d\.\d{4,}/.test(JSON.stringify(pub)), "no number with more than 3 decimals");
@@ -111,7 +116,9 @@ test("command line: report writes JSON and HTML for a project", async () => {
   await main(["report", "--config", join(projectDir, "emissions-tracker.json"), "--today", "2026-12-13", "--json", join(out, "r.json"), "--html", join(out, "r.html")], (s) => lines.push(s));
   const pub = JSON.parse(await readFile(join(out, "r.json"), "utf8"));
   assert.equal(pub.name, "Example Lab");
-  assert.match(await readFile(join(out, "r.html"), "utf8"), /Example Lab: Greenhouse Gas Emissions/);
+  const html = await readFile(join(out, "r.html"), "utf8");
+  assert.match(html, /Example Lab: Greenhouse Gas Emissions/);
+  assert.match(html, /Car travel/);
   const printed = [];
   await main(["report", "--config", join(projectDir, "emissions-tracker.json"), "--today", "2026-12-13"], (s) => printed.push(s));
   assert.ok(printed.some((l) => l.startsWith("  Total:")));

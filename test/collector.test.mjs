@@ -56,7 +56,7 @@ test("fileStore: appends survive a restart and repeated content is not written t
 
 test("node server: receives telemetry and serves the public report", async () => {
   const store = await mkdtemp(join(tmpdir(), "el-srv-"));
-  const server = startServer({ port: 0, token: "secret", storeDir: store, project: ["my-project"], report: { aiLedgerDir: null, travelLedger: null, otherLedger: null }, log: quiet });
+  const server = startServer({ port: 0, token: "secret", storeDir: store, project: ["my-project"], report: { sources: [{ module: "ai-use", ledgerDir: null, liveStore: store }], baseDir: store }, log: quiet });
   await new Promise((r) => server.once("listening", r));
   const base = `http://127.0.0.1:${server.address().port}/ai-use`;
   try {
@@ -65,8 +65,8 @@ test("node server: receives telemetry and serves the public report", async () =>
     assert.equal(res.status, 200);
     assert.equal((await fetch(`${base}/healthz`)).status, 200);
     const report = await (await fetch(`${base}/report.json`)).json();
-    assert.equal(report.ai_use.model_requests, 1);
-    assert.equal(report.ai_use.tokens, 2 + 17995 + 13958 + 158);
+    assert.equal(report.info.ai_use.model_requests, 1);
+    assert.equal(report.info.ai_use.tokens, 2 + 17995 + 13958 + 158);
     assert.ok("ai_use" in report.totals, "AI use is a source of the report");
     const html = await (await fetch(`${base}/report`)).text();
     assert.match(html, /<h1>Greenhouse Gas Emissions<\/h1>/);

@@ -33,16 +33,17 @@ async function send(res, response) {
 
 /**
  * Start the server. Returns the http.Server.
- * @param {{ port?: number, host?: string, token: string, storeDir: string, project: string | string[],
- *   report?: object | null, log?: (s: string) => void }} opts  `report` is a project config (loadProjectConfig).
+ * @param {{ port?: number, host?: string, token: string, storeDir: string, project: string | string[], tools?: string[],
+ *   report?: object | null, log?: (s: string) => void }} opts  `report` is project settings (loadProjectConfig);
+ *   give its ai-use source `liveStore: storeDir` to include the store (withSourceOptions).
  */
-export function startServer({ port = 4318, host = "127.0.0.1", token, storeDir, project, report = null, log = console.log }) {
+export function startServer({ port = 4318, host = "127.0.0.1", token, storeDir, project, tools = [], report = null, log = console.log }) {
   const store = fileStore(storeDir);
-  const collector = createCollector({ token, store, project, log });
+  const collector = createCollector({ token, store, project, tools, log });
   let cached = null;
   const reportData = async () => {
     if (cached && Date.now() - cached.at < 60_000) return cached.value;
-    const value = publicReport(await buildReport({ ...report, aiLiveStore: storeDir }));
+    const value = publicReport(await buildReport(report));
     cached = { at: Date.now(), value };
     return value;
   };

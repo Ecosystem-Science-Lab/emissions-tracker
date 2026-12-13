@@ -139,9 +139,12 @@ function isTagged(a, wanted, attribute) {
  * and the number of model-request events left out (untagged, or missing a model or key).
  * Every other event (prompts, responses, tool results) is ignored and nothing from it is kept.
  * @param {any} body
- * @param {{ project: string | string[], attribute?: string }} opts
+ * `events` adds or replaces handlers by event name, for tools this package does not know:
+ * (attributes, record) => call or null.
+ * @param {{ project: string | string[], attribute?: string, events?: Record<string, Function> }} opts
  */
-export function otlpToCalls(body, { project, attribute = "project" }) {
+export function otlpToCalls(body, { project, attribute = "project", events = null }) {
+  const handlers = events ? { ...OTEL_EVENTS, ...events } : OTEL_EVENTS;
   const list = Array.isArray(project) ? project : [project];
   const wanted = list.includes("*") ? null : list.filter(Boolean).map((p) => String(p).toLowerCase());
   if (wanted && !wanted.length) throw new Error("otlpToCalls needs a project name, or \"*\" to accept every event");
@@ -153,7 +156,7 @@ export function otlpToCalls(body, { project, attribute = "project" }) {
       for (const rec of Array.isArray(sl?.logRecords) ? sl.logRecords : []) {
         const a = { ...res, ...otlpAttrs(rec?.attributes) };
         const names = [a["event.name"], otlpValue(rec?.body), rec?.eventName];
-        const handler = names.map((n) => (typeof n === "string" ? OTEL_EVENTS[n] : undefined)).find(Boolean);
+        const handler = names.map((n) => (typeof n === "string" ? handlers[n] : undefined)).find(Boolean);
         if (!handler) continue;
         const call = isTagged(a, wanted, attribute) ? handler(a, rec) : null;
         if (call) calls.push(call);

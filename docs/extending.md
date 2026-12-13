@@ -1,0 +1,135 @@
+**Adding your own sources, agents and models**
+
+emissions-tracker is built from modules. A **source module** turns some record of activity into monthly emissions for the report. An **agent module** reads one AI tool's local files for `collect` and `push`. The built-in ones are written the same way as yours, in `src/sources/` and `src/ai/agents.mjs`.
+
+| You want to count | Do this |
+|---|---|
+| Something with a quantity and a factor (car miles, train km, fuel, kWh) | Add an `activity` source in `emissions-tracker.json`; this needs no code. |
+| A few one-off items with their own factors | Add entries to the `entries` ledger (`data/other.json`); this needs no code. |
+| Records that need parsing or arithmetic (utility bills, an expense export, an API) | Write a source module |
+| An AI model the factor file does not place | Add `modelClasses` to the `ai-use` source |
+| An AI tool that writes usage records on the machine | Write an agent module |
+| An AI tool that sends OpenTelemetry log events | Give the collector an `events` handler |
+
+# Source Modules
+
+A source module is an ES module whose default export has a `name` and a `load` function. `load` returns a list of report lines:
+
+```js
+// sources/commuting.mjs
+export default {
+  name: "commuting",
+  async load({ options, resolve, today, config }) {
+    // options: this source's entry in emissions-tracker.json, without "module"
+    // resolve(path): a path relative to emissions-tracker.json, made absolute
+    // today: "YYYY-MM-DD"; leave out anything dated after it
+    return [
+      {
+        key: options.key ?? "commuting",        // letters, digits, _ and -; unique in the report
+        label: options.label ?? "Commuting",    // the heading shown in the report
+        months: {                               // kg CO2e per month
+          "2026-01": { low: 40, central: 52, high: 70 },
+          "2026-02": { low: 38, central: 49, high: 66 },
+        },
+        info: { staff_counted: 6 },             // optional; published
+        factors: { commute_survey: "2026" },    // optional; published with the factor versions
+        details: { by_mode: { bus: 31, car: 70 } }, // optional; kept out of the public report
+      },
+    ];
+  },
+};
+```
+
+List it in `emissions-tracker.json`. Every key other than `module` reaches `load` as `options`:
+
+```json
+{ "module": "./sources/commuting.mjs", "key": "commuting", "survey": "data/commute-survey.csv" }
+```
+
+`module` can also be an installed package name, so a source can be shared on npm.
+
+Rules the loader checks:
+
+- `key` must match `^[A-Za-z0-9_-]{1,60}$` and be unique across all sources.
+- Each month is `YYYY-MM` and each value has numeric `low`, `central` and `high`. Use the same number three times when you have no range.
+- A source can return several lines (the `entries` source returns one per category) or none.
+
+**What is published.** `months` (rounded, see [method-other.md](method-other.md)), `label`, `info` and `factors` reach the public report. `details` stays in `buildReport` output for your own use. Put nothing in `info` that you would not publish.
+
+A worked example, which splits utility bills across the months they cover, is in [examples/sources/electricity-bills.mjs](../examples/sources/electricity-bills.mjs). The test fixture [test/fixtures/project/sources/fixed-monthly.mjs](../test/fixtures/project/sources/fixed-monthly.mjs) is the shortest possible source.
+
+# Agent Modules
+
+An agent module reads one AI tool's records on a machine. Its default export has an `id` (the name used with `--tools`), a `tool` (the value written in each row's `tool` field) and a `collect` function:
+
+```js
+export default {
+  id: "my-tool",
+  tool: "my-tool",
+  async collect({ match, since, env, now, paths }) {
+    // match: RegExp for the project folders to count
+    // since: a time in ms; skip files or records older than it (0 means all)
+    return { calls: [/* one object per model request */], files: 1 };
+  },
+};
+```
+
+Each call has these fields. Tokens follow one convention for every tool, so the energy factors apply the same way: `input` is fresh input only, `cache_read` holds cached input, and `output` includes thinking tokens.
+
+```js
+{
+  id: "my-tool:r1",          // stable and unique; the same request must always get the same id
+  request_id: "r1",          // the tool's own request ID, or null
+  ts: "2026-04-01T10:00:00.000Z",
+  model: "some-model",
+  session: null, agent: null,
+  input: 400, cache_write: 0, cache_write_1h: 0, cache_read: 800,
+  output: 300, thinking: 0, web_search: 0, web_fetch: 0, geo: null,
+}
+```
+
+List it in `emissions-tracker.json` as `"agents": ["./agents/my-tool.mjs"]`. `collect` and `push` then run it after the built-in agents. To send its rows to a collector, start the collector with `--tools my-tool` (or `createCollector({ tools: ["my-tool"] })`); the collector refuses rows from tools it does not know.
+
+A worked example that reads a JSONL usage log is in [examples/agents/jsonl-agent.mjs](../examples/agents/jsonl-agent.mjs).
+
+# Other AI Models
+
+The factor file places a model in a class by matching its name: small (0.2 of the reference energy), mid (0.6) or frontier (1.0). A model no pattern matches is counted at 1.0. To place a model without editing the factor file, add classes to the `ai-use` source. They are checked first:
+
+```json
+{ "module": "ai-use", "modelClasses": [ { "class": "small", "match": "^my-local-model", "multiplier": 0.2 } ] }
+```
+
+The published factor version then ends in `+project`, so a reader can tell the factors were changed. See [method-ai.md](method-ai.md) before choosing a multiplier.
+
+# Telemetry Events
+
+The collector turns OpenTelemetry log events into calls with one handler per event name (`OTEL_EVENTS` in `src/ai/otlp.mjs`). To accept another tool's events, pass handlers to `createCollector`:
+
+```js
+import { blankCall } from "emissions-tracker";
+import { createCollector } from "emissions-tracker/collector";
+
+createCollector({
+  token, store, project: "my-project",
+  events: {
+    "my_tool.api_response": (attrs, record) => ({
+      ...blankCall(),                         // every token field set to 0
+      id: `my-tool:${attrs.request_id}`,
+      request_id: String(attrs.request_id),
+      ts: new Date(Number(BigInt(record.timeUnixNano) / 1000000n)).toISOString(),
+      model: attrs.model,
+      tool: "my-tool",
+      source: "my-tool-otel",
+      input: Number(attrs.input_tokens),
+      output: Number(attrs.output_tokens),
+    }),
+  },
+});
+```
+
+`attrs` holds the event's attributes merged over its resource attributes. Return `null` to skip an event. The project tag is checked before the handler runs.
+
+# Contributing a Module
+
+A source or agent that others could use (a common utility bill format, another coding agent) is welcome as a pull request. Add it to `BUILTIN_SOURCES` in `src/sources/index.mjs` or `BUILTIN_AGENTS` in `src/ai/agents.mjs`, with a test, a fixture with no personal data, and a section in the docs. See [CONTRIBUTING.md](../CONTRIBUTING.md).

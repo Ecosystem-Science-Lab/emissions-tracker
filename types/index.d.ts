@@ -50,23 +50,33 @@ export const COUNTS: string[];
 export const KNOWN_TOOLS: string[];
 export const SCENARIOS: readonly ["low", "central", "high"];
 export const TOOLS: string[];
-export function blankCall(): Partial<Call>;
+export function blankCall(): Omit<Call, "id" | "ts" | "model" | "tool" | "source" | "unlogged" | "keyless" | "collected_at">;
 export function callKey(c: Partial<Call>): string;
 export function isLive(c: Partial<Call>): boolean;
 export function toolOf(c: Partial<Call>): string;
 export function mergeCall(a: Call, b: Call): Call;
 export function dedupeCalls(calls: Iterable<Partial<Call>>): Call[];
-export function cleanPushedCall(row: unknown): Call | null;
+export function cleanPushedCall(row: unknown, opts?: { tools?: string[] }): Call | null;
 export function toLedgerRow(c: Call): Call;
 export const OTEL_EVENTS: Record<string, (attrs: Record<string, unknown>, record: unknown) => Call | null>;
-export function otlpToCalls(body: unknown, opts: { project: string | string[]; attribute?: string }): { calls: Call[]; skipped: number };
+export function otlpToCalls(body: unknown, opts: { project: string | string[]; attribute?: string; events?: Record<string, (attrs: Record<string, unknown>, record: unknown) => Call | null> | null }): { calls: Call[]; skipped: number };
 export function classify(model: string, factors: unknown): { class: string; multiplier: number; match: string; basis?: string };
 export function callWh(call: Partial<Call>, factors: unknown): Range;
 export function summarize(calls: Iterable<Partial<Call>>, factors: unknown): AiSummary;
 
 export interface AgentPaths { claudeProjects: string; codexHome: string; geminiDir: string; antigravityFile: string }
 export function defaultPaths(env?: Record<string, string | undefined>): AgentPaths;
-export function gather(opts: { match: RegExp; since?: number; tools?: string[]; paths?: Partial<AgentPaths>; now?: string }): Promise<{
+/** An agent module: reads one AI tool's local records. */
+export interface AgentModule {
+  id: string;
+  tool: string;
+  collect(ctx: { match: RegExp; since: number; env: Record<string, string | undefined>; now: string; paths: AgentPaths }): Promise<{ calls: Map<string, Call> | Call[]; files?: number; [k: string]: unknown }>;
+}
+export const BUILTIN_AGENTS: AgentModule[];
+export function checkAgent(mod: unknown, where: string): AgentModule;
+export function loadAgents(specs?: Array<string | AgentModule>, baseDir?: string): Promise<AgentModule[]>;
+export function loadAiFactors(file?: string | null, extraClasses?: Array<{ class?: string; match: string; multiplier: number; basis?: string }> | null): Promise<Record<string, unknown>>;
+export function gather(opts: { match: RegExp; since?: number; tools?: string[] | null; agents?: AgentModule[]; paths?: Partial<AgentPaths>; env?: Record<string, string | undefined>; now?: string }): Promise<{
   found: Map<string, Call>;
   report: Record<string, { files: number; records: number; shortfalls?: number }>;
 }>;
@@ -119,26 +129,40 @@ export function shownFigures(series: SeriesRow[], opts?: { digits?: (n: number) 
 export const EQUIVALENT_FACTORS: Record<string, Record<string, unknown>>;
 export function equivalents(totalKg: number): { sentence: string | null; segments: Array<string | { value: number; text: string }>; caveat: string | null };
 
+/** One entry of "sources" in emissions-tracker.json: a module name or path, plus its options. */
+export type SourceSpec = string | ({ module: string } & Record<string, unknown>) | SourceModule;
 export interface ProjectConfig {
-  name: string | null; match: string | null; aiLedgerDir: string | null; aiLiveStore: string | null;
-  travelLedger: string | null; otherLedger: string | null; aiFactors: string | null; flightFactors: string | null;
-  airports: string | null; equivalents: boolean; file: string | null;
+  name: string | null; match: string | null; equivalents: boolean;
+  sources: SourceSpec[] | null; agents: Array<string | AgentModule>;
+  baseDir: string; file: string | null; [k: string]: unknown;
 }
-export const AI: "ai_use";
-export const AIR: "air_travel";
-export function loadAiFactors(file?: string | null): Promise<Record<string, unknown>>;
-export function readAiRows(cfg: Pick<ProjectConfig, "aiLedgerDir" | "aiLiveStore">): Promise<{ rows: Call[]; live: number }>;
+/** One report line returned by a source module. `info` and `factors` are published; `details` stays private. */
+export interface SourceLine {
+  key: string; label?: string; months: MonthMap;
+  info?: Record<string, unknown>; factors?: Record<string, string>; details?: unknown;
+}
+export interface SourceContext {
+  options: Record<string, unknown>; today: string; config: ProjectConfig;
+  resolve(path: string | null | undefined): string | null;
+}
+/** A source module: turns some activity into kg CO2e by month. */
+export interface SourceModule { name?: string; load(ctx: SourceContext): Promise<SourceLine[]> | SourceLine[] }
+export const BUILTIN_SOURCES: Record<string, SourceModule>;
+export const DEFAULT_SOURCES: SourceSpec[];
+export function checkSource(mod: unknown, where: string): SourceModule;
+export function resolveSource(spec: SourceSpec, baseDir: string): Promise<SourceModule>;
+export function loadSources(cfg: Partial<ProjectConfig>, opts: { today: string }): Promise<Array<SourceLine & { label: string }>>;
+export function readAiRows(opts: { ledgerDir?: string | null; liveStore?: string | null }): Promise<{ rows: Call[]; live: number }>;
+export function readActivity(file: string): Promise<Array<{ date: string; quantity: number; [k: string]: unknown }>>;
 export interface Report {
   name: string | null; today: string; labels: Record<string, string>; shown: Shown;
   equivalents: ReturnType<typeof equivalents> | null;
-  ai: { summary: AiSummary; live_records: number; factors: Record<string, unknown> };
-  flight_factors: { version: string; source: string; url: string };
+  info: Record<string, Record<string, unknown>>; factors: Record<string, string>; details: Record<string, unknown>;
 }
 export interface PublicReport {
   name: string | null; as_of: string; unit: "kg CO2e"; sources: string[]; labels: Record<string, string>;
   totals: Shown["totals"]; years: ShownYear[]; months: ShownMonth[]; equivalents: string | null;
-  ai_use: { model_requests: number; tokens: number; kwh: Range };
-  factors: { ai_energy: string; flights: string };
+  info: Record<string, Record<string, unknown>>; factors: Record<string, string>;
 }
 export function buildReport(cfg: Partial<ProjectConfig>, opts?: { today?: string }): Promise<Report>;
 export function publicReport(report: Report): PublicReport;
@@ -147,6 +171,8 @@ export function renderHtml(pub: PublicReport, opts?: { title?: string | null; in
 export function machineHome(env?: Record<string, string | undefined>): string;
 export function loadMachineConfig(env?: Record<string, string | undefined>): Promise<Record<string, unknown>>;
 export function loadProjectConfig(opts?: { file?: string | null; cwd?: string }): Promise<ProjectConfig>;
+export function sourceOptions(cfg: ProjectConfig, module: string): Record<string, unknown> | null;
+export function withSourceOptions(cfg: ProjectConfig, module: string, extra: Record<string, unknown>): ProjectConfig;
 export function endpoints(url: string): { base: string; logs: string; calls: string };
 
 export { createCollector, fileStore, memoryStore } from "./collector.js";

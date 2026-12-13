@@ -2,20 +2,22 @@
 
 # Project Settings: emissions-tracker.json
 
-The file is optional. It goes in the folder you run `emissions-tracker` from, or you can name it with `--config`. It holds no secrets; commit it with the ledgers. Paths are relative to the file.
+The file is optional. It goes in the folder you run `emissions-tracker` from, or you can name it with `--config`. It holds no secrets; commit it with the ledgers. Paths in it are relative to the file.
 
 ```json
 {
   "name": "Example Lab",
   "match": "example-lab",
-  "aiLedgerDir": "data/ai-use",
-  "aiLiveStore": null,
-  "travelLedger": "data/travel.json",
-  "otherLedger": "data/other.json",
-  "aiFactors": null,
-  "flightFactors": null,
-  "airports": null,
-  "equivalents": true
+  "equivalents": true,
+  "sources": [
+    { "module": "ai-use", "ledgerDir": "data/ai-use" },
+    { "module": "air-travel", "ledger": "data/travel.json" },
+    { "module": "entries", "ledger": "data/other.json" },
+    { "module": "activity", "key": "car", "label": "Car travel", "ledger": "data/car.csv",
+      "unit": "mile", "kg_co2e_per_unit": 0.393, "factor_name": "car_per_mile", "factor_version": "EPA 2026" },
+    { "module": "./sources/electricity-bills.mjs", "key": "office_electricity", "bills": "data/electricity.csv", "kg_co2e_per_kwh": 0.3497 }
+  ],
+  "agents": ["./agents/my-tool.mjs"]
 }
 ```
 
@@ -23,14 +25,40 @@ The file is optional. It goes in the folder you run `emissions-tracker` from, or
 |---|---|---|
 | `name` | none | Shown in the report heading |
 | `match` | the machine's `match` | Regular expression for the project folders whose AI use counts |
-| `aiLedgerDir` | `data/ai-use` | `collect` writes `<dir>/requests/<label>.jsonl`; `report` reads every file there |
-| `aiLiveStore` | none | A collector store directory to read as well (`report --live` sets it for one run) |
-| `travelLedger` | `data/travel.json` | Flights |
-| `otherLedger` | `data/other.json` | Other entries |
-| `aiFactors`, `flightFactors`, `airports` | the package's files | Your own copies of the factor files |
 | `equivalents` | `true` | `false` leaves the equivalents sentence out |
+| `sources` | the first three lines above | What the report counts, in the order it shows them. Each entry names a `module` and gives that module's options |
+| `agents` | none | Extra agent modules for `collect` and `push`, as paths or package names. The built-in agents always run |
 
 A missing ledger file counts as empty.
+
+# Sources
+
+Each entry in `sources` has a `module` and that module's options. `module` is a built-in name, a path starting with `.` (relative to this file), or an installed package name. [extending.md](extending.md) explains how to write your own. Every source can take `key` and `label`, which set the report line's ID and heading.
+
+**`ai-use`**: AI model requests.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `ledgerDir` | `data/ai-use` | `collect` writes `<dir>/requests/<label>.jsonl`; the report reads every file there |
+| `liveStore` | none | A collector store directory to read as well (`report --live` sets it for one run) |
+| `factors` | `factors/ai-energy.json` | Your own copy of the AI factor file |
+| `modelClasses` | none | Extra model classes, checked before the factor file's: `[{ "match": "^my-model", "multiplier": 0.3, "class": "small" }]` |
+
+**`air-travel`**: flights. Options: `ledger` (default `data/travel.json`), `flightFactors` and `airports` (your own copies of the factor files).
+
+**`entries`**: entries that carry their own factor, one report line per category. Options: `ledger` (default `data/other.json`), `keyPrefix` (put before each category's key). A category's key is its name in lower case, with `_` in place of spaces and punctuation: "Hotel nights" becomes `hotel_nights`.
+
+**`activity`**: one activity measured in a unit, times a factor per unit. Use it for car miles, train kilometres, fuel, electricity or anything else with a quantity and a factor. List it once per activity.
+
+| Option | Meaning |
+|---|---|
+| `key`, `label` | The report line (`key` is required) |
+| `ledger` | A CSV file with the columns `date,quantity` (other columns are ignored), or a JSON file `{ "entries": [ { "date": "2026-03-02", "quantity": 120 } ] }` |
+| `unit` | For your records, for example `mile` |
+| `kg_co2e_per_unit` | A number or `{ "low", "central", "high" }`. A JSON entry can give its own |
+| `factor_name`, `factor_version` | Published with the report's factor versions |
+
+When `sources` is left out, the report uses `ai-use`, `air-travel` and `entries` with their default paths.
 
 # Machine Settings: ~/.emissions-tracker/config.json
 

@@ -1,7 +1,26 @@
 {
   "name": "Example Lab",
   "match": "example-lab",
-  "aiLedgerDir": "ai-use",
-  "travelLedger": "travel.json",
-  "otherLedger": "other.json"
+  "sources": [
+    { "module": "ai-use", "ledgerDir": "ai-use" },
+    { "module": "air-travel", "ledger": "travel.json" },
+    { "module": "entries", "ledger": "other.json" },
+    {
+      "module": "activity",
+      "key": "car",
+      "label": "Car travel",
+      "ledger": "car.csv",
+      "unit": "mile",
+      "kg_co2e_per_unit": { "low": 0.30, "central": 0.393, "high": 0.45 },
+      "factor_name": "car_per_mile",
+      "factor_version": "example"
+    },
+    {
+      "module": "../sources/electricity-bills.mjs",
+      "key": "office_electricity",
+      "label": "Office electricity",
+      "bills": "electricity.csv",
+      "kg_co2e_per_kwh": 0.3497
+    }
+  ]
 }

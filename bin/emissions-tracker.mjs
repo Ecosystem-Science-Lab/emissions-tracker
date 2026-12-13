@@ -9,10 +9,12 @@ import { pathToFileURL } from "node:url";
 import { dedupeCalls } from "../src/ai/calls.mjs";
 import { summarize } from "../src/ai/energy.mjs";
 import { TOOLS, gather, pushCalls, writeLedger } from "../src/ai/collect.mjs";
+import { loadAgents } from "../src/ai/agents.mjs";
+import { loadAiFactors } from "../src/ai/factors.mjs";
 import { runStatusline } from "../src/ai/readers/antigravity.mjs";
 import { mergeRepoClaude, mergeRepoGeminiEnv, readJsonFile, readText, setupMachine, writeText } from "../src/ai/setup.mjs";
-import { endpoints, loadMachineConfig, loadProjectConfig, machineHome } from "../src/config.mjs";
-import { buildReport, loadAiFactors, publicReport } from "../src/report/build.mjs";
+import { endpoints, loadMachineConfig, loadProjectConfig, machineHome, sourceOptions, withSourceOptions } from "../src/config.mjs";
+import { buildReport, publicReport } from "../src/report/build.mjs";
 import { renderHtml } from "../src/report/html.mjs";
 import { startServer } from "../src/collector/node-server.mjs";
 import { readJsonlDir } from "../src/util/files.mjs";
@@ -24,7 +26,7 @@ Usage: emissions-tracker <command> [options]
 Recording AI use on a machine
   collect     Read the agents' local files and add the calls to a ledger file.
                 --label <name>    ledger file name (default: this computer's name)
-                --dir <path>      AI ledger directory (default: aiLedgerDir in emissions-tracker.json)
+                --dir <path>      AI ledger directory (default: ledgerDir of the ai-use source)
   push        Read the agents' local files and send new calls to the collector.
   setup       Point Claude Code, Gemini CLI, Codex and Antigravity at a collector.
                 --endpoint <url>  the collector's base URL
@@ -48,6 +50,7 @@ Collecting and reporting
                 --project <name>  tag a telemetry session must carry; "*" accepts all
                 --port <n>        default 4318;  --host <addr>  default 127.0.0.1
                 --report          also answer GET /report and /report.json
+                --tools <list>    extra tool names to accept from custom agent modules
                 The token comes from EMISSIONS_TRACKER_TOKEN.
   report      Print totals, or write them as a page or JSON.
                 --html <file>     write a self-contained HTML page
@@ -93,7 +96,7 @@ const sinceOf = (opts) => {
   return Number.isFinite(hours) && hours > 0 ? Date.now() - hours * 3_600_000 : 0;
 };
 
-const toolsOf = (opts) => (opts.tools ? String(opts.tools).split(",").map((t) => t.trim()) : TOOLS);
+const toolsOf = (opts) => (opts.tools ? String(opts.tools).split(",").map((t) => t.trim()) : null);
 
 function printFound(report, say) {
   for (const [tool, v] of Object.entries(report)) {
@@ -110,10 +113,12 @@ function printTotals(summary, say) {
 
 async function collect(opts, say) {
   const { machine, project } = await context(opts);
-  const { found, report } = await gather({ match: matchOf(opts, machine, project), since: sinceOf(opts), tools: toolsOf(opts) });
-  const dir = resolve(opts.dir ?? project.aiLedgerDir);
+  const agents = await loadAgents(project.agents, project.baseDir);
+  const { found, report } = await gather({ match: matchOf(opts, machine, project), since: sinceOf(opts), tools: toolsOf(opts), agents });
+  const ai = sourceOptions(project, "ai-use") ?? {};
+  const dir = resolve(opts.dir && opts.dir !== true ? String(opts.dir) : join(project.baseDir, ai.ledgerDir ?? "data/ai-use"));
   const { added, file } = await writeLedger(found, { dir, label: opts.label ?? hostname() });
-  const factors = await loadAiFactors(project.aiFactors);
+  const factors = await loadAiFactors(ai.factors ? resolve(project.baseDir, ai.factors) : null, ai.modelClasses);
   const summary = summarize(dedupeCalls(await readJsonlDir(join(dir, "requests"))), factors);
   printFound(report, say);
   say(`New in ledger: ${n(added)}. Ledger total: ${n(summary.total.calls)} records, ${n(summary.total.tokens)} tokens.`);
@@ -125,7 +130,8 @@ async function push(opts, say) {
   const { machine, project } = await context(opts);
   const url = endpoints(opts.endpoint ?? process.env.EMISSIONS_TRACKER_ENDPOINT ?? machine.endpoint).calls;
   const token = process.env.EMISSIONS_TRACKER_TOKEN || machine.token;
-  const { found, report } = await gather({ match: matchOf(opts, machine, project), since: sinceOf(opts), tools: toolsOf(opts) });
+  const agents = await loadAgents(project.agents, project.baseDir);
+  const { found, report } = await gather({ match: matchOf(opts, machine, project), since: sinceOf(opts), tools: toolsOf(opts), agents });
   const { pushed } = await pushCalls(found, { url, token, stateFile: join(machineHome(), "pushed.json") });
   printFound(report, say);
   say(`Sent ${n(pushed)} new or changed records to ${url}.`);
@@ -181,21 +187,22 @@ async function serve(opts, say) {
   if (!token) throw new Error("Set EMISSIONS_TRACKER_TOKEN (for example: openssl rand -hex 32).");
   if (!storeDir || storeDir === true) throw new Error("Give --store <dir>.");
   if (!projectTag || projectTag === true) throw new Error('Give --project <name>, or --project "*" to keep every session.');
-  const report = opts.report ? (await context(opts)).project : null;
+  const report = opts.report ? withSourceOptions((await context(opts)).project, "ai-use", { liveStore: resolve(String(storeDir)) }) : null;
   startServer({
     port: Number(opts.port ?? process.env.PORT ?? 4318),
     host: opts.host ?? "127.0.0.1",
     token,
     storeDir: resolve(String(storeDir)),
     project: String(projectTag).split(",").map((p) => p.trim()),
+    tools: opts.tools && opts.tools !== true ? String(opts.tools).split(",").map((t) => t.trim()) : [],
     report,
     log: say,
   });
 }
 
 async function report(opts, say) {
-  const { project } = await context(opts);
-  if (opts.live) project.aiLiveStore = resolve(String(opts.live));
+  let { project } = await context(opts);
+  if (opts.live) project = withSourceOptions(project, "ai-use", { liveStore: resolve(String(opts.live)) });
   const r = await buildReport(project, opts.today ? { today: String(opts.today) } : {});
   const pub = publicReport(r);
   if (opts.json) {
@@ -221,7 +228,8 @@ async function report(opts, say) {
   if (t.all) say(`  Total: ${kg(t.all.shown)}${range(t.all)}`);
   for (const y of pub.years) say(`  ${y.year}: ${kg(y.total)}`);
   if (pub.equivalents) say(pub.equivalents);
-  say(`AI use: ${n(pub.ai_use.model_requests)} model requests, ${n(pub.ai_use.tokens)} tokens.`);
+  const ai = pub.info.ai_use;
+  if (ai?.model_requests) say(`AI use: ${n(ai.model_requests)} model requests, ${n(ai.tokens)} tokens.`);
 }
 
 export async function main(argv, say = console.log) {

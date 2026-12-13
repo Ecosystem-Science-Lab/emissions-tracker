@@ -1,0 +1,82 @@
+// Source modules: each one turns some activity into kg CO2e by month.
+//
+// A source module is an ES module whose default export is
+//
+//   {
+//     name: "car-miles",                       // used in error messages
+//     async load(ctx) {                        // ctx: see below
+//       return [{ key, label, months, info?, factors?, details? }];
+//     },
+//   }
+//
+// load() receives
+//   ctx.options   the module's entry in emissions-tracker.json, without "module"
+//   ctx.today     "YYYY-MM-DD"; leave out anything dated after it
+//   ctx.resolve   (path) => absolute path, relative to the settings file
+//   ctx.config    the whole project settings object
+// and returns one or more report lines (a module may return several, as "entries" does, one
+// per category):
+//   key       stable identifier, letters, digits, "_" or "-"; unique across the report
+//   label     shown in reports
+//   months    { "YYYY-MM": { low, central, high } } in kg CO2e
+//   info      optional, PUBLISHED as is: only totals that reveal nothing private
+//   factors   optional, PUBLISHED: { name: version } of the factor sets used
+//   details   optional, kept private: anything useful to the owner (never published)
+//
+// See docs/extending.md.
+import { pathToFileURL } from "node:url";
+import { isAbsolute, resolve as resolvePath } from "node:path";
+import aiUse from "./ai-use.mjs";
+import airTravel from "./air-travel.mjs";
+import entries from "./entries.mjs";
+import activity from "./activity.mjs";
+import { DEFAULT_SOURCES } from "./defaults.mjs";
+
+export const BUILTIN_SOURCES = { "ai-use": aiUse, "air-travel": airTravel, entries, activity };
+
+export { DEFAULT_SOURCES };
+
+/** Check a module's shape, so a mistake fails with a clear message. */
+export function checkSource(mod, where) {
+  if (!mod || typeof mod.load !== "function") throw new Error(`${where} is not a source module: its default export needs a load(ctx) function (docs/extending.md)`);
+  return mod;
+}
+
+/**
+ * The module for one entry of `sources`: a built-in name, a path (relative to `baseDir`),
+ * or an installed package name. An object with a load function is used as it is.
+ */
+export async function resolveSource(spec, baseDir) {
+  if (spec && typeof spec === "object" && typeof spec.load === "function") return spec;
+  const name = typeof spec === "string" ? spec : spec?.module;
+  if (!name) throw new Error(`A source entry has no "module": ${JSON.stringify(spec)}`);
+  if (BUILTIN_SOURCES[name]) return BUILTIN_SOURCES[name];
+  const target = name.startsWith(".") || isAbsolute(name) ? pathToFileURL(resolvePath(baseDir, name)).href : name;
+  const imported = await import(target);
+  return checkSource(imported.default ?? imported, name);
+}
+
+const KEY = /^[A-Za-z0-9_-]{1,60}$/;
+
+/** Run every source of a project and return its report lines, checked. */
+export async function loadSources(cfg, { today }) {
+  const specs = cfg.sources ?? DEFAULT_SOURCES;
+  const lines = [];
+  const seen = new Set();
+  for (const spec of specs) {
+    const mod = await resolveSource(spec, cfg.baseDir ?? process.cwd());
+    const options = typeof spec === "object" && !spec.load ? Object.fromEntries(Object.entries(spec).filter(([k]) => k !== "module")) : {};
+    const ctx = { options, today, config: cfg, resolve: (p) => (p ? resolvePath(cfg.baseDir ?? process.cwd(), p) : null) };
+    for (const line of (await mod.load(ctx)) ?? []) {
+      const where = `source "${mod.name ?? spec.module ?? spec}"`;
+      if (!KEY.test(String(line.key))) throw new Error(`${where} returned an invalid key "${line.key}"`);
+      if (seen.has(line.key)) throw new Error(`${where} returned the key "${line.key}", which another source already uses`);
+      for (const [m, r] of Object.entries(line.months ?? {})) {
+        if (!/^\d{4}-\d{2}$/.test(m) || ![r?.low, r?.central, r?.high].every(Number.isFinite)) throw new Error(`${where}, key "${line.key}": month "${m}" needs { low, central, high } numbers`);
+      }
+      seen.add(line.key);
+      lines.push({ label: line.key, months: {}, ...line });
+    }
+  }
+  return lines;
+}

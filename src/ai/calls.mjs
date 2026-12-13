@@ -12,7 +12,7 @@
 /** Token and request counts carried by a call. */
 export const COUNTS = ["input", "cache_write", "cache_write_1h", "cache_read", "output", "thinking", "web_search", "web_fetch"];
 
-/** Tools this package can read. Pushed rows from other tools are rejected. */
+/** Tools this package can read. The collector rejects pushed rows from other tools unless its `tools` option adds them. */
 export const KNOWN_TOOLS = ["claude-code", "codex", "gemini-cli", "antigravity"];
 
 /** A positive finite number, or 0. Numeric strings are accepted. */
@@ -23,7 +23,7 @@ export const num = (v) => {
 
 /** A call with every count set to 0 and the optional fields set to null. */
 export const blankCall = () => ({
-  request_id: null, agent: null, geo: null,
+  request_id: null, session: null, agent: null, geo: null,
   input: 0, cache_write: 0, cache_write_1h: 0, cache_read: 0, output: 0, thinking: 0, web_search: 0, web_fetch: 0,
 });
 
@@ -103,13 +103,14 @@ const str = (v, max) => (typeof v === "string" && v.length > 0 && v.length <= ma
  * Returns null for a row that cannot be counted: no id or model, an unknown tool, or a count
  * that is not a plausible number. Any other field (a working directory, prompt text) is dropped.
  * @param {any} r
+ * @param {{ tools?: string[] }} [opts] the tools to accept (default KNOWN_TOOLS)
  */
-export function cleanPushedCall(r) {
+export function cleanPushedCall(r, { tools = KNOWN_TOOLS } = {}) {
   if (!r || typeof r !== "object") return null;
   const id = str(r.id, 300);
   const model = str(r.model, 120);
   const tool = str(r.tool, 40) ?? (typeof r.source === "string" ? r.source.replace(/-(otel|push)$/, "") : null);
-  if (!id || !model || !tool || !KNOWN_TOOLS.includes(tool)) return null;
+  if (!id || !model || !tool || !tools.includes(tool)) return null;
   const out = {
     id,
     request_id: str(r.request_id, 300),

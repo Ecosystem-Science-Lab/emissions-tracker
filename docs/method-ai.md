@@ -28,11 +28,11 @@ These factors refer to Claude Opus 4.5, the model Couch used most. Every other m
 | small | under $8 | 0.2 | Claude Haiku, GPT-5 mini, Gemini Flash |
 | unplaced | any model not matched | 1.0 | |
 
-The multipliers are the price ratios of Sonnet 4.5 and Haiku 4.5 to Opus 4.5. Hausfather reports that smaller models use "perhaps 5 to 7 times less energy per token". A model the patterns do not match keeps the reference factors, which errs high. The `match` patterns in the factor file decide the class; add a pattern when a new model family appears.
+The multipliers are the price ratios of Sonnet 4.5 and Haiku 4.5 to Opus 4.5. Hausfather reports that smaller models use "perhaps 5 to 7 times less energy per token". A model the patterns do not match keeps the reference factors, which errs high. The `match` patterns in the factor file decide the class; add a pattern when a new model family appears. To place a model without editing the factor file, give `modelClasses` on the `ai-use` source ([extending.md](extending.md#other-ai-models)).
 
 # Converting Electricity to Emissions
 
-Electricity is converted at 0.3497 kg CO₂e per kWh, the United States average for 2023 in the EPA's eGRID data (location-based). Providers do not disclose which data center serves a request, so a national average is used. To use another grid factor, copy the factor file, change `grid.kg_co2e_per_kwh`, raise `version`, and point `aiFactors` in `emissions-tracker.json` at your copy.
+Electricity is converted at 0.3497 kg CO₂e per kWh, the United States average for 2023 in the EPA's eGRID data (location-based). Providers do not disclose which data center serves a request, so a national average is used. To use another grid factor, copy the factor file, change `grid.kg_co2e_per_kwh`, raise `version`, and set `factors` on the `ai-use` source in `emissions-tracker.json` to your copy ([configuration.md](configuration.md)).
 
 The time of each request is stored, but the estimate does not use the time of day, because hourly grid data applies to a specific location.
 

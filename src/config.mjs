@@ -10,6 +10,7 @@
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { readJson } from "./util/files.mjs";
+import { DEFAULT_SOURCES } from "./sources/defaults.mjs";
 
 export const machineHome = (env = process.env) => resolve(env.EMISSIONS_TRACKER_HOME || join(homedir(), ".emissions-tracker"));
 
@@ -28,31 +29,45 @@ export function endpoints(url) {
   return { base, logs: `${base}/v1/logs`, calls: `${base}/v1/calls` };
 }
 
-const PROJECT_DEFAULTS = {
-  name: null,
-  match: null,
-  aiLedgerDir: "data/ai-use",
-  aiLiveStore: null,
-  travelLedger: "data/travel.json",
-  otherLedger: "data/other.json",
-  aiFactors: null,
-  flightFactors: null,
-  airports: null,
-  equivalents: true,
-};
-const PATH_KEYS = ["aiLedgerDir", "aiLiveStore", "travelLedger", "otherLedger", "aiFactors", "flightFactors", "airports"];
-
 /**
- * Project settings with defaults and absolute paths. `file` defaults to emissions-tracker.json
- * in `cwd`; a missing default file gives the defaults, a missing named file is an error.
+ * Project settings with defaults. `file` defaults to emissions-tracker.json in `cwd`; a missing
+ * default file gives the defaults, a missing named file is an error. Source paths are resolved
+ * against `baseDir`, the folder of the settings file.
+ *
+ *   { "name": "Example Lab", "match": "example-lab", "equivalents": true,
+ *     "sources": [ { "module": "ai-use", "ledgerDir": "data/ai-use" }, ... ],
+ *     "agents": [ "./agents/my-agent.mjs" ] }
+ *
+ * Without "sources", the defaults in src/sources/index.mjs apply (AI use, air travel, entries).
  */
 export async function loadProjectConfig({ file = null, cwd = process.cwd() } = {}) {
   const path = resolve(cwd, file || "emissions-tracker.json");
   const found = await readJson(path, null);
   if (file && !found) throw new Error(`Cannot read the project settings file ${path}`);
-  const cfg = { ...PROJECT_DEFAULTS, ...(found ?? {}) };
-  const base = found ? dirname(path) : cwd;
-  for (const k of PATH_KEYS) if (cfg[k]) cfg[k] = resolve(base, cfg[k]);
+  const cfg = { name: null, match: null, equivalents: true, sources: null, agents: [], ...(found ?? {}) };
+  if (cfg.sources !== null && !Array.isArray(cfg.sources)) throw new Error(`"sources" in ${path} must be a list`);
+  cfg.baseDir = found ? dirname(path) : cwd;
   cfg.file = found ? path : null;
   return cfg;
+}
+
+/** The options of the project's first source with this module name, or null. */
+export function sourceOptions(cfg, module) {
+  const list = cfg.sources ?? DEFAULT_SOURCES;
+  const spec = list.find((s) => (typeof s === "string" ? s : s?.module) === module);
+  return spec ? (typeof spec === "string" ? {} : spec) : null;
+}
+
+/** A copy of the settings with extra options merged into the sources of one module (added if absent). */
+export function withSourceOptions(cfg, module, extra) {
+  const list = cfg.sources ?? DEFAULT_SOURCES;
+  let hit = false;
+  const sources = list.map((s) => {
+    const spec = typeof s === "string" ? { module: s } : s;
+    if (spec?.module !== module) return s;
+    hit = true;
+    return { ...spec, ...extra };
+  });
+  if (!hit) sources.push({ module, ...extra });
+  return { ...cfg, sources };
 }

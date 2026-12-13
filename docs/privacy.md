@@ -22,12 +22,14 @@ The travel ledger holds whatever you enter: dates, airports, purposes. Keep it i
 
 `publicReport` (and so `report --json`, `report --html`, and the collector's `/report`) contains only:
 
-- totals per source, per year and per month, rounded as described in [method-other.md](method-other.md), with their ranges;
+- totals per source, per year and per month, rounded as described in [method-other.md](method-other.md), with their ranges, and each source's label;
 - the equivalents sentence;
-- the number of AI model requests, the token total and the electricity total;
+- each source's `info`: for AI use, the number of model requests, the token total and the electricity total;
 - the factor versions.
 
-It contains no trip, leg, airport, country, purpose, date within a month, model name, session, request ID or hour. The tests in `test/report.test.mjs` check this against a fixture ledger.
+A source module you write decides what goes in its `info`, so check it before you publish. Anything in its `details` stays out ([extending.md](extending.md)).
+
+The built-in sources' public output contains no trip, leg, airport, country, purpose, date within a month, model name, session, request ID or hour. The tests in `test/report.test.mjs` check this against a fixture ledger.
 
 Two limits remain, and you should decide whether they matter for you:
 
