@@ -235,10 +235,12 @@ async function runHook(opts, say, env, input) {
 let reader = null; // one reader for the whole command: piped input can have the answers to several questions
 async function ask(question) {
   reader ??= (() => {
-    const rl = createInterface({ input: process.stdin });
+    // In a terminal the reader edits the line (arrow keys, backspace); with piped input it only splits lines.
+    const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: Boolean(process.stdin.isTTY && process.stdout.isTTY) });
     return { rl, lines: rl[Symbol.asyncIterator]() };
   })();
-  process.stdout.write(question);
+  reader.rl.setPrompt(question);
+  reader.rl.prompt();
   const { value, done } = await reader.lines.next();
   if (done) throw new Error("No answer was read, because standard input is closed. Give --endpoint and --token, or set EMISSIONS_TRACKER_TOKEN.");
   return value.trim();

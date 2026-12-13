@@ -43,7 +43,10 @@ export async function writeRecords(found, { dir, label }) {
   const existed = await stat(file).then(() => true, () => false);
   const mine = new Map((await readJsonl(file)).map((r) => [r.id, r]));
   const others = new Set();
-  const names = await readdir(reqDir).catch(() => []);
+  const names = await readdir(reqDir).catch((err) => {
+    if (err.code === "ENOENT") return [];
+    throw err; // a folder that cannot be listed must stop the command, or the duplicate check would be skipped
+  });
   for (const name of names.filter((n) => n.endsWith(".jsonl") && n !== `${safe}.jsonl`)) {
     for (const r of await readJsonl(join(reqDir, name))) others.add(r.id);
   }

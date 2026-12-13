@@ -182,6 +182,19 @@ test("the saved token goes only to the saved endpoint", async () => {
   }
 });
 
+test("a damaged machine settings file is an error that does not quote the file", async () => {
+  const { root, dir } = await cloudProject();
+  const home = join(root, "damaged-home");
+  await mkdir(home, { recursive: true });
+  await writeFile(join(home, "config.json"), '{"endpoint":"http://127.0.0.1:9","token":SECRETTOKEN123}');
+  const shell = { ...homeEnv(join(root, "damaged-shell")), EMISSIONS_TRACKER_HOME: home, CLAUDE_CONFIG_DIR: aiFixtures, CODEX_HOME: join(root, "none") };
+  let message = "";
+  await withEnv(shell, () => main(["push", "--config", join(dir, "emissions-tracker.json"), "--match", "my-project"], quiet).catch((err) => (message = err.message)));
+  assert.match(message, /config\.json is not valid JSON/);
+  const secret = "SECRETTOKEN123";
+  for (let i = 0; i + 6 <= secret.length; i++) assert.ok(!message.includes(secret.slice(i, i + 6)), `the message quotes "${secret.slice(i, i + 6)}"`);
+});
+
 test("a redirect from the collector is an error, and the token is not sent again", async () => {
   const target = await recordingServer();
   const redirecting = createServer((req, res) => {
