@@ -78,6 +78,7 @@ export async function loadAiFactors(file = null, extraClasses = null, region = n
   if (f.model_classes != null && !Array.isArray(f.model_classes)) throw new Error(`${name}: model_classes must be a list`);
   f.model_classes = [...(f.model_classes ?? [])];
   f.model_classes.forEach((c, i) => checkClassEntry(c, i, `model_classes in ${name}`));
+  f.model_classes = f.model_classes.map((c) => ({ ...c, settings: false })); // the mark is internal: only the settings entries below get true
   if (extraClasses != null) {
     if (!Array.isArray(extraClasses)) throw new Error('"modelClasses" in the settings must be a list, for example [{ "match": "^my-model", "class": "small" }]');
     extraClasses.forEach((c, i) => checkClassEntry(c, i, "modelClasses in the settings"));

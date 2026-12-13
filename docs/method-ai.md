@@ -163,7 +163,7 @@ The package uses version 3.2.0 of the dataset (23 November 2026). Its token weig
 2. Raise `version` in `factors/ai-energy.json`.
 3. Update this page and the hand calculations in `test/ai.test.mjs` and `test/report.test.mjs`.
 
-To use your own values in one project, copy `factors/ai-energy.json`, change the copy, and set `factors` on the `ai-use` source to its path. A copy can give `"grid": { "kg_co2e_per_kwh": 0.25 }` in place of a grid ID. Give one or the other: a `grid` with both `id` and `kg_co2e_per_kwh` stops the report, with the message to remove `id`. The report also stops, with the name of the file and the field, when a class, a token weight or a factor is missing or is not a number, or when a `model_classes` entry has no `match` or `class`.
+To use your own values in one project, copy `factors/ai-energy.json`, change the copy, and set `factors` on the `ai-use` source to its path. A copy can give `"grid": { "kg_co2e_per_kwh": 0.25 }` in place of a grid ID. Give one or the other: a `grid` with both `id` and `kg_co2e_per_kwh` stops the report, with the message to remove `id`. The report also stops, with the name of the file and the field, when a class, a token weight or a factor is missing or is not a number, or when a `model_classes` entry has no `match` or `class`. A `model_classes` entry of the copy is tried after the dataset's patterns for models that are not text models ([Model Classes](#model-classes)). To place a model before those patterns, use `modelClasses` in the settings.
 
 ## Sources
 
