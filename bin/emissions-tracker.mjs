@@ -17,6 +17,7 @@ import { mergeRepoClaude, mergeRepoGeminiEnv, readJsonFile, readText, setupMachi
 import { endpoints, loadMachineConfig, loadProjectConfig, machineHome, sourceOptions, tokenFor, withSourceOptions, withheldNotice } from "../src/config.mjs";
 import { buildReport, publicReport } from "../src/report/build.mjs";
 import { renderHtml } from "../src/report/html.mjs";
+import { isAiInfo, kwhDigits } from "../src/report/series.mjs";
 import { startServer } from "../src/collector/node-server.mjs";
 import { BUILTIN_SOURCES, checkOptions } from "../src/sources/index.mjs";
 import { readJsonlDir } from "../src/util/files.mjs";
@@ -26,22 +27,22 @@ const HELP = `emissions-tracker: record AI use and travel, and report the emissi
 Usage: emissions-tracker <command> [options]
 
 Recording AI use on a machine
-  collect     Read the agents' local files and add the calls to an AI use file.
+  collect     Read the agents' local files and add the model requests to an AI use file.
                 --label <name>    file name (default: this computer's name)
                 --dir <path>      AI use directory (default: dir of the ai-use source)
-  push        Read the agents' local files and send new calls to the collector.
-  setup       Point Claude Code, Gemini CLI, Codex and Antigravity at a collector.
-                --endpoint <url>  the collector's base URL
-                --token <token>   or EMISSIONS_TRACKER_TOKEN, or asked for
-                --force           replace telemetry settings that point elsewhere
+  push        Read the agents' local files and send new model requests to the collector.
+  setup       Set up Claude Code, Gemini CLI, Codex and Antigravity to send AI use to a collector.
+                --endpoint <url>  collector's base URL
+                --token <token>   collector token (or EMISSIONS_TRACKER_TOKEN, or a prompt)
+                --force           replace telemetry settings for another collector
                 --no-check        do not test the token first
-                --remove          take the settings out again
+                --remove          remove the settings
   tag         Add the project tag to this repository (.claude/settings.json, .gemini/.env).
-                --project <name>  the tag (default: the machine's project setting)
+                --project <name>  tag (default: the machine's project setting)
                 --cloud           also add a Claude Code Stop hook that records AI use in
                                   cloud sessions (docs/cloud.md)
                 --hook-command <command>   run this in the hook instead of the default
-                --remove-cloud    take the Stop hook out again
+                --remove-cloud    remove the Stop hook
   hook        Record this cloud session's AI use; run by the Stop hook that tag --cloud adds.
                 Sends to the collector when one is set (--endpoint, EMISSIONS_TRACKER_ENDPOINT,
                 or "collector": { "endpoint" } in emissions-tracker.json), otherwise or on
@@ -57,8 +58,8 @@ Recording AI use on a machine
 
 Collecting and reporting
   serve       Run a standalone collector.
-                --store <dir>     where calls are stored (or EMISSIONS_TRACKER_STORE)
-                --project <name>  tag a telemetry session must carry; "*" accepts all
+                --store <dir>     folder for the stored model requests (or EMISSIONS_TRACKER_STORE)
+                --project <name>  tag that a telemetry session must have; "*" accepts all
                 --port <n>        default 4318;  --host <addr>  default 127.0.0.1
                 --report          also answer GET /report and /report.json
                 --tools <list>    extra tool names to accept from custom agent modules
@@ -88,6 +89,7 @@ export function parseArgs(argv) {
 }
 
 const n = (x) => x.toLocaleString("en-US");
+const count = (x, one, many) => `${n(x)} ${x === 1 ? one : many}`;
 const fixed = (x, d) => x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 
 async function context(opts, cwd = process.cwd(), env = process.env) {
@@ -111,15 +113,21 @@ const toolsOf = (opts) => (opts.tools ? String(opts.tools).split(",").map((t) =>
 
 function printFound(report, say) {
   for (const [tool, v] of Object.entries(report)) {
-    const extra = v.shortfalls ? ` (${n(v.shortfalls)} shortfalls against session totals)` : "";
-    say(`${tool}: ${n(v.records)} records from ${n(v.files)} files${extra}`);
+    const extra = v.shortfalls ? ` (${n(v.shortfalls)} for requests in a session total that the log does not have)` : "";
+    say(`${tool}: ${count(v.records, "record", "records")} from ${count(v.files, "file", "files")}${extra}`);
   }
 }
 
 function printTotals(summary, say) {
   const t = summary.total;
-  say(`Electricity, kWh: ${fixed(t.kwh.central, 3)} (${fixed(t.kwh.low, 3)} to ${fixed(t.kwh.high, 3)})`);
-  say(`Emissions, kg CO2e: ${fixed(t.kg_co2e.central, 3)} (${fixed(t.kg_co2e.low, 3)} to ${fixed(t.kg_co2e.high, 3)}); AI factors ${summary.factors_version}`);
+  const kd = kwhDigits(t.kwh.central);
+  say(`Electricity, kWh: ${fixed(t.kwh.central, kd)} (${fixed(t.kwh.low, kd)} to ${fixed(t.kwh.high, kd)})`);
+  say(`Emissions, kg CO2e: ${fixed(t.kg_co2e.central, 3)} (${fixed(t.kg_co2e.low, 3)} to ${fixed(t.kg_co2e.high, 3)}); AI factors ${summary.factors_version}, grid ${summary.grid_id}`);
+  unplacedNote(summary, say);
+}
+
+function unplacedNote(summary, say) {
+  if (summary?.unplaced_models?.length) say(`No model class matches: ${summary.unplaced_models.join(", ")}. The report uses the frontier class for these models. To give a model another class, add modelClasses to the ai-use source (docs/extending.md).`);
 }
 
 async function collect(opts, say) {
@@ -147,9 +155,9 @@ async function saveCalls(found, report, project, opts, say, match) {
   printFound(report, say);
   if (!found.size) say(`No session matched ${match.source}. --match is a regular expression for project folder paths.`);
   if (!written) return say(found.size ? found.size === 1 ? `The record is already in another file of ${join(dir, "requests")}, so no file was written.` : `All ${n(found.size)} records are already in other files of ${join(dir, "requests")}, so no file was written.` : "No records, so no file was written.");
-  const factors = await loadAiFactors(ai.factors ? resolve(project.baseDir, ai.factors) : null, ai.modelClasses);
+  const factors = await loadAiFactors(ai.factors ? resolve(project.baseDir, ai.factors) : null, ai.modelClasses, ai.region);
   const summary = summarize(dedupeCalls(await readJsonlDir(join(dir, "requests"))), factors);
-  say(`New records: ${n(added)}. Total in the AI use directory: ${n(summary.total.calls)} records, ${n(summary.total.tokens)} tokens.`);
+  say(`New records: ${n(added)}. Total in the AI use directory: ${count(summary.total.calls, "record", "records")}, ${n(summary.total.tokens)} tokens.`);
   say(`Wrote ${file}`);
   printTotals(summary, say);
   if (project.sources && !sourceOptions(project, "ai-use") && !named) say(`The settings list no "ai-use" source, so \`report\` does not read ${dir}. Add { "module": "ai-use", "dir": "..." } to "sources". \`report\` reads only the folders that its sources name.`);
@@ -286,7 +294,7 @@ async function tag(opts, say) {
     const command = opts["hook-command"] && opts["hook-command"] !== true ? String(opts["hook-command"]) : cloudHookCommand();
     const next = opts["remove-cloud"] ? removeRepoCloudHook(settings) : mergeRepoCloudHook(settings, command);
     await writeText(claude, `${JSON.stringify(next, null, 2)}\n`, { existed: false });
-    say(opts["remove-cloud"] ? `Took the cloud Stop hook out of ${claude}.` : `Added the cloud Stop hook to ${claude}. Commit it. See docs/cloud.md for sending to a collector.`);
+    say(opts["remove-cloud"] ? `Removed the cloud Stop hook from ${claude}.` : `Added the cloud Stop hook to ${claude}. Commit it. See docs/cloud.md for sending to a collector.`);
     if (opts["remove-cloud"]) return;
   }
   const machine = await loadMachineConfig();
@@ -304,7 +312,7 @@ async function tag(opts, say) {
   await writeText(gemini, mergeRepoGeminiEnv(text, project), { existed: false });
   say(`Tagged ${root} as project=${project} in .claude/settings.json and .gemini/.env. Commit both files.`);
   say("Gemini CLI reads .gemini/.env only in a folder you trust (/permissions in Gemini CLI).");
-  say("If .gitignore excludes .env files, add an exception: !.gemini/.env (it holds no secret).");
+  say("If .gitignore excludes .env files, add an exception: !.gemini/.env (it contains no secret).");
 }
 
 async function serve(opts, say) {
@@ -352,8 +360,19 @@ async function report(opts, say) {
     await writeFile(String(opts.html), renderHtml(pub));
     say(`Wrote ${opts.html}`);
   }
-  if (opts.json || opts.html) return;
-  if (!pub.sources.length) return say(`No emissions recorded up to ${pub.as_of}.`);
+  // The notes go to the screen, so they stay out of JSON on standard output.
+  const notes = () => {
+    for (const i of Object.values(pub.info ?? {})) {
+      if (i?.undated_model_requests > 0) say(`The report leaves out ${i.undated_model_requests} AI ${i.undated_model_requests === 1 ? "request that has" : "requests that have"} no valid time.`);
+    }
+    for (const d of Object.values(r.details ?? {})) unplacedNote(d?.summary, say);
+  };
+  if (opts.json === "-" || opts.json === true) return;
+  if (opts.json || opts.html) return notes();
+  if (!pub.sources.length) {
+    say(`No emissions recorded up to ${pub.as_of}.`);
+    return notes();
+  }
   const t = pub.totals;
   const d = (x) => (x < 10 ? 2 : x < 100 ? 1 : 0);
   const kg = (x) => `${fixed(x, d(x))} kg CO2e`;
@@ -363,8 +382,11 @@ async function report(opts, say) {
   if (t.all) say(`  Total: ${kg(t.all.shown)}${range(t.all)}`);
   for (const y of pub.years) say(`  ${y.year}: ${kg(y.total)}`);
   if (pub.equivalents) say(pub.equivalents);
-  const ai = pub.info.ai_use;
-  if (ai?.model_requests) say(`AI use: ${n(ai.model_requests)} model requests, ${n(ai.tokens)} tokens.`);
+  // Each source that publishes model requests, whatever its key.
+  for (const ai of Object.values(pub.info ?? {})) {
+    if (isAiInfo(ai)) say(`AI use: ${count(ai.model_requests, "model request", "model requests")}, ${n(ai.tokens)} tokens.`);
+  }
+  notes();
 }
 
 export async function main(argv, say = console.log) {

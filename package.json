@@ -34,7 +34,8 @@
   ],
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "airports:update": "node scripts/update-airports.mjs"
+    "airports:update": "node scripts/update-airports.mjs",
+    "ai-factors:update": "node scripts/update-ai-factors.mjs"
   },
   "keywords": [
     "emissions",

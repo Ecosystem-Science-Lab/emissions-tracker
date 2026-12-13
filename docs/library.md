@@ -7,11 +7,11 @@ import {
   // AI use
   gather, writeRecords, pushCalls,             // read agents' files; write an AI use file; send to a collector
   otlpToCalls, cleanPushedCall, dedupeCalls,  // telemetry parsing; pushed-row checks; count each request once
-  summarize, callWh, classify,                // tokens to kWh and kg CO2e
+  summarize, callEstimate, classify,          // tokens to kWh and kg CO2e; model name to class
   // travel and other entries
   loadFlightFactors, legKg, travelByMonth, summarizeTravel, otherByMonth,
   // modules
-  loadSources, resolveSource, BUILTIN_SOURCES, loadAgents, BUILTIN_AGENTS, loadAiFactors,
+  loadSources, resolveSource, BUILTIN_SOURCES, loadAgents, BUILTIN_AGENTS, loadAiFactors, resolveGrid,
   // reports
   monthlySeries, shownFigures, roundToSum, equivalents,
   loadProjectConfig, withSourceOptions, buildReport, publicReport, renderHtml,
@@ -22,7 +22,7 @@ import { createCollector, fileStore, memoryStore, startServer } from "emissions-
 
 ## Examples
 
-**A report from your own data.** Sources are maps of month to `{ low, central, high }` in kg CO₂e. You can pass any number of them.
+**Report from your own data.** Sources are maps of month to `{ low, central, high }` in kg CO₂e. You can pass any number of them.
 
 ```js
 import { monthlySeries, shownFigures } from "emissions-tracker";
@@ -47,7 +47,7 @@ const pub = publicReport(await buildReport(await loadProjectConfig()));
 // pub.sources, pub.labels, pub.totals, pub.years, pub.months, pub.equivalents, pub.info, pub.factors
 ```
 
-Pass only `publicReport` output to a browser. `buildReport` also returns each source's `details`, which hold the full AI summary (including hourly totals) and the trip lines.
+Pass only `publicReport` output to a browser. `buildReport` also returns each source's `details`, which contain the full AI summary (including hourly totals) and the trip lines.
 
 **Sources in code.** A source can be an object instead of a module path, which suits a report built inside an app:
 
@@ -65,7 +65,7 @@ const pub = publicReport(await buildReport(cfg));
 
 `withSourceOptions` returns a copy of the settings with extra options for one module (here the collector store for `ai-use`), adding that source if the settings did not list it. The module contracts are in [extending.md](extending.md).
 
-**A collector with another store.**
+**Collector with another store.**
 
 ```js
 import { createCollector } from "emissions-tracker/collector";
@@ -82,4 +82,4 @@ A call's key is its `request_id`, or its `id` when it has no request ID (see `ca
 
 ## Factor Files
 
-`factors/ai-energy.json`, `factors/flights-desnz-2026.json` and `factors/airports.json` are importable as `emissions-tracker/factors/<name>`. Each states its sources and a `version`. To change a factor, copy the file, edit it, raise `version`, and point the project settings at the copy.
+`factors/ai-energy.json`, `factors/flights-desnz-2026.json` and `factors/airports.json` are importable as `emissions-tracker/factors/<name>`. Each states its sources and a `version`. To change a factor, copy the file, edit it, raise `version`, and set the project settings to use the copy.

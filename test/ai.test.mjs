@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { blankCall, cleanPushedCall, dedupeCalls, toolOf } from "../src/ai/calls.mjs";
 import { fileStore, startServer } from "../src/collector/index.mjs";
 import { otlpToCalls } from "../src/ai/otlp.mjs";
-import { callWh, classify, summarize } from "../src/ai/energy.mjs";
+import { callEstimate, classify, summarize } from "../src/ai/energy.mjs";
 import { collectCalls, unloggedCalls } from "../src/ai/readers/claude-code.mjs";
 import { collectCodex, parseRollout } from "../src/ai/readers/codex.mjs";
 import { collectGemini } from "../src/ai/readers/gemini-cli.mjs";
@@ -45,34 +45,65 @@ test("Claude Code: tokens in the session total that are missing from the logs ar
   assert.deepEqual([gaps[0].model, gaps[0].input, gaps[0].output, gaps[0].cache_read, gaps[0].unlogged], ["claude-haiku-5-5", 300, 40, 0, true]);
 });
 
-test("energy: model classes follow the factor file", () => {
+test("energy: each model name takes the class that the dataset or the factor file gives it", async () => {
   const cls = (m) => classify(m, factors).class;
   assert.deepEqual(
-    ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex", "gemini-3.1-pro-preview", "gemini-3-flash-preview", "gemini-4-carbon", "Gemini 4 Argon (Medium)", "Gemini 3.6 Flash", "unknown-model"].map(cls),
-    ["frontier", "frontier", "mid", "small", "frontier", "mid", "small", "mid", "mid", "small", "frontier", "frontier", "small", "unplaced"],
+    ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "us.anthropic.claude-sonnet-4-5-20250929-v1:0", "gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex", "gpt-5.6-terra", "gemini-3.1-pro-preview", "gemini-3-flash-preview", "gemini-4-carbon", "Gemini 4 Argon (Medium)", "Gemini 4 Neon", "Gemini 3.6 Flash"].map(cls),
+    ["frontier", "frontier", "mid", "small", "mid", "frontier", "frontier", "small", "frontier", "small", "mid", "small", "frontier", "frontier", "mid", "small"],
   );
+  // The longest text before the first * decides: "gpt-5*-mini" is used before "gpt-5".
+  assert.equal(classify("gpt-5.4-mini", factors).pattern, "gpt-5*-mini");
+  // A name that no pattern matches, and an image model, take the highest class and are reported.
+  assert.deepEqual([classify("unknown-model", factors).class, classify("unknown-model", factors).placed], ["frontier", false]);
+  assert.equal(classify("gemini-2.5-flash-image", factors).placed, false);
+  // An audio model whose name starts like a text model: the out-of-scope pattern wins over the longer "gpt-4o-mini".
+  assert.deepEqual([classify("gpt-4o-mini-transcribe", factors).class, classify("gpt-4o-mini-transcribe", factors).placed], ["frontier", false]);
+  assert.equal(classify("gpt-4o-mini", factors).class, "small");
+  // Order: the settings' modelClasses, then out-of-scope patterns, then the factor file's model_classes, then the dataset patterns.
+  assert.deepEqual([classify("gemini-4-neon-tts", factors).class, classify("gemini-4-neon-tts", factors).placed], ["frontier", false]);
+  assert.equal(classify("gemini-4-neon", factors).class, "mid");
+  assert.deepEqual([classify("gemini-4-neon-tts", await loadAiFactors(null, [{ match: "^gemini-4-neon-tts", class: "small" }])).class], ["small"]);
 });
 
-test("energy: one call matches a hand calculation", () => {
-  const wh = callWh({ model: "claude-opus-5-5", input: 1000, cache_write: 2000, cache_read: 100000, output: 500 }, factors);
-  // fresh 0.39 + write 0.98 + output 0.975 = 2.345 Wh; 100,000 cache-read tokens at 3.9, 39 and 97.5 Wh per million
-  near(wh.low, 2.345 + 0.39);
-  near(wh.central, 2.345 + 3.9);
-  near(wh.high, 2.345 + 9.75);
-  const small = callWh({ model: "claude-haiku-5-5", input: 5000, cache_write: 0, cache_read: 0, output: 1000 }, factors);
-  near(small.central, (1.95 + 1.95) * 0.2);
+test("energy: one request matches a hand calculation", () => {
+  const e = callEstimate({ model: "claude-opus-5-5", input: 1000, cache_write: 2000, cache_read: 100000, output: 500 }, factors);
+  // Effective tokens: (500 output + 0.30 x 3,000 input and cache write + W x 100,000 cache read) / 1.339
+  near(e.effective_tokens.low, (1400 + 0.02 * 100000) / 1.339);
+  near(e.effective_tokens.central, (1400 + 0.05 * 100000) / 1.339);
+  near(e.effective_tokens.high, (1400 + 0.1 * 100000) / 1.339);
+  // Frontier class: 0.87767 kWh per million effective tokens; world grid 0.4832 kg CO2e per kWh
+  const eff = 6400 / 1.339 / 1e6;
+  near(e.kwh.central, eff * 0.87767);
+  near(e.parts.electricity, eff * 0.87767 * 0.4832);
+  near(e.parts.hardware, eff * 0.0128425);
+  near(e.parts.construction, eff * 0.00560246);
+  // Training is charged on all 103,500 tokens.
+  near(e.parts.training, 0.1035 * 0.0128445);
+  near(e.kg_co2e.central, eff * (0.87767 * 0.4832 + 0.0128425 + 0.00560246) + 0.1035 * 0.0128445);
+  // Low: the measured model with the lowest footprint. High: the conservative high case.
+  near(e.kg_co2e.low, (3400 / 1.339 / 1e6) * (0.291163 * 0.4832 + 0.00513659 + 0.00185859) + 0.1035 * 0.0128445);
+  near(e.kg_co2e.high, (11400 / 1.339 / 1e6) * (1.45002 * 0.4832 + 0.0160531 + 0.0076601) + 0.1035 * 0.0128445);
+  // The example of docs/method-ai.md: 100 output tokens of a frontier model are 0.034 g CO2e.
+  near(Math.round(callEstimate({ model: "claude-opus-5-5", output: 100 }, factors).kg_co2e.central * 1e6), 34);
+  // The printed factors of Llopis-Garcia (2026), Table 6: kg CO2e per million tokens at 85% input.
+  const perMillion = (model) => Math.round(callEstimate({ model, input: 850000, output: 150000 }, factors).kg_co2e.central * 1e4) / 1e4;
+  assert.deepEqual(["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"].map(perMillion), [0.0115, 0.0388, 0.1467]);
 });
 
-test("energy: the summary groups by UTC day and month and applies the grid factor", async () => {
+test("energy: the summary groups by UTC day, month and class, and its parts add up", async () => {
   const { calls } = await collectCalls(projects, match);
   const s = summarize(calls.values(), factors);
   assert.deepEqual(Object.keys(s.by_day), ["2026-11-30", "2026-12-01"]);
   assert.deepEqual(Object.keys(s.by_month), ["2026-11", "2026-12"]);
+  assert.deepEqual(Object.keys(s.by_class), ["frontier", "mid", "small"]);
   assert.equal(s.total.calls, 3);
   assert.equal(s.total.tokens, 103500 + 50210 + 6000);
-  const wh = 6.245 + (0.0039 + 1.95 + 0.39) * 0.6 + 0.78;
-  near(s.total.kwh.central, wh / 1000);
-  near(s.total.kg_co2e.central, (wh / 1000) * factors.grid.kg_co2e_per_kwh);
+  // Opus 6,400, Sonnet 200 + 3 + 2,500 and Haiku 1,000 + 1,500 weighted tokens, each divided by 1.339
+  const kwh = (6400 * 0.87767 + 2703 * 0.235694 + 2500 * 0.0719732) / 1.339 / 1e6;
+  near(s.total.kwh.central, kwh);
+  near(s.total.kg_co2e_parts.electricity, kwh * 0.4832);
+  near(s.total.kg_co2e.central, Object.values(s.total.kg_co2e_parts).reduce((a, b) => a + b, 0));
+  assert.deepEqual([s.grid_id, s.grid_kg_co2e_per_kwh, s.unplaced_models], ["WORLD", 0.4832, []]);
   assert.ok(s.total.kwh.low < s.total.kwh.central && s.total.kwh.central < s.total.kwh.high);
 });
 

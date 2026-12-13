@@ -1,10 +1,10 @@
 # Choosing and running a collector
 
-A collector is a web address that receives AI use from several machines and keeps it in one store. You need one only if more than one person or machine records AI use, or if you want counts to arrive as they happen. Travel and other entries never go through a collector: they are in data files that you edit.
+A collector is a web service that receives AI use records from several machines and keeps them in one store. You need one only if more than one person or machine records AI use, or if you want counts to arrive as they happen. Travel and other entries never go through a collector: they are in data files that you edit.
 
-## The Four Setups
+## Four Setups
 
-| Setup | What you run | Suits |
+| Setup | Program that you run | Suits |
 |---|---|---|
 | A. No collector | `emissions-tracker collect` on each machine, then commit the AI use file | One person, or a few people who commit to the same repository |
 | B. Inside your web app | Add the request handler to an app you already run (Next.js example included) | Teams with a website on a server they control |
@@ -22,7 +22,7 @@ git add data/ai-use && git commit -m "Update AI use records"
 
 Each machine writes its own file, `data/ai-use/requests/<label>.jsonl`, so two people never edit the same file. A request already in any file is not added again. Run it at least monthly: Claude Code and Gemini CLI delete session files after 30 days by default (Codex keeps them).
 
-What this misses: Claude Code does not log every request (for example the small-model requests behind a web search). The collector recovers them from Claude Code's own session totals, but only up to the last total it wrote. Telemetry (setups B to D) records every request.
+Requests that this setup can miss: Claude Code does not log every request (for example the small-model requests behind a web search). The collector recovers them from Claude Code's own session totals, but only up to the last total it wrote. Telemetry (setups B to D) records every request.
 
 ## B. Inside Your Web App
 
@@ -34,19 +34,19 @@ import { createCollector, fileStore } from "emissions-tracker/collector";
 const collector = createCollector({
   token: process.env.EMISSIONS_TRACKER_TOKEN,     // shared secret
   store: fileStore("/var/lib/emissions-tracker"), // outside the deployed checkout
-  project: "my-project",                         // the tag a telemetry session must carry
+  project: "my-project",                         // tag that a telemetry session must have
 });
 
 // Route every POST under your base path to it:
 export const POST = (req) => collector.handle(req);
 ```
 
-`collector.handle` routes by the end of the path (`/v1/logs`, `/v1/calls`, `/v1/metrics`, `/v1/traces`), so the collector can sit under any prefix. The base URL you give to `emissions-tracker setup` is that prefix, for example `https://example.org/api/ai-use`.
+`collector.handle` routes by the end of the path (`/v1/logs`, `/v1/calls`, `/v1/metrics`, `/v1/traces`), so the collector can use any URL prefix. The base URL you give to `emissions-tracker setup` is that prefix, for example `https://example.org/api/ai-use`.
 
-A full Next.js example is in [examples/nextjs/](../examples/nextjs/). Two things to set up on the server:
+A full Next.js example is in [examples/nextjs/](../examples/nextjs/). Set up a store and a request size limit on the server:
 
-- **A store that survives deploys.** Keep the directory outside the checkout that a deploy replaces, and include it in backups.
-- **A 4 MB request limit** on the collector path in any proxy in front of the app. A Claude Code batch can reach about 1 MB.
+- **Store that keeps its records through a deploy.** Keep the directory outside the checkout that a deploy replaces, and include it in backups.
+- **4 MB request limit** on the collector path in any proxy in front of the app. A Claude Code batch can reach about 1 MB.
 
 To keep the calls somewhere other than a file (a database, object storage), pass any object with `append(calls)` and `read()` as the store; see `src/collector/store.mjs`. Serverless platforms without a persistent disk need such a store.
 
@@ -63,14 +63,14 @@ With `--report` and a project settings file in the working directory, it also se
 
 ## D. Your Own OpenTelemetry Collector
 
-Claude Code, Gemini CLI and Codex speak standard OTLP over HTTP. If you already run the OpenTelemetry Collector, add a `file` exporter for logs in the JSON format and point the agents at it. Then convert the files with the library:
+Claude Code, Gemini CLI and Codex send telemetry with standard OTLP over HTTP. If you already run the OpenTelemetry Collector, add a `file` exporter for logs in the JSON format and set up the agents to send telemetry to it. Then convert the files with the library:
 
 ```js
 import { otlpToCalls } from "emissions-tracker";
 const { calls } = otlpToCalls(JSON.parse(line), { project: "my-project" });
 ```
 
-Write the calls as JSONL to the `requests` folder of the AI use directory, and the report reads them with the other AI use files. Keep the agents on `http/json`: the parser does not read protobuf. Codex and Antigravity still need `emissions-tracker push` or `collect`, because their telemetry carries no stable request ID (see [agents.md](agents.md)).
+Write the calls as JSONL to the `requests` folder of the AI use directory, and the report reads them with the other AI use files. Keep the agents on `http/json`: the parser does not read protobuf. Codex and Antigravity still need `emissions-tracker push` or `collect`, because their telemetry includes no stable request ID (see [agents.md](agents.md)).
 
 ## Connecting Machines
 
@@ -89,7 +89,7 @@ emissions-tracker tag --project my-project
 git add .claude/settings.json .gemini/.env && git commit -m "Tag AI use for emissions-tracker"
 ```
 
-**Why both steps are needed.** Claude Code and Codex accept the telemetry switch, exporter and endpoint only from user-level settings, so a repository cannot turn telemetry on by itself. Claude Code and Gemini CLI can take a tag from the repository. Together, every Claude Code and Gemini CLI session on a set-up machine sends its events to the collector, and the collector keeps only model-request events that carry the tag. Events from other projects are dropped on arrival and never written to disk. Codex and Antigravity send nothing from other projects: their commands filter by path on the machine.
+**Purpose of each step.** Claude Code and Codex accept the telemetry switch, exporter and endpoint only from user-level settings, so a repository cannot turn telemetry on by itself. Claude Code and Gemini CLI can take a tag from the repository. Together, every Claude Code and Gemini CLI session on a set-up machine sends its events to the collector, and the collector keeps only model-request events that include the tag. Events from other projects are dropped on arrival and never written to disk. Codex and Antigravity send nothing from other projects: their commands filter by path on the machine.
 
 To keep every session from a machine instead (for a collector that serves one person or one organization), start the collector with `--project "*"`.
 

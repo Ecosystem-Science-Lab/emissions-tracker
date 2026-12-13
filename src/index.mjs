@@ -1,10 +1,11 @@
 // Public API. See README.md and docs/ for how the parts fit together.
 export { COUNTS, KNOWN_TOOLS, blankCall, callKey, cleanPushedCall, dedupeCalls, isLive, mergeCall, toStoredRow, toolOf } from "./ai/calls.mjs";
 export { OTEL_EVENTS, otlpToCalls } from "./ai/otlp.mjs";
-export { SCENARIOS, callWh, classify, summarize } from "./ai/energy.mjs";
+export { PARTS, SCENARIOS, callEstimate, classify, summarize } from "./ai/energy.mjs";
+export { CLASSES, nameForms } from "./ai/classes.mjs";
 export { TOOLS, gather, pushCalls, writeRecords } from "./ai/collect.mjs";
 export { BUILTIN_AGENTS, checkAgent, defaultPaths, loadAgents } from "./ai/agents.mjs";
-export { loadAiFactors } from "./ai/factors.mjs";
+export { loadAiFactors, resolveGrid } from "./ai/factors.mjs";
 export { collectCalls, logLineToCall, unloggedCalls } from "./ai/readers/claude-code.mjs";
 export { codexUsage, collectCodex, parseRollout } from "./ai/readers/codex.mjs";
 export { collectGemini, geminiMessageToCall } from "./ai/readers/gemini-cli.mjs";

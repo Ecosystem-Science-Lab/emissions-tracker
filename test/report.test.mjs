@@ -126,6 +126,207 @@ test("command line: report writes JSON and HTML for a project", async () => {
   assert.ok(printed.some((l) => l.startsWith("  Total:")));
 });
 
+test("command line: the region of the AI use source changes the electricity part only", async () => {
+  const run = async (source) => {
+    const dir = await mkdtemp(join(tmpdir(), "el-region-"));
+    await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use", dir: join(projectDir, "data", "ai-use"), ...source }] }));
+    await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--json", join(dir, "r.json"), "--html", join(dir, "r.html")], () => {});
+    return { pub: JSON.parse(await readFile(join(dir, "r.json"), "utf8")), html: await readFile(join(dir, "r.html"), "utf8"), dir };
+  };
+  const world = await run({});
+  const sweden = await run({ region: "azure:swedencentral" });
+  const a = world.pub.info.ai_use;
+  const b = sweden.pub.info.ai_use;
+  assert.deepEqual(a.grid, { id: "WORLD", name: "World", g_co2e_per_kwh: 483.2, year: 2023 });
+  assert.deepEqual(b.grid, { id: "SWE", name: "Sweden", g_co2e_per_kwh: 38.4, year: 2023 });
+  assert.deepEqual(a.kwh, b.kwh);
+  // Both requests are in the frontier class (gpt-5.4 by the dataset's "gpt-5" pattern):
+  // weighted tokens 17,448,541.95 (Opus) and 5,081,137.8 (gpt-5.4), divided by 1.339, at 0.87767 kWh per million.
+  near(a.kwh.central, 14.767, 0.0005);
+  near(a.kg_co2e_parts.electricity, a.kwh.central * 0.4832, 0.001);
+  near(b.kg_co2e_parts.electricity, a.kwh.central * 0.0384, 0.001);
+  for (const part of ["hardware", "construction", "training"]) assert.equal(a.kg_co2e_parts[part], b.kg_co2e_parts[part]);
+  // Training: 213,207,643 tokens at 0.0128445 kg per million.
+  near(a.kg_co2e_parts.training, 2.739, 0.0005);
+  assert.match(world.html, /Of the emissions from AI use, data center electricity is 70%, model training is 27%, the manufacture of the servers is 2% and the construction of the data centers is 1%\. The grid factor is 0\.483 kg CO₂e per kWh \(World average, 2023\)\./);
+  assert.match(world.html, /No AI company publishes the measured energy of its models/);
+  await assert.rejects(run({ region: "mars-1" }), /"mars-1" is not a region of factors\/grid-intensity\.json/);
+  // A copy of the factor file from version 0.2 stops the report.
+  await writeFile(join(world.dir, "old.json"), JSON.stringify({ version: "0.2.0", wh_per_million_tokens: { input: 390 }, grid: { kg_co2e_per_kwh: 0.3497 } }));
+  await assert.rejects(run({ factors: join(world.dir, "old.json") }), /layout of version 0\.2 or earlier/);
+  // A copy of the factor file with a missing or wrong field stops the report, with the file and the field in the message.
+  const shippedFactors = JSON.parse(await readFile(new URL("../factors/ai-energy.json", import.meta.url), "utf8"));
+  const broken = async (name, change, pattern) => {
+    const copy = structuredClone(shippedFactors);
+    change(copy);
+    await writeFile(join(world.dir, `${name}.json`), JSON.stringify(copy));
+    await assert.rejects(run({ factors: join(world.dir, `${name}.json`) }), pattern, name);
+  };
+  await broken("no-frontier", (f) => delete f.classes.frontier, /no-frontier\.json: classes\.frontier is missing/);
+  await broken("both-grids", (f) => { f.grid = { id: "WORLD", kg_co2e_per_kwh: 0.25 }; }, /grid has both "id" and "kg_co2e_per_kwh"\. Remove "id" to use your own number/);
+  await broken("no-match", (f) => { f.model_classes = [{ class: "small" }]; }, /Entry 1 of model_classes in .*no-match\.json needs "match"/);
+  await broken("bad-range", (f) => { f.classes.mid.kwh_per_million_effective_tokens.high = "x"; }, /classes\.mid\.kwh_per_million_effective_tokens needs numbers/);
+  await broken("bad-divisor", (f) => { f.token_weights.divisor = 0; }, /token_weights\.divisor needs a number above 0/);
+  await broken("bad-unmatched", (f) => { f.unmatched_model_class = "huge"; }, /unmatched_model_class must be one of/);
+  await broken("reversed-range", (f) => { f.classes.small.kwh_per_million_effective_tokens = { low: 0.2, central: 0.1, high: 0.3 }; }, /classes\.small\.kwh_per_million_effective_tokens needs numbers of 0 or more, with low at most central/);
+  await broken("negative-training", (f) => { f.classes.small.training_kg_co2e_per_million_billed_tokens = -1; }, /training_kg_co2e_per_million_billed_tokens needs a number of 0 or more/);
+  await writeFile(join(world.dir, "null.json"), "null");
+  await assert.rejects(run({ factors: join(world.dir, "null.json") }), /null\.json has the layout of version 0\.2 or earlier/);
+  await writeFile(join(world.dir, "text.json"), "{ not json");
+  await assert.rejects(run({ factors: join(world.dir, "text.json") }), /text\.json is not valid JSON/);
+  // The modelClasses setting must be a list of entries with a pattern that compiles and a class, and has no multiplier.
+  await assert.rejects(run({ modelClasses: {} }), /"modelClasses" in the settings must be a list/);
+  await assert.rejects(run({ modelClasses: [{ match: "(", class: "small" }] }), /Entry 1 of modelClasses in the settings has a "match" that is not a regular expression/);
+  await assert.rejects(run({ modelClasses: [{ match: "x", class: "small", multiplier: 0.2 }] }), /Remove it: "class" replaces it/);
+});
+
+test("command line: the AI sentence gives whole percents that add up to 100", async () => {
+  // One Opus request (frontier class), central case, at the world grid of 0.4832 kg CO2e per kWh.
+  // Effective tokens: (2,000 + 0.30 x 20,000 + 0.05 x 200,000) / 1.339 = 13,442.9, so 0.0134429 million.
+  // Electricity 0.0134429 x 0.87767 x 0.4832 = 0.005701 kg. Hardware x 0.0128425 = 0.000173. Construction x 0.00560246 = 0.0000753.
+  // Training: 222,000 billed tokens x 0.0128445 per million = 0.002852. Total 0.008801 kg: shares 64.8, 32.4, 2.0 and 0.9.
+  const dir = await mkdtemp(join(tmpdir(), "el-share-"));
+  await mkdir(join(dir, "data", "ai-use", "requests"), { recursive: true });
+  await writeFile(join(dir, "data", "ai-use", "requests", "a.jsonl"), JSON.stringify({ id: "a", request_id: "q1", ts: "2026-03-01T10:00:00.000Z", model: "claude-opus-5-5", input: 20000, cache_write: 0, cache_read: 200000, output: 2000, tool: "claude-code", source: "claude-code" }) + "\n");
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use" }] }));
+  await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--json", join(dir, "r.json"), "--html", join(dir, "r.html")], () => {});
+  const pub = JSON.parse(await readFile(join(dir, "r.json"), "utf8"));
+  // The shown parts have 3 decimals (0.006, 0.003, 0 and 0), too coarse for percents, so the percents come from the unrounded parts.
+  assert.deepEqual(pub.info.ai_use.kg_co2e_parts, { electricity: 0.006, hardware: 0, construction: 0, training: 0.003 });
+  assert.deepEqual(pub.info.ai_use.kg_co2e_share_percent, { electricity: 65, hardware: 2, construction: 1, training: 32 });
+  assert.match(await readFile(join(dir, "r.html"), "utf8"), /data center electricity is 65%, model training is 32%, the manufacture of the servers is 2% and the construction of the data centers is 1%\./);
+});
+
+test("command line: the first example of the dataset's README gives the result of the dataset's calculator", async () => {
+  // gpt-4o (mid class) on Azure Sweden Central, 10 million input and 2 million output tokens. The dataset's calculator
+  // gives 0.0871292 kg CO2e and a high case of 0.114365 (CHANGELOG of dataset v3.1.0). The request below has 1,000 times
+  // the tokens, so the report shows more digits: 87.1 kg and 114 kg.
+  const dir = await mkdtemp(join(tmpdir(), "el-example-"));
+  await mkdir(join(dir, "data", "ai-use", "requests"), { recursive: true });
+  await writeFile(join(dir, "data", "ai-use", "requests", "a.jsonl"), JSON.stringify({ id: "a", request_id: "q1", ts: "2026-03-01T10:00:00.000Z", model: "gpt-4o", input: 10e9, cache_write: 0, cache_read: 0, output: 2e9, tool: "codex", source: "codex" }) + "\n");
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use", region: "azure:swedencentral" }] }));
+  await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--json", join(dir, "r.json")], () => {});
+  const pub = JSON.parse(await readFile(join(dir, "r.json"), "utf8"));
+  // Effective tokens: (2e9 + 0.30 x 10e9) / 1.339 = 3,734.13 million.
+  // Electricity: 3,734.13 x 0.235694 kWh = 880.11 kWh, at 0.0384 kg per kWh. Hardware: x 0.00334385. Construction: x 0.00150451.
+  // Training: 12,000 million tokens x 0.00293425.
+  const parts = pub.info.ai_use.kg_co2e_parts;
+  near(pub.info.ai_use.kwh.central, 880.112, 0.001);
+  near(parts.electricity, 33.796, 0.001);
+  near(parts.hardware, 12.486, 0.001);
+  near(parts.construction, 5.618, 0.001);
+  near(parts.training, 35.211, 0.001);
+  near(parts.electricity + parts.hardware + parts.construction + parts.training, 87.1, 0.05);
+  // High case: 3,734.13 x (0.0384 x 0.389395 + 0.00417981 + 0.00205708) + 35.211 = 114.3.
+  near(pub.totals.ai_use.high, 114, 0.5);
+  near(pub.totals.ai_use.shown, 87, 0.5);
+});
+
+test("command line: report names a model that no class pattern matches, until modelClasses places it", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-unplaced-"));
+  await mkdir(join(dir, "data", "ai-use", "requests"), { recursive: true });
+  await writeFile(join(dir, "data", "ai-use", "requests", "a.jsonl"), JSON.stringify({ id: "a", request_id: "q1", ts: "2026-03-01T10:00:00.000Z", model: "my-new-model", input: 1000000, cache_write: 0, cache_read: 0, output: 500000, tool: "claude-code", source: "claude-code" }) + "\n");
+  const run = async (source) => {
+    await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use", ...source }] }));
+    const lines = [];
+    await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13"], (s) => lines.push(s));
+    return lines;
+  };
+  // Frontier class: (500,000 + 0.30 x 1,000,000) / 1.339 effective tokens at 0.4425 kg per million, plus training on 1.5 million tokens.
+  const unplaced = await run({});
+  assert.ok(unplaced.includes("  AI use: 0.28 kg CO2e (0.11 to 0.45)"), unplaced.join("\n"));
+  assert.ok(unplaced.some((l) => l.startsWith("No model class matches: my-new-model. The report uses the frontier class for these models.")));
+  const placed = await run({ modelClasses: [{ match: "^my-new-model", class: "small" }] });
+  assert.ok(placed.includes("  AI use: 0.02 kg CO2e (0.01 to 0.04)"), placed.join("\n"));
+  assert.ok(!placed.some((l) => l.startsWith("No model class matches")));
+  // The note also appears when the report goes to a file.
+  const toFile = [];
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use" }] }));
+  await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--html", join(dir, "r.html")], (s) => toFile.push(s));
+  assert.ok(toFile.some((l) => l.startsWith("No model class matches: my-new-model")), toFile.join("\n"));
+});
+
+test("command line: a request dated after the report date is left out, and one request reads as singular", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-today-"));
+  const lines = [];
+  await main(["report", "--config", join(projectDir, "emissions-tracker.json"), "--today", "2026-01-01", "--json", join(dir, "r.json"), "--html", join(dir, "r.html")], (s) => lines.push(s));
+  const ai = JSON.parse(await readFile(join(dir, "r.json"), "utf8")).info.ai_use;
+  // Only the Opus request of 2025-11-10 counts: 2,906 + 42,455,481 + 81,519,057 + 635,073 tokens. The request of 2026-01-10 is later.
+  assert.equal(ai.model_requests, 1);
+  assert.equal(ai.tokens, 2906 + 42455481 + 81519057 + 635073);
+  assert.match(await readFile(join(dir, "r.html"), "utf8"), /AI use was 1 model request, 124,612,517 tokens/);
+  const printed = [];
+  await main(["report", "--config", join(projectDir, "emissions-tracker.json"), "--today", "2026-01-01"], (s) => printed.push(s));
+  assert.ok(printed.includes("AI use: 1 model request, 124,612,517 tokens."), printed.join("\n"));
+});
+
+test("command line: models named __proto__ and constructor are reported, and do not break the summary", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-proto-"));
+  await mkdir(join(dir, "data", "ai-use", "requests"), { recursive: true });
+  const row = (id, model) => JSON.stringify({ id, request_id: id, ts: "2026-03-01T10:00:00.000Z", model, input: 1000, cache_write: 0, cache_read: 0, output: 500, tool: "__proto__", source: "claude-code" });
+  await writeFile(join(dir, "data", "ai-use", "requests", "a.jsonl"), `${row("a", "__proto__")}\n${row("b", "constructor")}\n`);
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use" }] }));
+  const lines = [];
+  await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--json", join(dir, "r.json")], (s) => lines.push(s));
+  assert.ok(lines.some((l) => l.startsWith("No model class matches: __proto__, constructor.")), lines.join("\n"));
+  const text = await readFile(join(dir, "r.json"), "utf8");
+  assert.equal(JSON.parse(text).info.ai_use.model_requests, 2);
+  assert.ok(!text.includes("__proto__") && !text.includes("constructor"), "model and tool names stay out of the public report");
+});
+
+test("command line: an ai-use source with another key still gives the unmatched-model line and the AI Use section", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-key-"));
+  await mkdir(join(dir, "data", "ai-use", "requests"), { recursive: true });
+  await writeFile(join(dir, "data", "ai-use", "requests", "a.jsonl"), JSON.stringify({ id: "a", request_id: "q1", ts: "2026-03-01T10:00:00.000Z", model: "my-new-model", input: 1000, cache_write: 0, cache_read: 0, output: 500, tool: "claude-code", source: "claude-code" }) + "\n");
+  // A source of the user's with its own info, which has model_requests and no tokens or kWh, is not an AI source.
+  await writeFile(join(dir, "mine.mjs"), 'export default { name: "mine", async load() { return [{ key: "mine", label: "Mine", months: { "2026-01": { low: 1, central: 1, high: 1 } }, info: { model_requests: 12 } }]; } };\n');
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use", key: "ai" }, { module: "./mine.mjs" }] }));
+  const lines = [];
+  await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13"], (s) => lines.push(s));
+  assert.ok(lines.includes("AI use: 1 model request, 1,500 tokens."), lines.join("\n"));
+  assert.ok(!lines.some((l) => l.includes("12 model")), "the source of the user's is not an AI source");
+  assert.ok(lines.some((l) => l.startsWith("No model class matches: my-new-model")), lines.join("\n"));
+  await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--html", join(dir, "r.html")], () => {});
+  assert.match(await readFile(join(dir, "r.html"), "utf8"), /<h2>AI Use<\/h2>/);
+});
+
+test("command line: a request with no valid time is left out of every AI figure and counted", async () => {
+  // One request of 1,000,000 output tokens on claude-opus-5-5 (frontier): 1,000,000 / 1.339 = 746,826 effective tokens, so 0.746826 million.
+  // Electricity 0.746826 x 0.87767 x 0.4832 = 0.31672 kg. Hardware x 0.0128425 = 0.009591. Construction x 0.00560246 = 0.004184.
+  // Training 1 million tokens x 0.0128445 = 0.012845. Total 0.34334 kg a request, so 1.03 kg for 3.
+  const dir = await mkdtemp(join(tmpdir(), "el-undated-"));
+  await mkdir(join(dir, "data", "ai-use", "requests"), { recursive: true });
+  const row = (id, ts) => JSON.stringify({ id, request_id: id, ...(ts === undefined ? {} : { ts }), model: "claude-opus-5-5", input: 0, cache_write: 0, cache_read: 0, output: 1000000, tool: "claude-code", source: "claude-code" });
+  const rows = [row("a", "2026-02-10T10:00:00.000Z"), row("b", "2026-03-10T10:00:00.000Z"), row("c", "2026-04-10T10:00:00.000Z"), row("d"), row("e"), row("f", "garbage"), row("g", "Sat, 13 Dec 2025 10:00:00 GMT")];
+  await writeFile(join(dir, "data", "ai-use", "requests", "a.jsonl"), rows.join("\n") + "\n");
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use" }] }));
+  const config = join(dir, "emissions-tracker.json");
+  const lines = [];
+  await main(["report", "--config", config, "--today", "2026-12-31", "--json", join(dir, "r.json")], (s) => lines.push(s));
+  const pub = JSON.parse(await readFile(join(dir, "r.json"), "utf8"));
+  const ai = pub.info.ai_use;
+  assert.deepEqual([ai.model_requests, ai.tokens, ai.undated_model_requests], [3, 3000000, 4]);
+  assert.equal(pub.totals.ai_use.shown, 1.03);
+  near(Object.values(ai.kg_co2e_parts).reduce((a, b) => a + b, 0), 1.03, 0.002);
+  assert.ok(lines.includes("The report leaves out 4 AI requests that have no valid time."), lines.join("\n"));
+  const screen = [];
+  await main(["report", "--config", config, "--today", "2026-12-31"], (s) => screen.push(s));
+  assert.ok(screen.includes("The report leaves out 4 AI requests that have no valid time."), screen.join("\n"));
+  // Before every request: nothing is recorded, and the line still appears.
+  const early = [];
+  await main(["report", "--config", config, "--today", "2026-01-01"], (s) => early.push(s));
+  assert.equal(early[0], "No emissions recorded up to 2026-01-01.");
+  assert.ok(early.includes("The report leaves out 4 AI requests that have no valid time."), early.join("\n"));
+  await main(["report", "--config", config, "--today", "2026-01-01", "--html", join(dir, "e.html")], () => {});
+  assert.ok(!(await readFile(join(dir, "e.html"), "utf8")).includes("<h2>AI Use</h2>"));
+  // The date of a request is the first 10 characters of its time as written.
+  await writeFile(join(dir, "data", "ai-use", "requests", "b.jsonl"), row("h", "2026-05-31T23:30:00-02:00") + "\n");
+  await main(["report", "--config", config, "--today", "2026-12-31", "--json", join(dir, "r2.json")], () => {});
+  const withMay = JSON.parse(await readFile(join(dir, "r2.json"), "utf8"));
+  assert.ok(withMay.months.some((m) => m.month === "2026-05" && m.total > 0), "the request of 2026-05-31 is in May");
+  assert.ok(!withMay.months.some((m) => m.month === "2026-06" && m.total > 0));
+});
+
 test("command line: report stops on an option that a built-in source does not accept", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-opt-"));
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "air-travel", path: "data/travel.json" }] }));

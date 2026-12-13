@@ -1,15 +1,15 @@
 # Adding your own sources, agents and models
 
-emissions-tracker is built from modules. A **source module** turns some record of activity into monthly emissions for the report. An **agent module** reads one AI tool's local files for `collect` and `push`. The built-in ones are written the same way as yours, in `src/sources/` and `src/ai/agents.mjs`.
+emissions-tracker is built from modules. A **source module** calculates monthly emissions from records of an activity for the report. An **agent module** reads one AI tool's local files for `collect` and `push`. The built-in ones are written the same way as yours, in `src/sources/` and `src/ai/agents.mjs`.
 
 | You want to count | Do this |
 |---|---|
 | Something with a quantity and a factor (car miles, train km, fuel, kWh) | Add an `activity` source in `emissions-tracker.json`; this needs no code. |
-| A few one-off items with their own factors | Add entries to the `entries` file (`data/other.json`); this needs no code. |
+| Small number of single items with their own factors | Add entries to the `entries` file (`data/other.json`); this needs no code. |
 | Records that need parsing or arithmetic (utility bills, an expense export, an API) | Write a source module |
-| An AI model the factor file does not place | Add `modelClasses` to the `ai-use` source |
-| An AI tool that writes usage records on the machine | Write an agent module |
-| An AI tool that sends OpenTelemetry log events | Give the collector an `events` handler |
+| AI model that no class pattern matches | Add `modelClasses` to the `ai-use` source |
+| AI tool that writes usage records on the machine | Write an agent module |
+| AI tool that sends OpenTelemetry log events | Give the collector an `events` handler |
 
 ## Source Modules
 
@@ -21,12 +21,12 @@ export default {
   name: "commuting",
   async load({ options, resolve, today, config }) {
     // options: this source's entry in emissions-tracker.json, without "module"
-    // resolve(path): a path relative to emissions-tracker.json, made absolute
+    // resolve(path): gives the absolute path for a path relative to emissions-tracker.json
     // today: "YYYY-MM-DD"; leave out anything dated after it
     return [
       {
         key: options.key ?? "commuting",        // letters, digits, _ and -; unique in the report
-        label: options.label ?? "Commuting",    // the heading shown in the report
+        label: options.label ?? "Commuting",    // heading shown in the report
         months: {                               // kg CO2e per month
           "2026-01": { low: 40, central: 52, high: 70 },
           "2026-02": { low: 38, central: 49, high: 66 },
@@ -40,7 +40,7 @@ export default {
 };
 ```
 
-List it in `emissions-tracker.json`. Every key other than `module` reaches `load` as `options`:
+List it in `emissions-tracker.json`. The package passes every key other than `module` to `load` as `options`:
 
 ```json
 { "module": "./sources/commuting.mjs", "key": "commuting", "survey": "data/commute-survey.csv" }
@@ -55,7 +55,7 @@ Rules the loader checks:
 - A source can return several lines (the `entries` source returns one per category) or none.
 - A module can list the option names it accepts as `options: ["survey"]`. The loader then stops on any other option, which catches a misspelled name. The built-in sources do this.
 
-**What is published.** `months` (rounded, see [method-other.md](method-other.md)), `label`, `info` and `factors` reach the public report. `details` stays in `buildReport` output for your own use. Put nothing in `info` that you would not publish.
+**Published fields.** The public report contains `months` (rounded, see [method-other.md](method-other.md)), `label`, `info` and `factors`. `details` stays in `buildReport` output for your own use. Put nothing in `info` that you would not publish. The command line and the report page treat an `info` as AI use when it has `model_requests` above 0, a number `tokens`, and numbers `kwh.low`, `kwh.central` and `kwh.high`; an `info` of your own with `model_requests` and no `tokens` or `kwh` is not shown as AI use.
 
 A worked example, which splits utility bills across the months they cover, is in [examples/sources/electricity-bills.mjs](../examples/sources/electricity-bills.mjs). The test fixture [test/fixtures/project/sources/fixed-monthly.mjs](../test/fixtures/project/sources/fixed-monthly.mjs) is the shortest possible source.
 
@@ -75,7 +75,7 @@ export default {
 };
 ```
 
-Each call has these fields. Tokens follow one convention for every tool, so the energy factors apply the same way: `input` is fresh input only, `cache_read` holds cached input, and `output` includes thinking tokens.
+Each call has these fields. Tokens follow one convention for every tool, so the energy factors apply the same way: `input` is fresh input only, `cache_read` is the count of cached input tokens, and `output` includes thinking tokens.
 
 ```js
 {
@@ -89,19 +89,19 @@ Each call has these fields. Tokens follow one convention for every tool, so the 
 }
 ```
 
-List it in `emissions-tracker.json` as `"agents": ["./agents/my-tool.mjs"]`. `collect` and `push` then run it after the built-in agents. To send its rows to a collector, start the collector with `--tools my-tool` (or `createCollector({ tools: ["my-tool"] })`); the collector refuses rows from tools it does not know.
+List it in `emissions-tracker.json` as `"agents": ["./agents/my-tool.mjs"]`. `collect` and `push` then run it after the built-in agents. To send its rows to a collector, start the collector with `--tools my-tool` (or `createCollector({ tools: ["my-tool"] })`); the collector refuses rows from tools that it is not set up to accept.
 
 A worked example that reads a JSONL usage log is in [examples/agents/jsonl-agent.mjs](../examples/agents/jsonl-agent.mjs).
 
 ## Other AI Models
 
-The factor file places a model in a class by matching its name: small (0.2 of the reference energy), mid (0.6) or frontier (1.0). A model no pattern matches is counted at 1.0. To place a model without editing the factor file, add classes to the `ai-use` source. They are checked first:
+The package places a model in a class by its name: small, mid or frontier ([method-ai.md](method-ai.md#model-classes)). A model that no pattern matches takes the frontier class, and `collect` and `report` name it. To place a model, add classes to the `ai-use` source. The package checks them before every other pattern:
 
 ```json
-{ "module": "ai-use", "modelClasses": [ { "class": "small", "match": "^my-local-model", "multiplier": 0.2 } ] }
+{ "module": "ai-use", "modelClasses": [ { "class": "small", "match": "^my-local-model", "basis": "8 billion parameters" } ] }
 ```
 
-The published factor version then ends in `+project`, so a reader can tell the factors were changed. See [method-ai.md](method-ai.md) before choosing a multiplier.
+`modelClasses` must be a list. `match` is a regular expression, and `basis` is a note for your own records. `class` is the only way to set the energy of a model: an entry with `multiplier` stops the report, because `class` replaces it. The published factor version then ends in `+project`, so a reader can tell the factors were changed. For an open model, choose the class by its parameter count; for a closed model, by its vendor's price tier.
 
 ## Telemetry Events
 
@@ -129,7 +129,7 @@ createCollector({
 });
 ```
 
-`attrs` holds the event's attributes merged over its resource attributes. Return `null` to skip an event. The project tag is checked before the handler runs.
+`attrs` contains the event's attributes merged over its resource attributes. Return `null` to skip an event. The project tag is checked before the handler runs.
 
 ## Contributing a Module
 

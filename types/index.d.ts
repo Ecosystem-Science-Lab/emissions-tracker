@@ -30,25 +30,34 @@ export interface Call {
 export interface UseRow {
   calls: number; input: number; cache_write: number; cache_read: number; output: number;
   web_search: number; web_fetch: number; tokens: number; kwh: Range; kg_co2e: Range;
+  /** The central kg CO2e, divided into its four terms. */
+  kg_co2e_parts: Record<"electricity" | "hardware" | "construction" | "training", number>;
 }
 
 export interface AiSummary {
   factors_version: string;
+  grid_id: string;
   grid_kg_co2e_per_kwh: number;
   first_call: string | null;
   last_call: string | null;
   shortfall_records: number;
+  /** Model names that no pattern matched. They take the frontier class. */
+  unplaced_models: string[];
   total: UseRow;
   by_day: Record<string, UseRow>;
   by_month: Record<string, UseRow>;
   by_hour: Record<string, UseRow>;
   by_model: Record<string, UseRow>;
+  by_class: Record<string, UseRow>;
   by_tool: Record<string, UseRow>;
 }
 
 export const COUNTS: string[];
 export const KNOWN_TOOLS: string[];
 export const SCENARIOS: readonly ["low", "central", "high"];
+export const PARTS: readonly ["electricity", "hardware", "construction", "training"];
+export const CLASSES: readonly ["small", "mid", "frontier"];
+export type ModelClass = "small" | "mid" | "frontier";
 export const TOOLS: string[];
 export function blankCall(): Omit<Call, "id" | "ts" | "model" | "tool" | "source" | "unlogged" | "keyless" | "collected_at">;
 export function callKey(c: Partial<Call>): string | undefined;
@@ -60,8 +69,12 @@ export function cleanPushedCall(row: unknown, opts?: { tools?: string[] }): Call
 export function toStoredRow(c: Call): Call;
 export const OTEL_EVENTS: Record<string, (attrs: Record<string, unknown>, record: unknown) => Call | null>;
 export function otlpToCalls(body: unknown, opts: { project: string | string[]; attribute?: string; events?: Record<string, (attrs: Record<string, unknown>, record: unknown) => Call | null> | null }): { calls: Call[]; skipped: number };
-export function classify(model: string, factors: unknown): { class: string; multiplier: number; match: string; basis?: string };
-export function callWh(call: Partial<Call>, factors: unknown): Range;
+/** The forms of a model name that the class patterns are tried against. */
+export function nameForms(model: string): string[];
+/** `placed` is false when no pattern matches the model name; the model then takes the frontier class. */
+export function classify(model: string, factors: unknown): { class: ModelClass; placed: boolean; basis: string; pattern?: string };
+/** The estimate for one request. `parts` divides the central kg CO2e into its four terms. */
+export function callEstimate(call: Partial<Call>, factors: unknown): { class: ModelClass; placed: boolean; effective_tokens: Range; kwh: Range; kg_co2e: Range; parts: UseRow["kg_co2e_parts"] };
 export function summarize(calls: Iterable<Partial<Call>>, factors: unknown): AiSummary;
 
 export interface AgentPaths { claudeProjects: string; codexHome: string; geminiDir: string; antigravityFile: string }
@@ -75,7 +88,9 @@ export interface AgentModule {
 export const BUILTIN_AGENTS: AgentModule[];
 export function checkAgent(mod: unknown, where: string): AgentModule;
 export function loadAgents(specs?: Array<string | AgentModule>, baseDir?: string): Promise<AgentModule[]>;
-export function loadAiFactors(file?: string | null, extraClasses?: Array<{ class?: string; match: string; multiplier: number; basis?: string }> | null): Promise<Record<string, unknown>>;
+export function loadAiFactors(file?: string | null, extraClasses?: Array<{ class: ModelClass; match: string; basis?: string }> | null, region?: string | null): Promise<Record<string, unknown>>;
+/** The grid for a grid ID ("WORLD", "EU27", "USA", "SRVC") or a cloud region ("aws:us-east-1"). */
+export function resolveGrid(region: string, table: { year?: number; grids: Record<string, { name: string; kg_co2e_per_kwh: number }>; cloud_regions: Record<string, string> }): { id: string; name: string; kg_co2e_per_kwh: number; year: number | undefined };
 export function gather(opts: { match: RegExp; since?: number; tools?: string[] | null; agents?: AgentModule[]; paths?: Partial<AgentPaths>; env?: Record<string, string | undefined>; now?: string }): Promise<{
   found: Map<string, Call>;
   report: Record<string, { files: number; records: number; shortfalls?: number }>;

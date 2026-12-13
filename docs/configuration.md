@@ -2,7 +2,7 @@
 
 ## Project Settings: emissions-tracker.json
 
-The file is optional. It goes in the folder you run `emissions-tracker` from, or you can name it with `--config`. It holds no secrets; commit it with the data files. Paths in it are relative to the file.
+The file is optional. It goes in the folder you run `emissions-tracker` from, or you can name it with `--config`. It contains no secrets; commit it with the data files. Paths in it are relative to the file.
 
 ```json
 {
@@ -24,9 +24,9 @@ The file is optional. It goes in the folder you run `emissions-tracker` from, or
 | Key | Default | Meaning |
 |---|---|---|
 | `name` | none | Shown in the report heading |
-| `match` | the machine's `match` | Regular expression for the project folders whose AI use counts |
+| `match` | machine's `match` | Regular expression for the project folders whose AI use counts |
 | `equivalents` | `true` | `false` leaves the equivalents sentence out |
-| `sources` | the first three lines above | What the report counts, in the order it shows them. Each entry names a `module` and gives that module's options |
+| `sources` | first three sources above | Sources that the report counts, in the order of the report. Each entry names a `module` and gives that module's options |
 | `agents` | none | Extra agent modules for `collect` and `push`, as paths or package names. The built-in agents always run |
 | `collector` | none | `{ "endpoint": "https://example.org/ai-use" }`: where `push` and the cloud hook send calls. Never put the token here ([cloud.md](cloud.md)). The token that `setup` saved is sent only when this address is the saved endpoint |
 
@@ -43,27 +43,28 @@ Each entry in `sources` has a `module` and that module's options. `module` is a 
 | `dir` | `data/ai-use` | `collect` writes `<dir>/requests/<label>.jsonl`; the report reads every file there. A relative path starts at the settings file, and an absolute path is used as it is |
 | `liveStore` | none | A collector store directory to read as well (`report --live` sets it for one run) |
 | `factors` | `factors/ai-energy.json` | Your own copy of the AI factor file |
-| `modelClasses` | none | Extra model classes, checked before the factor file's: `[{ "match": "^my-model", "multiplier": 0.3, "class": "small" }]` |
+| `modelClasses` | none | Extra model classes as a list, checked before every other pattern: `[{ "match": "^my-model", "class": "small" }]`. `class` is `small`, `mid` or `frontier`. An entry with `multiplier`, or a `match` that is not a regular expression, stops the report |
+| `region` | world average | Grid of the data center, for a provider that guarantees a region: a grid ID of `factors/grid-intensity.json` (`EU27`, `USA`, `DEU`, `SRVC`) or a cloud region as `provider:region` (`aws:us-east-1`, `azure:swedencentral`, `gcp:europe-north1`). Leave it out for an AI company's own service, which does not say where a request is served. [method-ai.md](method-ai.md#grid-factor) |
 
 **`air-travel`**: flights. Options: `file` (default `data/travel.json`), `flightFactors` and `airports` (your own copies of the factor files).
 
-**`entries`**: entries that carry their own factor, one report line per category. Options: `file` (default `data/other.json`), `keyPrefix` (put before each category's key). A category's key is its name in lower case, with `_` in place of spaces and punctuation: "Hotel nights" becomes `hotel_nights`.
+**`entries`**: entries that include their own factor, one report line per category. Options: `file` (default `data/other.json`), `keyPrefix` (put before each category's key). A category's key is its name in lower case, with `_` in place of spaces and punctuation: "Hotel nights" becomes `hotel_nights`.
 
 **`activity`**: one activity measured in a unit, times a factor per unit. Use it for car miles, train kilometres, fuel, electricity or anything else with a quantity and a factor. List it once per activity.
 
 | Option | Meaning |
 |---|---|
-| `key`, `label` | The report line (`key` is required) |
-| `file` | A CSV file with the columns `date,quantity` (other columns are ignored), or a JSON file `{ "entries": [ { "date": "2026-03-02", "quantity": 120 } ] }` |
+| `key`, `label` | Report line (`key` is required) |
+| `file` | CSV file with the columns `date,quantity` (other columns are ignored), or a JSON file `{ "entries": [ { "date": "2026-03-02", "quantity": 120 } ] }` |
 | `unit` | For your records, for example `mile` |
-| `kg_co2e_per_unit` | A number or `{ "low", "central", "high" }`. A JSON entry can give its own |
+| `kg_co2e_per_unit` | Number or `{ "low", "central", "high" }`. A JSON entry can give its own |
 | `factor_name`, `factor_version` | Published with the report's factor versions |
 
 When `sources` is left out, the report uses `ai-use`, `air-travel` and `entries` with their default paths.
 
 ## Machine Settings: ~/.emissions-tracker/config.json
 
-`emissions-tracker setup` writes this file. Only the owner can read it, because it holds the collector token.
+`emissions-tracker setup` writes this file. Only the owner can read it, because it contains the collector token.
 
 ```json
 { "endpoint": "https://example.org/ai-use", "token": "…", "match": "my-project", "project": "my-project" }
@@ -79,7 +80,7 @@ When `sources` is left out, the report uses `ai-use`, `air-travel` and `entries`
 |---|---|
 | `EMISSIONS_TRACKER_TOKEN` | Shared secret; agents send `Authorization: Bearer <token>` |
 | `EMISSIONS_TRACKER_STORE` | Store directory (`serve --store` overrides) |
-| `EMISSIONS_TRACKER_PROJECT` | Tag a telemetry session must carry; comma-separated for several; `*` for all |
+| `EMISSIONS_TRACKER_PROJECT` | Tag that a telemetry session must have; comma-separated for several; `*` for all |
 
 ## AI Use Files: data/ai-use/requests/*.jsonl
 
@@ -89,7 +90,7 @@ One JSON object per line, one line per model request. `collect` writes these; yo
 {"id":"msg_…","request_id":"req_…","ts":"2026-12-07T16:38:19.747Z","model":"claude-opus-5-5","session":"…","agent":null,"tool":"claude-code","source":"claude-code","input":2,"cache_write":29214,"cache_write_1h":29214,"cache_read":56094,"output":437,"thinking":170,"web_search":0,"web_fetch":0,"geo":"global"}
 ```
 
-Token fields follow one convention for every tool: `input` is fresh input, and `output` includes thinking tokens (`thinking` repeats that part). Optional flags: `unlogged` (a Claude Code shortfall row), `keyless` (a row from a tool whose telemetry has no request ID).
+Token fields follow one convention for every tool: `input` is fresh input, and `output` includes thinking tokens (`thinking` repeats that part). Optional flags: `unlogged` (a row for requests that are in a Claude Code session total but missing from its log), `keyless` (a row from a tool whose telemetry has no request ID).
 
 ## Travel File: data/travel.json
 
@@ -113,7 +114,7 @@ Token fields follow one convention for every tool: `input` is fresh input, and `
 }
 ```
 
-- One entry per trip, added once the trip is taken. One leg per flight, with its own date.
+- Add one entry per trip after the trip is taken. One leg per flight, with its own date.
 - `from` and `to` are IATA codes from `factors/airports.json` or from `airports` in this file. A leg can give `distance_km` instead.
 - `cabin` is `economy` (default), `premium_economy`, `business` or `first`.
 - `travellers` multiplies every leg of the trip.

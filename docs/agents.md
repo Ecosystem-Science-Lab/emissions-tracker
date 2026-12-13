@@ -1,4 +1,4 @@
-# Coding agents: what each reports and how
+# Coding agents and their usage records
 
 | Agent | Route to the collector | Local files read by `collect` | Setting changed by `setup` |
 |---|---|---|---|
@@ -7,7 +7,7 @@
 | Codex, CLI and IDE extension | After each turn its notify hook runs `emissions-tracker push` | `~/.codex/sessions`, `~/.codex/archived_sessions` | `notify` in `~/.codex/config.toml` |
 | Antigravity CLI (`agy`) | Its status line runs `emissions-tracker statusline`, which records each response; the next push sends it | `~/.emissions-tracker/antigravity.jsonl` | `statusLine` in `~/.gemini/antigravity-cli/settings.json` |
 
-`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move the Claude Code and Codex folders as they do for the agents themselves. `EMISSIONS_TRACKER_HOME` moves `~/.emissions-tracker`.
+`CLAUDE_CONFIG_DIR` and `CODEX_HOME` set the paths of the Claude Code and Codex folders as they do for the agents themselves. `EMISSIONS_TRACKER_HOME` sets a path to use in place of `~/.emissions-tracker`.
 
 ## Settings Written by Setup
 
@@ -40,7 +40,7 @@ notify = ["<node>", "<install path>/bin/emissions-tracker.mjs", "push", "--quiet
 
 Codex allows one notify command. If one is already set, setup leaves it and tells you; add the push command to your own script.
 
-**Antigravity**: its `statusLine` command is pointed at `emissions-tracker statusline`. A status line you had before is kept in `~/.emissions-tracker/config.json`, still shown, and restored by `setup --remove`.
+**Antigravity**: its `statusLine` command is set to `emissions-tracker statusline`. A status line you had before is kept in `~/.emissions-tracker/config.json`, still shown, and restored by `setup --remove`.
 
 Codex and Antigravity run the command from where emissions-tracker is installed. Run setup again if you move it.
 
@@ -51,11 +51,11 @@ Codex and Antigravity run the command from where emissions-tracker is installed.
 .gemini/.env            OTEL_RESOURCE_ATTRIBUTES=project=<name>
 ```
 
-Gemini CLI reads `.gemini/.env` only in a trusted folder: answer the prompt on first start, or run `/permissions trust`. If `.gitignore` excludes `.env` files, add `!.gemini/.env`; the file holds no secret.
+Gemini CLI reads `.gemini/.env` only in a trusted folder: answer the prompt on first start, or run `/permissions trust`. If `.gitignore` excludes `.env` files, add `!.gemini/.env`; the file contains no secret.
 
-## Why Codex and Antigravity Do Not Use Telemetry
+## Codex and Antigravity Without Telemetry
 
-- **Codex** can export telemetry, but it accepts the setting only from `~/.codex/config.toml` and cannot tag events from a repository, so every event from every project would reach the collector. Its session files hold a per-response record with the response ID and token counts, which the push command reads instead. The collector still parses Codex telemetry (`codex.sse_event`) if you turn it on.
+- **Codex** can export telemetry, but it accepts the setting only from `~/.codex/config.toml` and cannot tag events from a repository, so every event from every project would reach the collector. Its session files contain a per-response record with the response ID and token counts, which the push command reads instead. The collector still parses Codex telemetry (`codex.sse_event`) if you turn it on.
 - **Antigravity** has no telemetry export and writes no token counts to disk. Its status line command receives the latest response's token counts on standard input. The recorder appends them when they change, then prints the status line you had before (or a short default). The Antigravity desktop app and editor are not covered.
 
 ## Counting Conventions
@@ -65,14 +65,14 @@ Every row uses one convention: `input` is fresh input (no cache reads or writes)
 - Gemini reports prompt tokens including cached ones, and output without thinking tokens. The readers convert.
 - Codex reports input including cached tokens, and output including reasoning tokens. The readers convert.
 
-## How Each Request Is Counted Once
+## Removal of Duplicate Requests
 
 - A row's key is its request or response ID where the agent gives one (Claude Code `requestId`, Codex `response_id`). The same request from telemetry, a push and an AI use file merges into one row, with the largest count per field.
 - Claude Code logs one response as several lines that repeat the same usage; they merge by message ID.
 - Gemini telemetry has no request ID, and Antigravity reports none. Rows read from Gemini and Codex files are marked `keyless`. In a session that also has telemetry, keyless rows from the first telemetry event onward (allowing one minute of difference) are dropped, so a session where telemetry was switched on halfway is counted once.
 - Claude Code shortfall rows (requests in Claude Code's session total but missing from its logs) are dropped when telemetry covers the whole session.
 
-## What Has Been Verified
+## Tested Agent Versions
 
 Checked with real clients against a local collector and a stand-in model API, December 2026. The captured payloads are in `test/fixtures/ai/`, with account fields removed.
 
@@ -84,7 +84,7 @@ Checked with real clients against a local collector and a stand-in model API, De
 Not yet verified:
 
 - Antigravity with a real client, including whether `current_usage.input_tokens` leaves out cache reads (the recorder assumes it does, as Claude Code's status line does).
-- The Claude and Codex desktop apps. They read the same settings files, so they should report the same way.
+- Claude and Codex desktop apps. They read the same settings files, so they should report the same way.
 
 ## Known Gaps
 

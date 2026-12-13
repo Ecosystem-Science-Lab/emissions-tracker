@@ -7,21 +7,23 @@ Anything that is not AI use or a flight goes in the other-entries file: hotel ni
 - `kg_co2e`, a number or `{ "low", "central", "high" }`, or
 - `quantity` and `kg_co2e_per_unit`, the factor as a number or `{ "low", "central", "high" }`.
 
-Each category becomes its own source in the report, named as you write it. Record where each factor comes from in `factor_source`; the report does not publish it, but the file is where a reader of your methods will look. The package ships no factors for these categories: choose them for your country and year, for example from the [DESNZ conversion factors](https://www.gov.uk/government/publications/greenhouse-gas-reporting-conversion-factors-2026) or the [US EPA emission factors hub](https://www.epa.gov/climateleadership/ghg-emission-factors-hub).
+Each category becomes its own source in the report, named as you write it. Record where each factor comes from in `factor_source`; the report does not publish it, but the file is where a reader of your methods will look. The package includes no factors for these categories: choose them for your country and year, for example from the [DESNZ conversion factors](https://www.gov.uk/government/publications/greenhouse-gas-reporting-conversion-factors-2026) or the [US EPA emission factors hub](https://www.epa.gov/climateleadership/ghg-emission-factors-hub).
 
-An entry dated after the report date is left out until its date arrives.
+An entry dated after the report date is left out until the report date reaches the date of the entry.
 
 ## Rounding
 
-A report shows each source's grand total rounded once, to two decimals below 10 kg, one decimal below 100 kg, and whole kilograms from 100 kg. Years are then rounded with largest-remainder rounding so that the shown years add up to the shown total, and the months of each year so that they add up to the shown year. Plain rounding does not do this: three years of 6,332.61, 1,583.15 and 1,604.71 kg show 6,333 + 1,583 + 1,605 = 9,521 when rounded one by one, against a total of 9,520.
+A report shows each source's grand total rounded once, to two decimals below 10 kg, one decimal below 100 kg, and whole kilograms from 100 kg. The report then rounds the years with largest-remainder rounding, so that the shown years add up to the shown total. It rounds the months of each year in the same way, so that they add up to the shown year. Plain rounding does not do this: three years of 6,332.61, 1,583.15 and 1,604.71 kg show 6,333 + 1,583 + 1,605 = 9,521 when rounded one by one, against a total of 9,520.
 
-The total of a month, a year or everything is the sum of its shown parts. Each range is rounded to the places of its total, and its low end is never above the total nor its high end below it.
+The AI use sentence on the report page gives the four parts of the AI figure as whole percents. The percents come from the unrounded parts and add up to 100, by the same largest-remainder rounding. A part above zero that this rounding gives 0% reads "less than 1%", so a part near half a percent can read 1% in one report and "less than 1%" in another. The AI electricity figure in kWh has 3 decimals below 10 kWh, 1 decimal below 100 kWh and none from 100 kWh. Both ends of its range have the decimals of the central figure.
+
+The total of a month, a year or the full report period is the sum of its shown parts. Each range is rounded to the places of its total, and its low end is never above the total nor its high end below it.
 
 Rounding also protects travel details. The flight factor per passenger-km is published, so an unrounded monthly air travel figure would give the distance flown and a good guess at the destination. See [privacy.md](privacy.md).
 
 ## Equivalents
 
-A report states the total as miles driven by an average gasoline passenger car (with km) and as the CO₂ one average person in the world emits in that many months (or days, under a month), rounded to two significant figures. An equivalent below 1 of its unit is left out.
+A report states the total as miles driven by an average gasoline passenger car, with km also given. It also states the number of months in which one average person in the world emits that quantity of CO₂, or the number of days when the period is less than a month. Both values are rounded to two significant figures. An equivalent below 1 of its unit is left out.
 
 | Factor | Value | Source |
 |---|---|---|
