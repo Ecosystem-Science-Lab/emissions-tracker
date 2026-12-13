@@ -4,6 +4,7 @@
 //
 //   {
 //     name: "car-miles",                       // used in error messages
+//     options: ["file"],                       // optional: the option names it accepts; others are an error
 //     async load(ctx) {                        // ctx: see below
 //       return [{ key, label, months, info?, factors?, details? }];
 //     },
@@ -58,6 +59,17 @@ export async function resolveSource(spec, baseDir) {
 
 const KEY = /^[A-Za-z0-9_-]{1,60}$/;
 
+/**
+ * Stop on an option that the module does not list. A module that lists its option names rejects
+ * any other, so a misspelled or renamed option fails and a default path does not replace it
+ * without notice.
+ */
+export function checkOptions(mod, options, name) {
+  if (!Array.isArray(mod.options)) return;
+  const unknown = Object.keys(options).filter((k) => !["key", "label", "module", ...mod.options].includes(k));
+  if (unknown.length) throw new Error(`source "${name}" does not accept the option "${unknown[0]}". It accepts: key, label, ${mod.options.join(", ")}`);
+}
+
 /** Run every source of a project and return its report lines, checked. */
 export async function loadSources(cfg, { today }) {
   const specs = cfg.sources ?? DEFAULT_SOURCES;
@@ -65,7 +77,8 @@ export async function loadSources(cfg, { today }) {
   const seen = new Set();
   for (const spec of specs) {
     const mod = await resolveSource(spec, cfg.baseDir ?? process.cwd());
-    const options = typeof spec === "object" && !spec.load ? Object.fromEntries(Object.entries(spec).filter(([k]) => k !== "module")) : {};
+    const options = typeof spec === "object" && typeof spec.load !== "function" ? Object.fromEntries(Object.entries(spec).filter(([k]) => k !== "module")) : {};
+    checkOptions(mod, options, mod.name ?? spec.module);
     const ctx = { options, today, config: cfg, resolve: (p) => (p ? resolvePath(cfg.baseDir ?? process.cwd(), p) : null) };
     for (const line of (await mod.load(ctx)) ?? []) {
       const where = `source "${mod.name ?? spec.module ?? spec}"`;

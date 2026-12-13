@@ -4,14 +4,15 @@ import { cp, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanPushedCall, dedupeCalls, toolOf } from "../src/ai/calls.mjs";
+import { blankCall, cleanPushedCall, dedupeCalls, toolOf } from "../src/ai/calls.mjs";
+import { fileStore, startServer } from "../src/collector/index.mjs";
 import { otlpToCalls } from "../src/ai/otlp.mjs";
 import { callWh, classify, summarize } from "../src/ai/energy.mjs";
 import { collectCalls, unloggedCalls } from "../src/ai/readers/claude-code.mjs";
 import { collectCodex, parseRollout } from "../src/ai/readers/codex.mjs";
 import { collectGemini } from "../src/ai/readers/gemini-cli.mjs";
 import { collectAntigravity, usageLine } from "../src/ai/readers/antigravity.mjs";
-import { gather, pushCalls, writeLedger } from "../src/ai/collect.mjs";
+import { gather, pushCalls, writeRecords } from "../src/ai/collect.mjs";
 import { loadAiFactors } from "../src/ai/factors.mjs";
 import { parseArgs } from "../bin/emissions-tracker.mjs";
 
@@ -23,7 +24,7 @@ const match = /my-project/i;
 
 async function runCollector(projectsDir, dir) {
   const { found } = await gather({ match, tools: ["claude"], paths: { claudeProjects: projectsDir } });
-  const { added, file } = await writeLedger(found, { dir, label: "test" });
+  const { added, file } = await writeRecords(found, { dir, label: "test" });
   const rows = (await readFile(file, "utf8")).trim().split("\n").map((l) => JSON.parse(l));
   return { added, file, rows, summary: summarize(dedupeCalls(rows), factors) };
 }
@@ -75,7 +76,7 @@ test("energy: the summary groups by UTC day and month and applies the grid facto
   assert.ok(s.total.kwh.low < s.total.kwh.central && s.total.kwh.central < s.total.kwh.high);
 });
 
-test("ledger: a second run adds nothing, and no working directory is stored", async () => {
+test("AI use file: a second run adds nothing, and no working directory is stored", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-"));
   const first = await runCollector(projects, dir);
   const second = await runCollector(projects, dir);
@@ -85,7 +86,7 @@ test("ledger: a second run adds nothing, and no working directory is stored", as
   assert.ok(!(await readFile(first.file, "utf8")).includes("/home/dev"));
 });
 
-test("ledger: a shortfall is recomputed on each run, not kept at its largest", async () => {
+test("AI use file: a shortfall is recomputed on each run, not kept at its largest", async () => {
   const work = await mkdtemp(join(tmpdir(), "el-short-"));
   const proj = join(work, "projects");
   await cp(projects, proj, { recursive: true });
@@ -244,7 +245,7 @@ test("Antigravity: the status line records each new response once, for matching 
   assert.deepEqual([...calls.values()].map((c) => [c.tool, c.input, c.cache_read, c.output]), [["antigravity", 63382, 20857, 346]]);
 });
 
-test("push: rows are checked and reduced to ledger fields", () => {
+test("push: rows are checked and reduced to the stored fields", () => {
   const ok = { id: "codex-resp:r1", model: "gpt-5.4", tool: "codex", ts: "2026-12-09T10:00:00.000Z", session: "s", input: 3003, cache_read: 6000, output: 300, keyless: true, cwd: "/home/dev/secret", prompt: "x" };
   const c = cleanPushedCall(ok);
   assert.equal(c.source, "codex-push");
@@ -264,15 +265,46 @@ test("push: rows are checked and reduced to ledger fields", () => {
 test("push: only new or changed rows are sent, without working directories", async () => {
   const stateFile = join(await mkdtemp(join(tmpdir(), "el-push-")), "pushed.json");
   const sent = [];
+  let html = false;
   const fetchImpl = async (url, init) => {
-    sent.push(JSON.parse(init.body).calls);
-    return new Response("{}", { status: 200 });
+    const calls = JSON.parse(init.body).calls;
+    sent.push(calls);
+    return html ? new Response("<html>login</html>", { status: 200 }) : new Response(JSON.stringify({ accepted: calls.length }), { status: 200 });
   };
   const { found } = await gather({ match, tools: ["claude"], paths: { claudeProjects: projects } });
+  // A reply that is not a collector's (here a login page with status 200) is an error, and the rows are not recorded as sent.
+  html = true;
+  await assert.rejects(pushCalls(found, { url: "https://example.org/v1/calls", token: "t", stateFile, fetchImpl }), /did not answer as a collector does/);
+  html = false;
   assert.equal((await pushCalls(found, { url: "https://example.org/v1/calls", token: "t", stateFile, fetchImpl })).pushed, 4);
   assert.equal((await pushCalls(found, { url: "https://example.org/v1/calls", token: "t", stateFile, fetchImpl })).pushed, 0);
   assert.ok(!JSON.stringify(sent).includes("/home/dev"));
   await assert.rejects(pushCalls(found, { url: "x", token: "", stateFile, fetchImpl }), /No collector token/);
+});
+
+test("push: refused rows are counted and sent again, and the others are recorded as sent", async () => {
+  const stateFile = join(await mkdtemp(join(tmpdir(), "el-push-")), "pushed.json");
+  const row = { ...blankCall(), ts: "2026-03-01T00:00:00Z", model: "m1", session: "s1", input: 10, output: 5 };
+  const found = new Map([
+    ["x1", { ...row, id: "x1", request_id: "r1", tool: "my-agent", source: "my-agent-push" }],
+    ["x2", { ...row, id: "x2", request_id: "r2", tool: "claude-code", source: "claude-code" }],
+  ]);
+  const storeDir = await mkdtemp(join(tmpdir(), "el-store-"));
+  const run = async (tools) => {
+    const server = startServer({ port: 0, token: "t", storeDir, project: ["*"], tools, log: () => {} });
+    await new Promise((r) => server.once("listening", r));
+    try {
+      return await pushCalls(found, { url: `http://127.0.0.1:${server.address().port}/v1/calls`, token: "t", stateFile });
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+  };
+  assert.deepEqual(await run([]), { pushed: 1, rejected: 1 });
+  assert.equal((await fileStore(storeDir).read()).length, 1);
+  // The accepted row is recorded as sent, so only the refused row goes again.
+  assert.deepEqual(await run([]), { pushed: 0, rejected: 1 });
+  assert.deepEqual(await run(["my-agent"]), { pushed: 1, rejected: 0 });
+  assert.equal((await fileStore(storeDir).read()).length, 2);
 });
 
 test("command line: the JSON that Codex's notify hook appends is ignored", () => {

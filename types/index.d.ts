@@ -51,13 +51,13 @@ export const KNOWN_TOOLS: string[];
 export const SCENARIOS: readonly ["low", "central", "high"];
 export const TOOLS: string[];
 export function blankCall(): Omit<Call, "id" | "ts" | "model" | "tool" | "source" | "unlogged" | "keyless" | "collected_at">;
-export function callKey(c: Partial<Call>): string;
+export function callKey(c: Partial<Call>): string | undefined;
 export function isLive(c: Partial<Call>): boolean;
 export function toolOf(c: Partial<Call>): string;
 export function mergeCall(a: Call, b: Call): Call;
-export function dedupeCalls(calls: Iterable<Partial<Call>>): Call[];
+export function dedupeCalls<T extends Partial<Call>>(calls: Iterable<T>): T[];
 export function cleanPushedCall(row: unknown, opts?: { tools?: string[] }): Call | null;
-export function toLedgerRow(c: Call): Call;
+export function toStoredRow(c: Call): Call;
 export const OTEL_EVENTS: Record<string, (attrs: Record<string, unknown>, record: unknown) => Call | null>;
 export function otlpToCalls(body: unknown, opts: { project: string | string[]; attribute?: string; events?: Record<string, (attrs: Record<string, unknown>, record: unknown) => Call | null> | null }): { calls: Call[]; skipped: number };
 export function classify(model: string, factors: unknown): { class: string; multiplier: number; match: string; basis?: string };
@@ -80,8 +80,8 @@ export function gather(opts: { match: RegExp; since?: number; tools?: string[] |
   found: Map<string, Call>;
   report: Record<string, { files: number; records: number; shortfalls?: number }>;
 }>;
-export function writeLedger(found: Map<string, Call>, opts: { dir: string; label: string }): Promise<{ added: number; file: string }>;
-export function pushCalls(found: Map<string, Call>, opts: { url: string; token: string; stateFile: string; batchSize?: number; fetchImpl?: typeof fetch }): Promise<{ pushed: number }>;
+export function writeRecords(found: Map<string, Call>, opts: { dir: string; label: string }): Promise<{ added: number; file: string; written: boolean }>;
+export function pushCalls(found: Map<string, Call>, opts: { url: string; token: string; stateFile: string; batchSize?: number; fetchImpl?: typeof fetch }): Promise<{ pushed: number; rejected: number }>;
 export function collectCalls(projectsDir: string, match: RegExp, since?: number): Promise<{ calls: Map<string, Call>; files: number }>;
 export function unloggedCalls(projectsDir: string, match: RegExp, calls: Map<string, Call>, since?: number): Promise<Call[]>;
 export function logLineToCall(line: string): (Call & { cwd: string | null }) | null;
@@ -100,13 +100,13 @@ export function setupMachine(opts: {
 }): Promise<{ tools: string[]; skipped?: boolean }>;
 
 export interface Leg { date: string; from?: string; to?: string; distance_km?: number; cabin?: string; [k: string]: unknown }
-export interface TravelLedger { trips?: Array<{ id?: string; purpose?: string; travellers?: number; legs?: Leg[]; [k: string]: unknown }>; airports?: Record<string, { name?: string; country?: string; lat: number; lon: number }> }
+export interface TravelFile { trips?: Array<{ id?: string; purpose?: string; travellers?: number; legs?: Leg[]; [k: string]: unknown }>; airports?: Record<string, { name?: string; country?: string; lat: number; lon: number }> }
 export interface FlightFactors { version: string; classes: Record<string, { with_rf: number; without_rf: number; wtt: number }>; earth_radius_km: number; airports: Record<string, { name?: string; country?: string; lat: number; lon: number }>; countries: Record<string, string>; [k: string]: unknown }
 export function loadFlightFactors(opts?: { flightFactors?: string | null; airports?: string | null }): Promise<FlightFactors>;
 export function greatCircleKm(from: string, to: string, factors: FlightFactors): number;
 export function legKg(leg: Leg, travellers: number, factors: FlightFactors): { pkm: number; kg: Range };
-export function travelByMonth(ledger: TravelLedger, factors: FlightFactors, today?: string): MonthMap;
-export function summarizeTravel(ledger: TravelLedger, factors: FlightFactors, today?: string): {
+export function travelByMonth(travel: TravelFile, factors: FlightFactors, today?: string): MonthMap;
+export function summarizeTravel(travel: TravelFile, factors: FlightFactors, today?: string): {
   factors_version: string;
   total: { flights: number; pkm: number; kg_co2e: Range };
   trips: Array<{ id?: string; purpose: string | null; month: string | null; countries: string[]; flights: number; pkm: number; kg_co2e: Range }>;
@@ -114,7 +114,7 @@ export function summarizeTravel(ledger: TravelLedger, factors: FlightFactors, to
 
 export interface OtherEntry { date: string; category: string; description?: string; kg_co2e?: number | Range; quantity?: number; unit?: string; kg_co2e_per_unit?: number | Range; [k: string]: unknown }
 export function entryKg(entry: OtherEntry): Range;
-export function otherByMonth(ledger: { entries?: OtherEntry[] }, today?: string): Record<string, MonthMap>;
+export function otherByMonth(doc: { entries?: OtherEntry[] }, today?: string): Record<string, MonthMap>;
 
 export interface SeriesRow { month: string; values: Record<string, Range>; total: Range }
 export interface ShownYear { year: string; values: Record<string, number>; total: number; low: number; high: number; digits: Record<string, number> }
@@ -148,13 +148,13 @@ export interface SourceContext {
   resolve(path: string | null | undefined): string | null;
 }
 /** A source module: turns some activity into kg CO2e by month. */
-export interface SourceModule { name?: string; load(ctx: SourceContext): Promise<SourceLine[]> | SourceLine[] }
+export interface SourceModule { name?: string; /** Option names the module accepts besides `key` and `label`. When given, any other option is an error. */ options?: string[]; load(ctx: SourceContext): Promise<SourceLine[]> | SourceLine[] }
 export const BUILTIN_SOURCES: Record<string, SourceModule>;
 export const DEFAULT_SOURCES: SourceSpec[];
 export function checkSource(mod: unknown, where: string): SourceModule;
 export function resolveSource(spec: SourceSpec, baseDir: string): Promise<SourceModule>;
 export function loadSources(cfg: Partial<ProjectConfig>, opts: { today: string }): Promise<Array<SourceLine & { label: string }>>;
-export function readAiRows(opts: { ledgerDir?: string | null; liveStore?: string | null }): Promise<{ rows: Call[]; live: number }>;
+export function readAiRows(opts: { dir?: string | null; liveStore?: string | null }): Promise<{ rows: Call[]; live: number }>;
 export function readActivity(file: string): Promise<Array<{ date: string; quantity: number; [k: string]: unknown }>>;
 export interface Report {
   name: string | null; today: string; labels: Record<string, string>; shown: Shown;

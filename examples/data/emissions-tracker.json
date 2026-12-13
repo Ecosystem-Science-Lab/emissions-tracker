@@ -2,14 +2,14 @@
   "name": "Example Lab",
   "match": "example-lab",
   "sources": [
-    { "module": "ai-use", "ledgerDir": "ai-use" },
-    { "module": "air-travel", "ledger": "travel.json" },
-    { "module": "entries", "ledger": "other.json" },
+    { "module": "ai-use", "dir": "ai-use" },
+    { "module": "air-travel", "file": "travel.json" },
+    { "module": "entries", "file": "other.json" },
     {
       "module": "activity",
       "key": "car",
       "label": "Car travel",
-      "ledger": "car.csv",
+      "file": "car.csv",
       "unit": "mile",
       "kg_co2e_per_unit": { "low": 0.30, "central": 0.393, "high": 0.45 },
       "factor_name": "car_per_mile",

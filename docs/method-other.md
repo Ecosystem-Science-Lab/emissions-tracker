@@ -1,17 +1,17 @@
-**Method: other entries, rounding and equivalents**
+# Method: other entries, rounding and equivalents
 
-# Other Entries
+## Other Entries
 
-Anything that is not AI use or a flight goes in the other-entries ledger: hotel nights, ground travel, shipping, events, office electricity, purchased equipment. Each entry gives a date and a category, and either
+Anything that is not AI use or a flight goes in the other-entries file: hotel nights, ground travel, shipping, events, office electricity, purchased equipment. Each entry gives a date and a category, and either
 
 - `kg_co2e`, a number or `{ "low", "central", "high" }`, or
 - `quantity` and `kg_co2e_per_unit`, the factor as a number or `{ "low", "central", "high" }`.
 
-Each category becomes its own source in the report, named as you write it. Record where each factor comes from in `factor_source`; the report does not publish it, but the ledger is where a reader of your methods will look. The package ships no factors for these categories: choose them for your country and year, for example from the [DESNZ conversion factors](https://www.gov.uk/government/publications/greenhouse-gas-reporting-conversion-factors-2026) or the [US EPA emission factors hub](https://www.epa.gov/climateleadership/ghg-emission-factors-hub).
+Each category becomes its own source in the report, named as you write it. Record where each factor comes from in `factor_source`; the report does not publish it, but the file is where a reader of your methods will look. The package ships no factors for these categories: choose them for your country and year, for example from the [DESNZ conversion factors](https://www.gov.uk/government/publications/greenhouse-gas-reporting-conversion-factors-2026) or the [US EPA emission factors hub](https://www.epa.gov/climateleadership/ghg-emission-factors-hub).
 
 An entry dated after the report date is left out until its date arrives.
 
-# Rounding
+## Rounding
 
 A report shows each source's grand total rounded once, to two decimals below 10 kg, one decimal below 100 kg, and whole kilograms from 100 kg. Years are then rounded with largest-remainder rounding so that the shown years add up to the shown total, and the months of each year so that they add up to the shown year. Plain rounding does not do this: three years of 6,332.61, 1,583.15 and 1,604.71 kg show 6,333 + 1,583 + 1,605 = 9,521 when rounded one by one, against a total of 9,520.
 
@@ -19,7 +19,7 @@ The total of a month, a year or everything is the sum of its shown parts. Each r
 
 Rounding also protects travel details. The flight factor per passenger-km is published, so an unrounded monthly air travel figure would give the distance flown and a good guess at the destination. See [privacy.md](privacy.md).
 
-# Equivalents
+## Equivalents
 
 A report states the total as miles driven by an average gasoline passenger car (with km) and as the CO₂ one average person in the world emits in that many months (or days, under a month), rounded to two significant figures. An equivalent below 1 of its unit is left out.
 

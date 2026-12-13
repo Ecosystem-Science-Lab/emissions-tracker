@@ -4,7 +4,7 @@
 //   $EMISSIONS_TRACKER_HOME/config.json, default ~/.emissions-tracker/config.json
 //   { "endpoint": "https://example.org/ai-use", "token": "...", "match": "my-project", "project": "my-project" }
 //
-// Project settings (optional, committed with the ledgers, no secrets):
+// Project settings (optional, committed with the data files, no secrets):
 //   emissions-tracker.json in the working directory, or the file given with --config.
 //   Paths in it are relative to the file. See docs/configuration.md.
 import { homedir } from "node:os";
@@ -16,7 +16,7 @@ export const machineHome = (env = process.env) => resolve(env.EMISSIONS_TRACKER_
 
 export const machineConfigFile = (env = process.env) => join(machineHome(env), "config.json");
 
-export const loadMachineConfig = async (env = process.env) => readJson(machineConfigFile(env), {});
+export const loadMachineConfig = async (env = process.env) => readJson(machineConfigFile(env), {}, { strict: true });
 
 /**
  * The collector URLs for a base URL. The base is the address under which the collector answers
@@ -24,10 +24,39 @@ export const loadMachineConfig = async (env = process.env) => readJson(machineCo
  * /v1/calls is accepted and reduced to its base.
  */
 export function endpoints(url) {
-  const base = String(url || "").trim().replace(/\/+$/, "").replace(/\/v1\/(logs|calls)$/, "");
-  if (!/^https?:\/\/[^/]+/.test(base)) throw new Error(`Not a collector URL: "${url}". Give the base URL, e.g. https://example.org/ai-use`);
+  const text = String(url || "").trim();
+  // The calls and logs paths are added to the end, so a query or fragment would swallow them.
+  if (/[?#]/.test(text)) throw new Error(`Not a collector URL: "${url}". A collector URL has no query and no fragment.`);
+  const base = text.replace(/\/+$/, "").replace(/\/v1\/(logs|calls)$/, "");
+  if (!/^https?:\/\/[^/]+/i.test(base)) throw new Error(`Not a collector URL: "${url}". Give the base URL, e.g. https://example.org/ai-use`);
   return { base, logs: `${base}/v1/logs`, calls: `${base}/v1/calls` };
 }
+
+/** The URL that a send requests, in the form `fetch` uses. The scheme and host case, a default port and a final slash do not change it. */
+const target = (base) => new URL(`${base}/v1/calls`).href;
+
+/**
+ * The token to send to the collector at base URL `dest`, a base from `endpoints()` (it is not reduced again here). EMISSIONS_TRACKER_TOKEN is the user's own
+ * choice and goes to any destination. The token that `setup` saved goes only to the endpoint that
+ * `setup` saved, compared by origin and path, so a project file that names another address cannot
+ * make this machine send the token there. `withheld` is true when a saved token exists and the
+ * destination differs; `saved` is the saved endpoint (null when there is none).
+ */
+export function tokenFor(dest, machine, env = process.env) {
+  if (env.EMISSIONS_TRACKER_TOKEN) return { token: env.EMISSIONS_TRACKER_TOKEN, withheld: false, saved: null };
+  if (!machine.token) return { token: null, withheld: false, saved: null };
+  let saved = null;
+  try {
+    saved = endpoints(machine.endpoint).base;
+    if (target(saved) === target(dest)) return { token: machine.token, withheld: false, saved };
+  } catch {
+    // No usable saved endpoint, or a destination that is not an address: the token cannot be matched.
+  }
+  return { token: null, withheld: true, saved };
+}
+
+/** The sentences that say the saved token was kept back. */
+export const withheldNotice = (dest, saved) => `The saved token was not sent. It is for ${saved ?? "an address that was not saved"}, and this command sends to ${dest}.`;
 
 /**
  * Project settings with defaults. `file` defaults to emissions-tracker.json in `cwd`; a missing
@@ -35,14 +64,14 @@ export function endpoints(url) {
  * against `baseDir`, the folder of the settings file.
  *
  *   { "name": "Example Lab", "match": "example-lab", "equivalents": true,
- *     "sources": [ { "module": "ai-use", "ledgerDir": "data/ai-use" }, ... ],
+ *     "sources": [ { "module": "ai-use", "dir": "data/ai-use" }, ... ],
  *     "agents": [ "./agents/my-agent.mjs" ] }
  *
  * Without "sources", the defaults in src/sources/index.mjs apply (AI use, air travel, entries).
  */
 export async function loadProjectConfig({ file = null, cwd = process.cwd() } = {}) {
   const path = resolve(cwd, file || "emissions-tracker.json");
-  const found = await readJson(path, null);
+  const found = await readJson(path, null, { strict: true });
   if (file && !found) throw new Error(`Cannot read the project settings file ${path}`);
   const cfg = { name: null, match: null, equivalents: true, sources: null, agents: [], ...(found ?? {}) };
   if (cfg.sources !== null && !Array.isArray(cfg.sources)) throw new Error(`"sources" in ${path} must be a list`);

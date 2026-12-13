@@ -1,11 +1,11 @@
-**Using the package from your own code**
+# Using the package from your own code
 
 Everything the command line does is available as functions. The package is plain JavaScript modules with no dependencies, and it needs Node 20 or later. TypeScript declarations are in `types/`.
 
 ```js
 import {
   // AI use
-  gather, writeLedger, pushCalls,             // read agents' files; write a ledger; send to a collector
+  gather, writeRecords, pushCalls,             // read agents' files; write an AI use file; send to a collector
   otlpToCalls, cleanPushedCall, dedupeCalls,  // telemetry parsing; pushed-row checks; count each request once
   summarize, callWh, classify,                // tokens to kWh and kg CO2e
   // travel and other entries
@@ -20,7 +20,7 @@ import {
 import { createCollector, fileStore, memoryStore, startServer } from "emissions-tracker/collector";
 ```
 
-# Examples
+## Examples
 
 **A report from your own data.** Sources are maps of month to `{ low, central, high }` in kg CO₂e. You can pass any number of them.
 
@@ -80,6 +80,6 @@ export default { fetch: (req) => collector.handle(req) };
 
 A call's key is its `request_id`, or its `id` when it has no request ID (see `callKey`). Store the latest content per key.
 
-# Factor Files
+## Factor Files
 
 `factors/ai-energy.json`, `factors/flights-desnz-2026.json` and `factors/airports.json` are importable as `emissions-tracker/factors/<name>`. Each states its sources and a `version`. To change a factor, copy the file, edit it, raise `version`, and point the project settings at the copy.

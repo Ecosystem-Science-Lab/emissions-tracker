@@ -1,17 +1,17 @@
-**Adding your own sources, agents and models**
+# Adding your own sources, agents and models
 
 emissions-tracker is built from modules. A **source module** turns some record of activity into monthly emissions for the report. An **agent module** reads one AI tool's local files for `collect` and `push`. The built-in ones are written the same way as yours, in `src/sources/` and `src/ai/agents.mjs`.
 
 | You want to count | Do this |
 |---|---|
 | Something with a quantity and a factor (car miles, train km, fuel, kWh) | Add an `activity` source in `emissions-tracker.json`; this needs no code. |
-| A few one-off items with their own factors | Add entries to the `entries` ledger (`data/other.json`); this needs no code. |
+| A few one-off items with their own factors | Add entries to the `entries` file (`data/other.json`); this needs no code. |
 | Records that need parsing or arithmetic (utility bills, an expense export, an API) | Write a source module |
 | An AI model the factor file does not place | Add `modelClasses` to the `ai-use` source |
 | An AI tool that writes usage records on the machine | Write an agent module |
 | An AI tool that sends OpenTelemetry log events | Give the collector an `events` handler |
 
-# Source Modules
+## Source Modules
 
 A source module is an ES module whose default export has a `name` and a `load` function. `load` returns a list of report lines:
 
@@ -53,12 +53,13 @@ Rules the loader checks:
 - `key` must match `^[A-Za-z0-9_-]{1,60}$` and be unique across all sources.
 - Each month is `YYYY-MM` and each value has numeric `low`, `central` and `high`. Use the same number three times when you have no range.
 - A source can return several lines (the `entries` source returns one per category) or none.
+- A module can list the option names it accepts as `options: ["survey"]`. The loader then stops on any other option, which catches a misspelled name. The built-in sources do this.
 
 **What is published.** `months` (rounded, see [method-other.md](method-other.md)), `label`, `info` and `factors` reach the public report. `details` stays in `buildReport` output for your own use. Put nothing in `info` that you would not publish.
 
 A worked example, which splits utility bills across the months they cover, is in [examples/sources/electricity-bills.mjs](../examples/sources/electricity-bills.mjs). The test fixture [test/fixtures/project/sources/fixed-monthly.mjs](../test/fixtures/project/sources/fixed-monthly.mjs) is the shortest possible source.
 
-# Agent Modules
+## Agent Modules
 
 An agent module reads one AI tool's records on a machine. Its default export has an `id` (the name used with `--tools`), a `tool` (the value written in each row's `tool` field) and a `collect` function:
 
@@ -92,7 +93,7 @@ List it in `emissions-tracker.json` as `"agents": ["./agents/my-tool.mjs"]`. `co
 
 A worked example that reads a JSONL usage log is in [examples/agents/jsonl-agent.mjs](../examples/agents/jsonl-agent.mjs).
 
-# Other AI Models
+## Other AI Models
 
 The factor file places a model in a class by matching its name: small (0.2 of the reference energy), mid (0.6) or frontier (1.0). A model no pattern matches is counted at 1.0. To place a model without editing the factor file, add classes to the `ai-use` source. They are checked first:
 
@@ -102,7 +103,7 @@ The factor file places a model in a class by matching its name: small (0.2 of th
 
 The published factor version then ends in `+project`, so a reader can tell the factors were changed. See [method-ai.md](method-ai.md) before choosing a multiplier.
 
-# Telemetry Events
+## Telemetry Events
 
 The collector turns OpenTelemetry log events into calls with one handler per event name (`OTEL_EVENTS` in `src/ai/otlp.mjs`). To accept another tool's events, pass handlers to `createCollector`:
 
@@ -130,6 +131,6 @@ createCollector({
 
 `attrs` holds the event's attributes merged over its resource attributes. Return `null` to skip an event. The project tag is checked before the handler runs.
 
-# Contributing a Module
+## Contributing a Module
 
 A source or agent that others could use (a common utility bill format, another coding agent) is welcome as a pull request. Add it to `BUILTIN_SOURCES` in `src/sources/index.mjs` or `BUILTIN_AGENTS` in `src/ai/agents.mjs`, with a test, a fixture with no personal data, and a section in the docs. See [CONTRIBUTING.md](../CONTRIBUTING.md).

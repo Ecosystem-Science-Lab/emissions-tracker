@@ -26,14 +26,27 @@ export async function readText(p) {
   }
 }
 
-/** Parsed JSON, or `fallback` when the file is missing or not JSON. */
-export async function readJson(p, fallback) {
+/**
+ * Parsed JSON, or `fallback` when the file is missing or cannot be read. With `strict`, a file
+ * that exists and is not valid JSON is an error that names the file, so a typo in a settings or
+ * data file stops the command and does not count as an empty file. The error has no text of the
+ * file, because the parser's own message quotes part of it and the file can hold a token. It
+ * gives the line and column when the parser names a position.
+ */
+export async function readJson(p, fallback, { strict = false } = {}) {
   const text = await readText(p);
   if (text === null) return fallback;
   try {
     return JSON.parse(text);
-  } catch {
-    return fallback;
+  } catch (err) {
+    if (!strict) return fallback;
+    const at = /at position (\d+)/.exec(err.message);
+    let where = "";
+    if (at) {
+      const before = text.slice(0, Number(at[1])).split("\n");
+      where = ` (line ${before.length}, column ${before[before.length - 1].length + 1})`;
+    }
+    throw new Error(`${p} is not valid JSON${where}`);
   }
 }
 

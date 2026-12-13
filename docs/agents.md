@@ -1,4 +1,4 @@
-**Coding agents: what each reports and how**
+# Coding agents: what each reports and how
 
 | Agent | Route to the collector | Local files read by `collect` | Setting changed by `setup` |
 |---|---|---|---|
@@ -9,7 +9,7 @@
 
 `CLAUDE_CONFIG_DIR` and `CODEX_HOME` move the Claude Code and Codex folders as they do for the agents themselves. `EMISSIONS_TRACKER_HOME` moves `~/.emissions-tracker`.
 
-# Settings Written by Setup
+## Settings Written by Setup
 
 **Claude Code**, in the `env` block of `~/.claude/settings.json` (the desktop app reads the same file):
 
@@ -53,26 +53,26 @@ Codex and Antigravity run the command from where emissions-tracker is installed.
 
 Gemini CLI reads `.gemini/.env` only in a trusted folder: answer the prompt on first start, or run `/permissions trust`. If `.gitignore` excludes `.env` files, add `!.gemini/.env`; the file holds no secret.
 
-# Why Codex and Antigravity Do Not Use Telemetry
+## Why Codex and Antigravity Do Not Use Telemetry
 
 - **Codex** can export telemetry, but it accepts the setting only from `~/.codex/config.toml` and cannot tag events from a repository, so every event from every project would reach the collector. Its session files hold a per-response record with the response ID and token counts, which the push command reads instead. The collector still parses Codex telemetry (`codex.sse_event`) if you turn it on.
 - **Antigravity** has no telemetry export and writes no token counts to disk. Its status line command receives the latest response's token counts on standard input. The recorder appends them when they change, then prints the status line you had before (or a short default). The Antigravity desktop app and editor are not covered.
 
-# Counting Conventions
+## Counting Conventions
 
 Every row uses one convention: `input` is fresh input (no cache reads or writes) and `output` includes thinking tokens.
 
 - Gemini reports prompt tokens including cached ones, and output without thinking tokens. The readers convert.
 - Codex reports input including cached tokens, and output including reasoning tokens. The readers convert.
 
-# How Each Request Is Counted Once
+## How Each Request Is Counted Once
 
-- A row's key is its request or response ID where the agent gives one (Claude Code `requestId`, Codex `response_id`). The same request from telemetry, a push and a ledger merges into one row, with the largest count per field.
+- A row's key is its request or response ID where the agent gives one (Claude Code `requestId`, Codex `response_id`). The same request from telemetry, a push and an AI use file merges into one row, with the largest count per field.
 - Claude Code logs one response as several lines that repeat the same usage; they merge by message ID.
 - Gemini telemetry has no request ID, and Antigravity reports none. Rows read from Gemini and Codex files are marked `keyless`. In a session that also has telemetry, keyless rows from the first telemetry event onward (allowing one minute of difference) are dropped, so a session where telemetry was switched on halfway is counted once.
 - Claude Code shortfall rows (requests in Claude Code's session total but missing from its logs) are dropped when telemetry covers the whole session.
 
-# What Has Been Verified
+## What Has Been Verified
 
 Checked with real clients against a local collector and a stand-in model API, December 2026. The captured payloads are in `test/fixtures/ai/`, with account fields removed.
 
@@ -86,8 +86,8 @@ Not yet verified:
 - Antigravity with a real client, including whether `current_usage.input_tokens` leaves out cache reads (the recorder assumes it does, as Claude Code's status line does).
 - The Claude and Codex desktop apps. They read the same settings files, so they should report the same way.
 
-# Known Gaps
+## Known Gaps
 
-- Only the four coding agents are counted. Chat applications, meeting transcription, image generation and the Antigravity desktop app and editor are not. Enter their use in the other-entries ledger if you have a figure for it.
+- Only the four coding agents are counted. Chat applications, meeting transcription, image generation and the Antigravity desktop app and editor are not. Enter their use in the other-entries file if you have a figure for it.
 - Claude Code logs miss some requests. `collect` recovers them only up to the last session total that Claude Code wrote; telemetry records them all.
 - Agents change their formats. When a new version stops being counted, a captured payload or session file is the fastest way to fix it (see CONTRIBUTING.md).

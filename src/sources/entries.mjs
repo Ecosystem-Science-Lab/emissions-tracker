@@ -1,6 +1,6 @@
 // Source: entries with their own factors, one report line per category (docs/method-other.md).
 //
-// Options: ledger (default "data/other.json"), keyPrefix (default none).
+// Options: file (default "data/other.json"), keyPrefix (default none).
 import { otherByMonth } from "../other.mjs";
 import { readJson } from "../util/files.mjs";
 
@@ -9,9 +9,10 @@ export const keyOf = (category) => String(category).toLowerCase().replace(/[^a-z
 
 export default {
   name: "entries",
+  options: ["file", "keyPrefix"],
   async load({ options, resolve, today }) {
-    const ledger = await readJson(resolve(options.ledger ?? "data/other.json"), { entries: [] });
-    return Object.entries(otherByMonth(ledger, today)).map(([category, months]) => ({
+    const doc = await readJson(resolve(options.file ?? "data/other.json"), { entries: [] }, { strict: true });
+    return Object.entries(otherByMonth(doc, today)).map(([category, months]) => ({
       key: `${options.keyPrefix ?? ""}${keyOf(category)}`,
       label: category,
       months,

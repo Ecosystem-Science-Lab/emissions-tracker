@@ -1,14 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   antigravityCommand, codexNotify, geminiTelemetry, mergeAntigravity, mergeCodexToml, mergeGemini, mergeRepoClaude,
   mergeRepoGeminiEnv, mergeSettings, removeAntigravity, removeCodexToml, removeGemini, removeSettings, setupMachine,
   telemetryEnv, withProjectAttribute,
 } from "../src/ai/setup.mjs";
 import { endpoints } from "../src/config.mjs";
+import { homeEnv, withEnv } from "./helpers.mjs";
+
+const cli = fileURLToPath(new URL("../bin/emissions-tracker.mjs", import.meta.url));
 
 const urls = endpoints("https://collector.example.org/ai-use");
 
@@ -70,27 +75,102 @@ test("repository tag: project= is set, other attributes are kept", () => {
   assert.equal(mergeRepoGeminiEnv("OTEL_RESOURCE_ATTRIBUTES=team=x\n", "lab"), "OTEL_RESOURCE_ATTRIBUTES=project=lab,team=x\n");
 });
 
-test("setupMachine: configures the agents found, keeps the token private, and removes cleanly", async () => {
+test("setupMachine: configures the agents found, keeps tokens out of backups, and removes cleanly", async () => {
   const home = await mkdtemp(join(tmpdir(), "el-home-"));
-  const env = { CLAUDE_CONFIG_DIR: join(home, ".claude"), CODEX_HOME: join(home, ".codex"), EMISSIONS_TRACKER_HOME: join(home, ".el") };
-  await mkdir(env.CLAUDE_CONFIG_DIR, { recursive: true });
-  await mkdir(env.CODEX_HOME, { recursive: true });
-  await writeFile(join(env.CLAUDE_CONFIG_DIR, "settings.json"), '{"model":"opus"}\n');
-  const lines = [];
-  const fetchImpl = async () => new Response('{"partialSuccess":{}}', { status: 200 });
-  await setupMachine({ endpoint: urls.base, token: "tok", match: "my-project", tools: ["claude", "codex"], env, fetchImpl, log: (s) => lines.push(s) });
-  const claude = JSON.parse(await readFile(join(env.CLAUDE_CONFIG_DIR, "settings.json"), "utf8"));
-  assert.equal(claude.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, urls.logs);
-  assert.equal(claude.model, "opus");
-  assert.match(await readFile(join(env.CODEX_HOME, "config.toml"), "utf8"), /notify = \[.*"push"/);
-  const config = JSON.parse(await readFile(join(env.EMISSIONS_TRACKER_HOME, "config.json"), "utf8"));
-  assert.deepEqual(config, { endpoint: urls.base, token: "tok", match: "my-project" });
-  await assert.rejects(
-    setupMachine({ endpoint: urls.base, token: "tok", match: "x", tools: [], env, fetchImpl: async () => new Response(null, { status: 401 }), log: () => {} }),
-    /answered 401\. The collector rejected the token\. Nothing was changed\./,
-  );
-  await setupMachine({ remove: true, tools: ["claude", "codex"], env, log: () => {} });
-  assert.deepEqual(JSON.parse(await readFile(join(env.CLAUDE_CONFIG_DIR, "settings.json"), "utf8")), { model: "opus" });
-  assert.equal(await readFile(join(env.CODEX_HOME, "config.toml"), "utf8"), "");
-  assert.equal(JSON.parse(await readFile(join(env.EMISSIONS_TRACKER_HOME, "config.json"), "utf8")).token, undefined);
+  const env = homeEnv(home);
+  // os.homedir() reads HOME, so the whole test runs with HOME in the temporary folder.
+  await withEnv(env, async () => {
+    const claudeFile = join(env.CLAUDE_CONFIG_DIR, "settings.json");
+    const configFile = join(env.EMISSIONS_TRACKER_HOME, "config.json");
+    await mkdir(env.CLAUDE_CONFIG_DIR, { recursive: true });
+    await mkdir(env.CODEX_HOME, { recursive: true });
+    await writeFile(claudeFile, '{"model":"opus"}\n');
+    const fetchImpl = async () => new Response('{"partialSuccess":{}}', { status: 200 });
+    const set = (token, tools) => setupMachine({ endpoint: urls.base, token, match: "my-project", tools, env, fetchImpl, log: () => {} });
+    const read = async (f) => JSON.parse(await readFile(f, "utf8"));
+    await set("secret-A", ["claude", "codex"]);
+    const claude = await read(claudeFile);
+    assert.equal(claude.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, urls.logs);
+    assert.equal(claude.model, "opus");
+    assert.match(await readFile(join(env.CODEX_HOME, "config.toml"), "utf8"), /notify = \[.*"push"/);
+    assert.deepEqual(await read(configFile), { endpoint: urls.base, token: "secret-A", match: "my-project" });
+    await assert.rejects(
+      setupMachine({ endpoint: urls.base, token: "tok", match: "x", tools: [], env, fetchImpl: async () => new Response(null, { status: 401 }), log: () => {} }),
+      /answered 401\. The collector rejected the token\. Nothing was changed\./,
+    );
+    // Claude gets token A, then only Codex gets token B, then Claude gets token C. The Claude backup must not contain A.
+    await set("secret-B", ["codex"]);
+    await set("secret-C", ["claude"]);
+    // A token written with a \u escape is also kept out of the backup.
+    await writeFile(claudeFile, (await readFile(claudeFile, "utf8")).replace("secret-C", "secret\\u002dC"));
+    await set("secret-D", ["claude"]);
+
+    // Removing one agent keeps the saved token and address for the others.
+    const logs = [];
+    await setupMachine({ remove: true, tools: ["codex"], env, log: (s) => logs.push(s) });
+    assert.match(logs.join("\n"), /token kept in .*config\.json, because the other agents use it/);
+    assert.deepEqual(await read(configFile), { endpoint: urls.base, token: "secret-D", match: "my-project" });
+    assert.equal(await readFile(join(env.CODEX_HOME, "config.toml"), "utf8"), "");
+    assert.ok((await read(claudeFile)).env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, "Claude Code still sends telemetry");
+
+    // A full removal takes out the Claude values and the token, and keeps the address under another name.
+    await setupMachine({ remove: true, env, log: () => {} });
+    assert.deepEqual(await read(claudeFile), { model: "opus" });
+    assert.deepEqual(await read(configFile), { match: "my-project", removed_endpoint: urls.base });
+    // A second removal, and one in a home with no settings, finish with no error.
+    const again = [];
+    await setupMachine({ remove: true, env, log: (s) => again.push(s) });
+    assert.ok(!again.some((l) => l.includes("token removed")), "no token was left to remove");
+    const empty = await mkdtemp(join(tmpdir(), "el-empty-"));
+    await withEnv(homeEnv(empty), () => setupMachine({ remove: true, log: () => {} }));
+
+    // With the machine file gone, --endpoint finds the settings to remove.
+    await set("secret-E", ["claude"]);
+    await rm(configFile);
+    await setupMachine({ remove: true, endpoint: urls.base, tools: ["claude"], env, log: () => {} });
+    assert.deepEqual(await read(claudeFile), { model: "opus" });
+
+    // The earlier header of another service is in no backup, and the file says so. Backups of
+    // settings that name other addresses, or the same address with another scheme case, have no token.
+    const base = (address, token, tools, extra = {}, log = () => {}) => setupMachine({ endpoint: address, token, match: "my-project", tools, env, fetchImpl, log, ...extra });
+    await base(`${urls.base}/one`, "secret-F", ["claude"]);
+    await base(`${urls.base}/two`, "secret-G", ["codex"]);
+    const forced = [];
+    await base(`${urls.base}/three`, "secret-H", ["claude"], { force: true }, (s) => forced.push(s));
+    assert.match(forced.join("\n"), /earlier value of OTEL_EXPORTER_OTLP_HEADERS is not in the backup/);
+    await base(urls.base.replace("https", "HTTPS"), "secret-I", ["claude"], { force: true });
+    await setupMachine({ remove: true, env, log: () => {} });
+
+    const files = [];
+    const walk = async (dir) => {
+      for (const e of await readdir(dir, { withFileTypes: true })) {
+        if (e.isDirectory()) await walk(join(dir, e.name));
+        else files.push(join(dir, e.name));
+      }
+    };
+    await walk(home);
+    assert.ok(files.filter((f) => f.includes(".bak-")).length >= 5, "the settings files were backed up");
+    assert.ok(!files.some((f) => f.includes("config.json.bak-")), "the package's own settings file is not backed up");
+    for (const f of files) assert.ok(!/secret-[A-I]|secret\\u002d/.test(await readFile(f, "utf8")), `${f} contains a token`);
+  });
+});
+
+test("setup with standard input closed fails with a message and does not exit 0", async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-stdin-"));
+  const child = spawn(process.execPath, [cli, "setup", "--endpoint", "http://127.0.0.1:9/x", "--match", "x"], { env: { PATH: process.env.PATH, ...homeEnv(home) }, stdio: ["ignore", "pipe", "pipe"] });
+  let err = "";
+  child.stderr.on("data", (d) => (err += d));
+  const status = await new Promise((done) => child.once("close", done));
+  assert.equal(status, 1);
+  assert.match(err, /standard input is closed/);
+});
+
+test("setup reads both answers from piped input", async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-pipe-"));
+  const child = spawn(process.execPath, [cli, "setup", "--match", "x", "--no-check"], { env: { PATH: process.env.PATH, ...homeEnv(home) }, stdio: ["pipe", "pipe", "pipe"] });
+  child.stdin.end("http://127.0.0.1:9/x\nsecret-piped\n");
+  const status = await new Promise((done) => child.once("close", done));
+  assert.equal(status, 0);
+  const config = JSON.parse(await readFile(join(home, ".emissions-tracker", "config.json"), "utf8"));
+  assert.deepEqual(config, { endpoint: "http://127.0.0.1:9/x", token: "secret-piped", match: "x" });
 });

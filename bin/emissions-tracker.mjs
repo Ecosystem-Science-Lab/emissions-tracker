@@ -1,23 +1,24 @@
 #!/usr/bin/env node
 // Command line for emissions-tracker. Run `emissions-tracker help`.
 import { realpathSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
-import { basename, join, resolve } from "node:path";
-import { createInterface } from "node:readline/promises";
+import { basename, dirname, join, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { dedupeCalls } from "../src/ai/calls.mjs";
 import { summarize } from "../src/ai/energy.mjs";
-import { TOOLS, gather, pushCalls, writeLedger } from "../src/ai/collect.mjs";
+import { TOOLS, gather, pushCalls, writeRecords } from "../src/ai/collect.mjs";
 import { loadAgents } from "../src/ai/agents.mjs";
 import { PROXY_TOKEN, cloudHookCommand, cloudLabel, folderPattern, isCloudSession, mergeRepoCloudHook, removeRepoCloudHook } from "../src/ai/cloud.mjs";
 import { loadAiFactors } from "../src/ai/factors.mjs";
 import { runStatusline } from "../src/ai/readers/antigravity.mjs";
 import { mergeRepoClaude, mergeRepoGeminiEnv, readJsonFile, readText, setupMachine, writeText } from "../src/ai/setup.mjs";
-import { endpoints, loadMachineConfig, loadProjectConfig, machineHome, sourceOptions, withSourceOptions } from "../src/config.mjs";
+import { endpoints, loadMachineConfig, loadProjectConfig, machineHome, sourceOptions, tokenFor, withSourceOptions, withheldNotice } from "../src/config.mjs";
 import { buildReport, publicReport } from "../src/report/build.mjs";
 import { renderHtml } from "../src/report/html.mjs";
 import { startServer } from "../src/collector/node-server.mjs";
+import { BUILTIN_SOURCES, checkOptions } from "../src/sources/index.mjs";
 import { readJsonlDir } from "../src/util/files.mjs";
 
 const HELP = `emissions-tracker: record AI use and travel, and report the emissions.
@@ -25,9 +26,9 @@ const HELP = `emissions-tracker: record AI use and travel, and report the emissi
 Usage: emissions-tracker <command> [options]
 
 Recording AI use on a machine
-  collect     Read the agents' local files and add the calls to a ledger file.
-                --label <name>    ledger file name (default: this computer's name)
-                --dir <path>      AI ledger directory (default: ledgerDir of the ai-use source)
+  collect     Read the agents' local files and add the calls to an AI use file.
+                --label <name>    file name (default: this computer's name)
+                --dir <path>      AI use directory (default: dir of the ai-use source)
   push        Read the agents' local files and send new calls to the collector.
   setup       Point Claude Code, Gemini CLI, Codex and Antigravity at a collector.
                 --endpoint <url>  the collector's base URL
@@ -44,7 +45,7 @@ Recording AI use on a machine
   hook        Record this cloud session's AI use; run by the Stop hook that tag --cloud adds.
                 Sends to the collector when one is set (--endpoint, EMISSIONS_TRACKER_ENDPOINT,
                 or "collector": { "endpoint" } in emissions-tracker.json), otherwise or on
-                failure writes <ledgerDir>/requests/cloud-<session>.jsonl. Does nothing outside
+                failure writes <dir>/requests/cloud-<session>.jsonl. Does nothing outside
                 a cloud session unless given --always. Never fails the hook.
   statusline  Used by Antigravity as its status line command.
 
@@ -89,8 +90,8 @@ export function parseArgs(argv) {
 const n = (x) => x.toLocaleString("en-US");
 const fixed = (x, d) => x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 
-async function context(opts, cwd = process.cwd()) {
-  const machine = await loadMachineConfig();
+async function context(opts, cwd = process.cwd(), env = process.env) {
+  const machine = await loadMachineConfig(env);
   const project = await loadProjectConfig({ file: opts.config, cwd });
   return { machine, project };
 }
@@ -123,32 +124,53 @@ function printTotals(summary, say) {
 
 async function collect(opts, say) {
   const { machine, project } = await context(opts);
+  aiOptions(project);
   const agents = await loadAgents(project.agents, project.baseDir);
-  const { found, report } = await gather({ match: matchOf(opts, machine, project), since: sinceOf(opts), tools: toolsOf(opts), agents });
-  await toLedger(found, report, project, opts, say);
+  const match = matchOf(opts, machine, project);
+  const { found, report } = await gather({ match, since: sinceOf(opts), tools: toolsOf(opts), agents });
+  await saveCalls(found, report, project, opts, say, match);
 }
 
-async function toLedger(found, report, project, opts, say) {
+/** The options of the project's ai-use source. A renamed or misspelled option stops the command before it writes a file. */
+function aiOptions(project) {
   const ai = sourceOptions(project, "ai-use") ?? {};
-  const dir = resolve(opts.dir && opts.dir !== true ? String(opts.dir) : join(project.baseDir, ai.ledgerDir ?? "data/ai-use"));
-  const { added, file } = await writeLedger(found, { dir, label: opts.label ?? hostname() });
+  checkOptions(BUILTIN_SOURCES["ai-use"], ai, "ai-use");
+  return ai;
+}
+
+async function saveCalls(found, report, project, opts, say, match) {
+  const ai = aiOptions(project);
+  const named = Boolean(opts.dir && opts.dir !== true);
+  // A --dir is relative to the current folder; the source's dir is relative to the settings file, where the report reads it.
+  const dir = named ? resolve(String(opts.dir)) : resolve(project.baseDir, ai.dir ?? "data/ai-use");
+  const { added, file, written } = await writeRecords(found, { dir, label: opts.label ?? hostname() });
+  printFound(report, say);
+  if (!found.size) say(`No session matched ${match.source}. --match is a regular expression for project folder paths.`);
+  if (!written) return say(found.size ? found.size === 1 ? `The record is already in another file of ${join(dir, "requests")}, so no file was written.` : `All ${n(found.size)} records are already in other files of ${join(dir, "requests")}, so no file was written.` : "No records, so no file was written.");
   const factors = await loadAiFactors(ai.factors ? resolve(project.baseDir, ai.factors) : null, ai.modelClasses);
   const summary = summarize(dedupeCalls(await readJsonlDir(join(dir, "requests"))), factors);
-  printFound(report, say);
-  say(`New in ledger: ${n(added)}. Ledger total: ${n(summary.total.calls)} records, ${n(summary.total.tokens)} tokens.`);
+  say(`New records: ${n(added)}. Total in the AI use directory: ${n(summary.total.calls)} records, ${n(summary.total.tokens)} tokens.`);
   say(`Wrote ${file}`);
   printTotals(summary, say);
+  if (project.sources && !sourceOptions(project, "ai-use") && !named) say(`The settings list no "ai-use" source, so \`report\` does not read ${dir}. Add { "module": "ai-use", "dir": "..." } to "sources". \`report\` reads only the folders that its sources name.`);
 }
+
+const notAccepted = (rejected) => `The collector did not accept ${n(rejected)} records. The next run sends them again. One possible cause: a collector accepts a tool that is not built in only with --tools.`;
 
 async function push(opts, say) {
   const { machine, project } = await context(opts);
-  const url = endpoints(opts.endpoint ?? process.env.EMISSIONS_TRACKER_ENDPOINT ?? project.collector?.endpoint ?? machine.endpoint).calls;
-  const token = process.env.EMISSIONS_TRACKER_TOKEN || machine.token;
+  const address = opts.endpoint ?? process.env.EMISSIONS_TRACKER_ENDPOINT ?? project.collector?.endpoint ?? machine.endpoint;
+  if (!address || address === true) throw new Error("No collector address. Run `emissions-tracker setup`, or give --endpoint.");
+  const { base, calls: url } = endpoints(String(address));
+  // The token that setup saved goes only to the endpoint that setup saved (see tokenFor).
+  const { token, withheld, saved } = tokenFor(base, machine);
+  if (withheld) throw new Error(`${withheldNotice(base, saved)} To send there, set EMISSIONS_TRACKER_TOKEN to the token of that collector, or run \`emissions-tracker setup --endpoint ${base}\`.`);
   const agents = await loadAgents(project.agents, project.baseDir);
   const { found, report } = await gather({ match: matchOf(opts, machine, project), since: sinceOf(opts), tools: toolsOf(opts), agents });
-  const { pushed } = await pushCalls(found, { url, token, stateFile: join(machineHome(), "pushed.json") });
+  const { pushed, rejected } = await pushCalls(found, { url, token, stateFile: join(machineHome(), "pushed.json") });
   printFound(report, say);
   say(`Sent ${n(pushed)} new or changed records to ${url}.`);
+  if (rejected) say(notAccepted(rejected));
 }
 
 /** Claude Code passes the hook's input as JSON on standard input. */
@@ -170,57 +192,90 @@ async function hookInput() {
   }
 }
 
-/** The `hook` command. `env` and `input` stand in for the process's own in tests. */
+/**
+ * The `hook` command. `env` and `input` stand in for the process's own in tests. A Stop hook must
+ * never fail the turn, so an error is printed and the function returns.
+ */
 export async function hook(opts, say, env = process.env, input = null) {
+  try {
+    await runHook(opts, say, env, input);
+  } catch (err) {
+    say(`emissions-tracker hook: ${err.message}`);
+  }
+}
+
+async function runHook(opts, say, env, input) {
   if (!opts.always && !isCloudSession(env)) return;
   input ??= await hookInput();
   const dir = env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
-  const { machine, project } = await context(opts, dir);
+  const { machine, project } = await context(opts, dir, env);
   const match = new RegExp(String(opts.match ?? project.match ?? machine.match ?? folderPattern(basename(dir))), "i");
   const agents = await loadAgents(project.agents, project.baseDir);
   const { found, report } = await gather({ match, since: sinceOf(opts), tools: toolsOf(opts), agents, env });
   const endpoint = opts.endpoint ?? env.EMISSIONS_TRACKER_ENDPOINT ?? project.collector?.endpoint ?? machine.endpoint;
   if (endpoint && endpoint !== true) {
-    const url = endpoints(String(endpoint)).calls;
-    // In a cloud session the platform's proxy can add the real token (docs/cloud.md).
-    const token = env.EMISSIONS_TRACKER_TOKEN || machine.token || PROXY_TOKEN;
     try {
-      const { pushed } = await pushCalls(found, { url, token, stateFile: join(machineHome(env), "pushed.json") });
+      const { base, calls: url } = endpoints(String(endpoint));
+      const { token: own, withheld, saved } = tokenFor(base, machine, env);
+      if (withheld) say(withheldNotice(base, saved));
+      // In a cloud session the platform's proxy can add the real token (docs/cloud.md).
+      const token = own || PROXY_TOKEN;
+      const { pushed, rejected } = await pushCalls(found, { url, token, stateFile: join(machineHome(env), "pushed.json") });
       say(`Sent ${n(pushed)} new or changed records to ${url}.`);
+      if (rejected) say(notAccepted(rejected));
       return;
     } catch (err) {
-      say(`Could not send to the collector (${err.message}). Writing the ledger instead.`);
+      say(`Could not send to the collector (${err.message}). Writing the AI use file instead.`);
     }
   }
   const label = opts.label && opts.label !== true ? String(opts.label) : cloudLabel(input.session_id ?? env.CLAUDE_CODE_SESSION_ID);
-  await toLedger(found, report, project, { ...opts, label }, say);
+  await saveCalls(found, report, project, { ...opts, label }, say, match);
 }
 
+let reader = null; // one reader for the whole command: piped input can have the answers to several questions
 async function ask(question) {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  const answer = (await rl.question(question)).trim();
-  rl.close();
-  return answer;
+  reader ??= (() => {
+    // In a terminal the reader edits the line (arrow keys, backspace); with piped input it only splits lines.
+    const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: Boolean(process.stdin.isTTY && process.stdout.isTTY) });
+    return { rl, lines: rl[Symbol.asyncIterator]() };
+  })();
+  reader.rl.setPrompt(question);
+  reader.rl.prompt();
+  const { value, done } = await reader.lines.next();
+  if (done) throw new Error("No answer was read, because standard input is closed. Give --endpoint and --token, or set EMISSIONS_TRACKER_TOKEN.");
+  return value.trim();
 }
+const closeReader = () => {
+  reader?.rl.close();
+  reader = null;
+};
 
 async function setup(opts, say) {
-  if (isCloudSession() && !opts.remove) say("This is a cloud session: settings written here are lost with the container. See docs/cloud.md for the Stop hook that records cloud sessions.");
-  const machine = await loadMachineConfig();
-  const endpoint = opts.endpoint ?? machine.endpoint ?? (opts.remove ? null : await ask("Collector base URL (for example https://example.org/ai-use): "));
-  if (!endpoint) throw new Error("Give --endpoint <url>.");
-  let token = opts.token ?? process.env.EMISSIONS_TRACKER_TOKEN ?? null;
-  if (!opts.remove && !token) token = await ask("Collector token: ");
-  await setupMachine({
-    endpoint,
-    token,
-    match: opts.match && opts.match !== true ? String(opts.match) : undefined,
-    project: opts.project && opts.project !== true ? String(opts.project) : undefined,
-    tools: opts.tools ? String(opts.tools).split(",").map((t) => t.trim()) : null,
-    force: Boolean(opts.force),
-    check: !opts["no-check"],
-    remove: Boolean(opts.remove),
-    log: say,
-  });
+  try {
+    if (isCloudSession() && !opts.remove) say("This is a cloud session: settings written here are lost with the container. See docs/cloud.md for the Stop hook that records cloud sessions.");
+    const machine = await loadMachineConfig();
+    // A removal asks nothing and needs no address: setupMachine falls back to the saved one, then to the one an earlier removal kept.
+    let endpoint = opts.endpoint && opts.endpoint !== true ? String(opts.endpoint) : null;
+    if (!opts.remove) {
+      endpoint ??= machine.endpoint ?? (await ask("Collector base URL (for example https://example.org/ai-use): "));
+      if (!endpoint) throw new Error("Give --endpoint <url>.");
+    }
+    let token = opts.token ?? process.env.EMISSIONS_TRACKER_TOKEN ?? null;
+    if (!opts.remove && !token) token = await ask("Collector token: ");
+    await setupMachine({
+      endpoint: endpoint ?? undefined,
+      token,
+      match: opts.match && opts.match !== true ? String(opts.match) : undefined,
+      project: opts.project && opts.project !== true ? String(opts.project) : undefined,
+      tools: opts.tools ? String(opts.tools).split(",").map((t) => t.trim()) : null,
+      force: Boolean(opts.force),
+      check: !opts["no-check"],
+      remove: Boolean(opts.remove),
+      log: say,
+    });
+  } finally {
+    closeReader();
+  }
 }
 
 async function tag(opts, say) {
@@ -259,7 +314,9 @@ async function serve(opts, say) {
   if (!token) throw new Error("Set EMISSIONS_TRACKER_TOKEN (for example: openssl rand -hex 32).");
   if (!storeDir || storeDir === true) throw new Error("Give --store <dir>.");
   if (!projectTag || projectTag === true) throw new Error('Give --project <name>, or --project "*" to keep every session.');
-  const report = opts.report ? withSourceOptions((await context(opts)).project, "ai-use", { liveStore: resolve(String(storeDir)) }) : null;
+  const report = opts.report ? withSourceOptions(await loadProjectConfig({ file: opts.config }), "ai-use", { liveStore: resolve(String(storeDir)) }) : null;
+  // Build the report once before the server starts, so a wrong settings file stops the command here and not at the first request.
+  if (report) await buildReport(report);
   startServer({
     port: Number(opts.port ?? process.env.PORT ?? 4318),
     host: opts.host ?? "127.0.0.1",
@@ -273,19 +330,25 @@ async function serve(opts, say) {
 }
 
 async function report(opts, say) {
-  let { project } = await context(opts);
+  // The report reads only the project settings, so damaged machine settings do not stop it.
+  let project = await loadProjectConfig({ file: opts.config });
   if (opts.live) project = withSourceOptions(project, "ai-use", { liveStore: resolve(String(opts.live)) });
+  if (!project.file && opts.json !== "-" && opts.json !== true) {
+    say(`No emissions-tracker.json found in ${project.baseDir}. Using the default paths data/ai-use, data/travel.json and data/other.json in that folder.`);
+  }
   const r = await buildReport(project, opts.today ? { today: String(opts.today) } : {});
   const pub = publicReport(r);
   if (opts.json) {
     const text = JSON.stringify(pub, null, 2) + "\n";
     if (opts.json === "-" || opts.json === true) process.stdout.write(text);
     else {
+      await mkdir(dirname(resolve(String(opts.json))), { recursive: true });
       await writeFile(String(opts.json), text);
       say(`Wrote ${opts.json}`);
     }
   }
   if (opts.html) {
+    await mkdir(dirname(resolve(String(opts.html))), { recursive: true });
     await writeFile(String(opts.html), renderHtml(pub));
     say(`Wrote ${opts.html}`);
   }
@@ -318,8 +381,7 @@ export async function main(argv, say = console.log) {
     case "tag":
       return tag(opts, say);
     case "hook":
-      // A Stop hook must never fail the turn, so errors are reported and the exit code stays 0.
-      return hook(opts, quiet).catch((err) => quiet(`emissions-tracker hook: ${err.message}`));
+      return hook(opts, quiet);
     case "statusline":
       return runStatusline();
     case "serve":

@@ -1,9 +1,9 @@
-// Read AI use from the local files of each coding agent, then write it to a ledger file or
+// Read AI use from the local files of each coding agent, then write it to an AI use file or
 // send it to a collector. The command line wraps these functions (`emissions-tracker collect`
 // and `emissions-tracker push`).
-import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { mergeCall, toLedgerRow } from "./calls.mjs";
+import { mergeCall, toStoredRow } from "./calls.mjs";
 import { BUILTIN_AGENTS, defaultPaths } from "./agents.mjs";
 import { readJson, readJsonl } from "../util/files.mjs";
 
@@ -31,18 +31,23 @@ export async function gather({ match, since = 0, tools = null, agents = BUILTIN_
 }
 
 /**
- * Add calls to this machine's ledger file, `<dir>/requests/<label>.jsonl`. Safe to run
- * repeatedly: a call already in any ledger file of the directory is not added again.
- * Returns how many rows are new and the file written.
+ * Add calls to this machine's AI use file, `<dir>/requests/<label>.jsonl`. Safe to run
+ * repeatedly: a call already in any file of the directory is not added again.
+ * Returns how many rows are new, the file, and whether the file was written. With no rows and
+ * no earlier file, nothing is written, so a first run that finds nothing leaves no folder.
  */
-export async function writeLedger(found, { dir, label }) {
+export async function writeRecords(found, { dir, label }) {
   const safe = String(label).replace(/[^A-Za-z0-9_.-]/g, "_");
   const reqDir = join(dir, "requests");
-  await mkdir(reqDir, { recursive: true });
   const file = join(reqDir, `${safe}.jsonl`);
+  const existed = await stat(file).then(() => true, () => false);
   const mine = new Map((await readJsonl(file)).map((r) => [r.id, r]));
   const others = new Set();
-  for (const name of (await readdir(reqDir)).filter((n) => n.endsWith(".jsonl") && n !== `${safe}.jsonl`)) {
+  const names = await readdir(reqDir).catch((err) => {
+    if (err.code === "ENOENT") return [];
+    throw err; // a folder that cannot be listed must stop the command, or the duplicate check would be skipped
+  });
+  for (const name of names.filter((n) => n.endsWith(".jsonl") && n !== `${safe}.jsonl`)) {
     for (const r of await readJsonl(join(reqDir, name))) others.add(r.id);
   }
 
@@ -57,7 +62,7 @@ export async function writeLedger(found, { dir, label }) {
   // already in this file are refreshed.
   let added = 0;
   for (const [id, c] of found) {
-    const row = toLedgerRow(c);
+    const row = toStoredRow(c);
     if (mine.has(id)) mine.set(id, mergeCall(mine.get(id), row));
     else if (!others.has(id)) {
       mine.set(id, row);
@@ -65,38 +70,63 @@ export async function writeLedger(found, { dir, label }) {
     }
   }
   const rows = [...mine.values()].sort((a, b) => String(a.ts).localeCompare(String(b.ts)) || a.id.localeCompare(b.id));
+  if (!rows.length && !existed) return { added: 0, file, written: false };
+  await mkdir(reqDir, { recursive: true });
   await writeFile(file, rows.map((r) => JSON.stringify(r)).join("\n") + (rows.length ? "\n" : ""));
-  return { added, file };
+  return { added, file, written: true };
 }
 
 /**
  * Send calls the collector has not received from this machine yet to its /v1/calls route.
  * `stateFile` remembers what was sent, so a row is sent again only when its counts change.
+ * Returns `pushed` (rows the collector accepted) and `rejected` (rows it refused, for example
+ * a tool that is not built in and was not named with --tools). The collector's reply must have
+ * an integer `accepted`; any other reply is an error and nothing from that batch is recorded as
+ * sent. When the collector refuses some rows, its `refused` list gives their positions, and only
+ * the other rows are recorded as sent. A reply with no usable `refused` list (an earlier
+ * collector version) records no row of that batch, so the next run sends all of it again.
+ * A redirect is an error: a redirect would send the token again, to another path.
  */
 export async function pushCalls(found, { url, token, stateFile, batchSize = 1000, fetchImpl = globalThis.fetch }) {
   if (!token) throw new Error("No collector token. Run `emissions-tracker setup` first, or set EMISSIONS_TRACKER_TOKEN.");
   const sent = await readJson(stateFile, {});
   const pending = [];
   for (const [id, c] of found) {
-    const row = toLedgerRow(c);
+    const row = toStoredRow(c);
     // Counts only: a shortfall row gets a new collected_at on every run, and resending it
     // with the same counts would change nothing.
     const sig = JSON.stringify([row.input, row.cache_write, row.cache_read, row.output]);
     if (sent[id] !== sig) pending.push([id, sig, row]);
   }
   let pushed = 0;
+  let rejected = 0;
   for (let i = 0; i < pending.length; i += batchSize) {
     const batch = pending.slice(i, i + batchSize);
     const res = await fetchImpl(url, {
       method: "POST",
+      redirect: "manual",
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body: JSON.stringify({ calls: batch.map(([, , r]) => r) }),
     });
+    if (res.status >= 300 && res.status < 400) {
+      throw new Error(`${url} answered with a redirect (${res.status}) to ${res.headers.get("location") ?? "another address"}. Nothing more was sent. Save the final address with emissions-tracker setup.`);
+    }
     if (!res.ok) throw new Error(`${url} answered ${res.status}. ${pushed} records were sent before this.`);
-    for (const [id, sig] of batch) sent[id] = sig;
-    pushed += batch.length;
-    await mkdir(join(stateFile, ".."), { recursive: true });
-    await writeFile(stateFile, JSON.stringify(sent));
+    const reply = await res.json().catch(() => null);
+    const accepted = reply?.accepted;
+    if (!Number.isInteger(accepted) || accepted < 0 || accepted > batch.length) {
+      throw new Error(`${url} did not answer as a collector does: its reply has no "accepted" count. ${pushed} records were sent before this.`);
+    }
+    const refused = reply.refused;
+    const usable = Array.isArray(refused) && refused.length === batch.length - accepted && new Set(refused).size === refused.length && refused.every((k) => Number.isInteger(k) && k >= 0 && k < batch.length);
+    const recorded = accepted === batch.length ? batch : usable ? batch.filter((_, k) => !refused.includes(k)) : [];
+    for (const [id, sig] of recorded) sent[id] = sig;
+    pushed += accepted;
+    rejected += batch.length - accepted;
+    if (recorded.length) {
+      await mkdir(join(stateFile, ".."), { recursive: true });
+      await writeFile(stateFile, JSON.stringify(sent));
+    }
   }
-  return { pushed };
+  return { pushed, rejected };
 }

@@ -12,7 +12,7 @@ const projectDir = fileURLToPath(new URL("fixtures/project/", import.meta.url));
 const quiet = () => {};
 const tmp = () => mkdtemp(join(tmpdir(), "et-ext-"));
 
-test("activity source: CSV and JSON ledgers, per-entry factors, future dates skipped", async () => {
+test("activity source: CSV and JSON files, per-entry factors, future dates skipped", async () => {
   const dir = await tmp();
   await writeFile(join(dir, "car.csv"), "date,quantity\n2026-03-02,100\n2026-03-20,50\n2027-01-01,999\n");
   await writeFile(join(dir, "rail.json"), JSON.stringify({ entries: [
@@ -20,8 +20,8 @@ test("activity source: CSV and JSON ledgers, per-entry factors, future dates ski
     { date: "2026-05-09", quantity: 100, kg_co2e_per_unit: { low: 0.01, central: 0.02, high: 0.03 } },
   ] }));
   const cfg = { baseDir: dir, sources: [
-    { module: "activity", key: "car", ledger: "car.csv", kg_co2e_per_unit: 0.4 },
-    { module: "activity", key: "rail", label: "Rail", ledger: "rail.json", kg_co2e_per_unit: 0.035, factor_name: "rail_uk", factor_version: "2026" },
+    { module: "activity", key: "car", file: "car.csv", kg_co2e_per_unit: 0.4 },
+    { module: "activity", key: "rail", label: "Rail", file: "rail.json", kg_co2e_per_unit: 0.035, factor_name: "rail_uk", factor_version: "2026" },
   ] };
   const [car, rail] = await loadSources(cfg, { today: "2026-12-13" });
   assert.deepEqual(Object.keys(car.months), ["2026-03"], "the 2027 drive is after today");
@@ -35,9 +35,9 @@ test("activity source: CSV and JSON ledgers, per-entry factors, future dates ski
 test("activity source: a missing factor or quantity fails with a clear message", async () => {
   const dir = await tmp();
   await writeFile(join(dir, "a.json"), JSON.stringify([{ date: "2026-01-01", quantity: 3 }]));
-  await assert.rejects(loadSources({ baseDir: dir, sources: [{ module: "activity", key: "a", ledger: "a.json" }] }, { today: "2026-12-13" }), /kg_co2e_per_unit/);
+  await assert.rejects(loadSources({ baseDir: dir, sources: [{ module: "activity", key: "a", file: "a.json" }] }, { today: "2026-12-13" }), /kg_co2e_per_unit/);
   await writeFile(join(dir, "b.json"), JSON.stringify([{ date: "2026-01-01", quantity: "lots" }]));
-  await assert.rejects(loadSources({ baseDir: dir, sources: [{ module: "activity", key: "b", ledger: "b.json", kg_co2e_per_unit: 1 }] }, { today: "2026-12-13" }), /quantity/);
+  await assert.rejects(loadSources({ baseDir: dir, sources: [{ module: "activity", key: "b", file: "b.json", kg_co2e_per_unit: 1 }] }, { today: "2026-12-13" }), /quantity/);
 });
 
 test("custom sources: by path, as an object, and with checks on what they return", async () => {

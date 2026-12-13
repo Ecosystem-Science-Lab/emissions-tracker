@@ -1,9 +1,9 @@
-// Flight emissions from a travel ledger (docs/method-travel.md).
+// Flight emissions from a travel file (docs/method-travel.md).
 //
-// Ledger: { "trips": [ { "id", "purpose", "travellers", "legs": [ { "date", "from", "to", "cabin" } ] } ],
+// File: { "trips": [ { "id", "purpose", "travellers", "legs": [ { "date", "from", "to", "cabin" } ] } ],
 //           "airports": { "XXX": { "name", "country", "lat", "lon" } } }
 // A leg gives two IATA codes, or `distance_km` for a route the airport table cannot measure.
-// `airports` in the ledger is optional and adds to or replaces entries of factors/airports.json.
+// `airports` in the file is optional and adds to or replaces entries of factors/airports.json.
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
@@ -20,15 +20,15 @@ export async function loadFlightFactors({ flightFactors = null, airports = null 
   return { ...f, airports: a.airports ?? a, countries: a.countries ?? {} };
 }
 
-/** Factors with the ledger's own airports added. */
-const withLedgerAirports = (factors, ledger) =>
-  ledger?.airports ? { ...factors, airports: { ...factors.airports, ...ledger.airports } } : factors;
+/** Factors with the travel file's own airports added. */
+const withOwnAirports = (factors, travel) =>
+  travel?.airports ? { ...factors, airports: { ...factors.airports, ...travel.airports } } : factors;
 
 /** Great circle distance in km between two airports. */
 export function greatCircleKm(from, to, factors) {
   const a = factors.airports[from];
   const b = factors.airports[to];
-  if (!a || !b) throw new Error(`Unknown airport ${!a ? from : to}: add it under "airports" in the travel ledger, or give the leg a distance_km`);
+  if (!a || !b) throw new Error(`Unknown airport ${!a ? from : to}: add it under "airports" in the travel file, or give the leg a distance_km`);
   const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lon - a.lon) / 2) ** 2;
   return 2 * factors.earth_radius_km * Math.asin(Math.sqrt(h));
 }
@@ -50,10 +50,10 @@ const isCounted = (leg, today) => /^\d{4}-\d{2}-\d{2}/.test(String(leg.date)) &&
  * month of its own date, so a trip that leaves in May and returns in June counts in both. A leg
  * dated after `today` ("YYYY-MM-DD") has not produced emissions yet and is left out.
  */
-export function travelByMonth(ledger, factors, today = "9999-12-31") {
-  const fx = withLedgerAirports(factors, ledger);
+export function travelByMonth(travel, factors, today = "9999-12-31") {
+  const fx = withOwnAirports(factors, travel);
   const out = {};
-  for (const trip of ledger?.trips ?? []) {
+  for (const trip of travel?.trips ?? []) {
     for (const leg of trip.legs ?? []) {
       if (!isCounted(leg, today)) continue;
       const month = String(leg.date).slice(0, 7);
@@ -64,14 +64,14 @@ export function travelByMonth(ledger, factors, today = "9999-12-31") {
 }
 
 /**
- * Totals and one line per trip, for the ledger's owner. The lines name countries and months;
+ * Totals and one line per trip, for the owner of the travel file. The lines name countries and months;
  * publish them only if you want to show where and when you travel (docs/privacy.md).
  */
-export function summarizeTravel(ledger, factors, today = "9999-12-31") {
-  const fx = withLedgerAirports(factors, ledger);
+export function summarizeTravel(travel, factors, today = "9999-12-31") {
+  const fx = withOwnAirports(factors, travel);
   const total = { flights: 0, pkm: 0, kg_co2e: zero() };
   const trips = [];
-  for (const t of ledger?.trips ?? []) {
+  for (const t of travel?.trips ?? []) {
     const travellers = t.travellers ?? 1;
     const trip = { id: t.id, purpose: t.purpose ?? null, month: null, countries: [], flights: 0, pkm: 0, kg_co2e: zero() };
     for (const leg of t.legs ?? []) {
