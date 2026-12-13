@@ -11,7 +11,7 @@ export default {
   name: "entries",
   options: ["file", "keyPrefix"],
   async load({ options, resolve, today }) {
-    const doc = await readJson(resolve(options.file ?? "data/other.json"), { entries: [] });
+    const doc = await readJson(resolve(options.file ?? "data/other.json"), { entries: [] }, { strict: true });
     return Object.entries(otherByMonth(doc, today)).map(([category, months]) => ({
       key: `${options.keyPrefix ?? ""}${keyOf(category)}`,
       label: category,

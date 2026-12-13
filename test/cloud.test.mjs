@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -58,6 +59,33 @@ test("hook: without a collector, writes the session's AI use file in the reposit
   assert.deepEqual(await readdir(join(dir, "data", "ai-use", "requests")), ["cloud-sess0001abcd.jsonl"]);
 });
 
+test("hook: an unknown ai-use option is printed, and no file is written", async () => {
+  const { dir, env } = await cloudProject();
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use", folder: "private-ai" }] }));
+  const lines = [];
+  await hook({ tools: "claude" }, (s) => lines.push(s), env, {});
+  assert.match(lines.join("\n"), /does not accept/);
+  await assert.rejects(readdir(join(dir, "data")));
+});
+
+test("hook: an absolute dir is where the file is written", async () => {
+  const { root, env } = await cloudProject();
+  const elsewhere = join(root, "elsewhere", "ai");
+  await writeFile(join(env.CLAUDE_PROJECT_DIR, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use", dir: elsewhere }] }));
+  await hook({ tools: "claude" }, quiet, env, { session_id: "sess-0002-abcd" });
+  assert.deepEqual(await readdir(join(elsewhere, "requests")), ["cloud-sess0002abcd.jsonl"]);
+  await assert.rejects(readdir(join(env.CLAUDE_PROJECT_DIR, "data")));
+});
+
+test("hook: a pattern that matches no session writes no file and says so", async () => {
+  const { dir, env } = await cloudProject();
+  const lines = [];
+  await hook({ tools: "claude", match: "no-project-has-this-name" }, (s) => lines.push(s), env, {});
+  assert.match(lines.join("\n"), /No session matched no-project-has-this-name\. --match is a regular expression for project folder paths\./);
+  assert.match(lines.join("\n"), /No records, so no file was written\./);
+  await assert.rejects(readdir(join(dir, "data")));
+});
+
 test("hook: sends to the collector, and writes the AI use file when the collector refuses", async () => {
   const { root, dir, env } = await cloudProject();
   const storeDir = join(root, "store");
@@ -75,6 +103,64 @@ test("hook: sends to the collector, and writes the AI use file when the collecto
     assert.ok((await fileStore(storeDir).read()).length > 0);
   } finally {
     await new Promise((r) => server.close(r));
+  }
+});
+
+/** A local server that records the Authorization header of each request and answers 200. */
+async function recordingServer() {
+  const seen = [];
+  const server = createServer((req, res) => {
+    seen.push(req.headers.authorization);
+    req.resume();
+    req.on("end", () => res.end("{}"));
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  return { seen, url: `http://127.0.0.1:${server.address().port}/ai-use`, close: () => new Promise((r) => server.close(r)) };
+}
+
+/** Run `fn` with this process's home-related variables pointed at a temporary folder, since `main` reads them. */
+async function withEnv(env, fn) {
+  const keys = ["HOME", "EMISSIONS_TRACKER_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "EMISSIONS_TRACKER_TOKEN", "EMISSIONS_TRACKER_ENDPOINT"];
+  const before = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  for (const k of keys) delete process.env[k];
+  Object.assign(process.env, env);
+  try {
+    return await fn();
+  } finally {
+    for (const k of keys) {
+      if (before[k] === undefined) delete process.env[k];
+      else process.env[k] = before[k];
+    }
+  }
+}
+
+test("the saved token goes only to the saved endpoint", async () => {
+  const { root, dir, env } = await cloudProject();
+  const collector = await recordingServer();
+  const home = env.EMISSIONS_TRACKER_HOME;
+  await mkdir(home, { recursive: true });
+  try {
+    // The saved endpoint is another address, so the project file's collector must not get the saved token.
+    await writeFile(join(home, "config.json"), JSON.stringify({ endpoint: "http://127.0.0.1:9/ai-use", token: "saved-secret" }));
+    await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ collector: { endpoint: collector.url } }));
+    const lines = [];
+    await hook({ tools: "claude" }, (s) => lines.push(s), env, {});
+    assert.match(lines.join("\n"), /The saved token was not sent\. It is for http:\/\/127\.0\.0\.1:9\/ai-use, and this command sends to /);
+    assert.deepEqual(collector.seen, ["Bearer set-by-proxy"]);
+
+    const shell = { HOME: root, EMISSIONS_TRACKER_HOME: home, CLAUDE_CONFIG_DIR: aiFixtures, CODEX_HOME: join(root, "none") };
+    await withEnv(shell, () =>
+      assert.rejects(main(["push", "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], quiet), /saved token was not sent/),
+    );
+    assert.deepEqual(collector.seen, ["Bearer set-by-proxy"], "the push sent nothing");
+
+    await rm(join(home, "pushed.json")); // the hook above recorded its send
+    // With the saved endpoint equal to the collector (even with a final slash), the saved token is sent.
+    await writeFile(join(home, "config.json"), JSON.stringify({ endpoint: `${collector.url}/`, token: "saved-secret" }));
+    await withEnv(shell, () => main(["push", "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], quiet));
+    assert.deepEqual(collector.seen.slice(1), ["Bearer saved-secret"]);
+  } finally {
+    await collector.close();
   }
 });
 

@@ -4,7 +4,8 @@ import { cp, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanPushedCall, dedupeCalls, toolOf } from "../src/ai/calls.mjs";
+import { blankCall, cleanPushedCall, dedupeCalls, toolOf } from "../src/ai/calls.mjs";
+import { fileStore, startServer } from "../src/collector/index.mjs";
 import { otlpToCalls } from "../src/ai/otlp.mjs";
 import { callEstimate, classify, summarize } from "../src/ai/energy.mjs";
 import { collectCalls, unloggedCalls } from "../src/ai/readers/claude-code.mjs";
@@ -297,6 +298,25 @@ test("push: only new or changed rows are sent, without working directories", asy
   assert.equal((await pushCalls(found, { url: "https://example.org/v1/calls", token: "t", stateFile, fetchImpl })).pushed, 0);
   assert.ok(!JSON.stringify(sent).includes("/home/dev"));
   await assert.rejects(pushCalls(found, { url: "x", token: "", stateFile, fetchImpl }), /No collector token/);
+});
+
+test("push: rows that the collector refuses are counted, kept for the next run, and stored once the tool is allowed", async () => {
+  const stateFile = join(await mkdtemp(join(tmpdir(), "el-push-")), "pushed.json");
+  const found = new Map([["x1", { ...blankCall(), id: "x1", request_id: "r1", ts: "2026-03-01T00:00:00Z", model: "m1", tool: "my-agent", source: "my-agent-push", session: "s1", input: 10, output: 5 }]]);
+  const storeDir = await mkdtemp(join(tmpdir(), "el-store-"));
+  const run = async (tools) => {
+    const server = startServer({ port: 0, token: "t", storeDir, project: ["*"], tools, log: () => {} });
+    await new Promise((r) => server.once("listening", r));
+    try {
+      return await pushCalls(found, { url: `http://127.0.0.1:${server.address().port}/v1/calls`, token: "t", stateFile });
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+  };
+  assert.deepEqual(await run([]), { pushed: 0, rejected: 1 });
+  assert.equal((await fileStore(storeDir).read()).length, 0);
+  assert.deepEqual(await run(["my-agent"]), { pushed: 1, rejected: 0 });
+  assert.equal((await fileStore(storeDir).read()).length, 1);
 });
 
 test("command line: the JSON that Codex's notify hook appends is ignored", () => {

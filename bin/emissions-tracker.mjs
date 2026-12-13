@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Command line for emissions-tracker. Run `emissions-tracker help`.
 import { realpathSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
 import { dedupeCalls } from "../src/ai/calls.mjs";
@@ -14,7 +14,7 @@ import { PROXY_TOKEN, cloudHookCommand, cloudLabel, folderPattern, isCloudSessio
 import { loadAiFactors } from "../src/ai/factors.mjs";
 import { runStatusline } from "../src/ai/readers/antigravity.mjs";
 import { mergeRepoClaude, mergeRepoGeminiEnv, readJsonFile, readText, setupMachine, writeText } from "../src/ai/setup.mjs";
-import { endpoints, loadMachineConfig, loadProjectConfig, machineHome, sourceOptions, withSourceOptions } from "../src/config.mjs";
+import { endpoints, loadMachineConfig, loadProjectConfig, machineHome, sourceOptions, tokenFor, withSourceOptions, withheldNotice } from "../src/config.mjs";
 import { buildReport, publicReport } from "../src/report/build.mjs";
 import { renderHtml } from "../src/report/html.mjs";
 import { startServer } from "../src/collector/node-server.mjs";
@@ -90,8 +90,8 @@ export function parseArgs(argv) {
 const n = (x) => x.toLocaleString("en-US");
 const fixed = (x, d) => x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 
-async function context(opts, cwd = process.cwd()) {
-  const machine = await loadMachineConfig();
+async function context(opts, cwd = process.cwd(), env = process.env) {
+  const machine = await loadMachineConfig(env);
   const project = await loadProjectConfig({ file: opts.config, cwd });
   return { machine, project };
 }
@@ -131,8 +131,9 @@ async function collect(opts, say) {
   const { machine, project } = await context(opts);
   aiOptions(project);
   const agents = await loadAgents(project.agents, project.baseDir);
-  const { found, report } = await gather({ match: matchOf(opts, machine, project), since: sinceOf(opts), tools: toolsOf(opts), agents });
-  await saveCalls(found, report, project, opts, say);
+  const match = matchOf(opts, machine, project);
+  const { found, report } = await gather({ match, since: sinceOf(opts), tools: toolsOf(opts), agents });
+  await saveCalls(found, report, project, opts, say, match);
 }
 
 /** The options of the project's ai-use source. A renamed or misspelled option stops the command before it writes a file. */
@@ -142,27 +143,39 @@ function aiOptions(project) {
   return ai;
 }
 
-async function saveCalls(found, report, project, opts, say) {
+async function saveCalls(found, report, project, opts, say, match) {
   const ai = aiOptions(project);
-  const dir = resolve(opts.dir && opts.dir !== true ? String(opts.dir) : join(project.baseDir, ai.dir ?? "data/ai-use"));
-  const { added, file } = await writeRecords(found, { dir, label: opts.label ?? hostname() });
+  const named = Boolean(opts.dir && opts.dir !== true);
+  // A --dir is relative to the current folder; the source's dir is relative to the settings file, where the report reads it.
+  const dir = named ? resolve(String(opts.dir)) : resolve(project.baseDir, ai.dir ?? "data/ai-use");
+  const { added, file, written } = await writeRecords(found, { dir, label: opts.label ?? hostname() });
+  printFound(report, say);
+  if (!found.size) say(`No session matched ${match.source}. --match is a regular expression for project folder paths.`);
+  if (!written) return say("No records, so no file was written.");
   const factors = await loadAiFactors(ai.factors ? resolve(project.baseDir, ai.factors) : null, ai.modelClasses, ai.region);
   const summary = summarize(dedupeCalls(await readJsonlDir(join(dir, "requests"))), factors);
-  printFound(report, say);
   say(`New records: ${n(added)}. Total in the AI use directory: ${n(summary.total.calls)} records, ${n(summary.total.tokens)} tokens.`);
   say(`Wrote ${file}`);
   printTotals(summary, say);
+  if (project.sources && !sourceOptions(project, "ai-use") && !named) say(`The settings list no "ai-use" source, so \`report\` does not read ${dir}. Add { "module": "ai-use", "dir": "..." } to "sources", or give --dir.`);
 }
+
+const notAccepted = (rejected) => `The collector did not accept ${n(rejected)} records. The next run sends them again. A collector accepts a tool that is not built in only with --tools.`;
 
 async function push(opts, say) {
   const { machine, project } = await context(opts);
-  const url = endpoints(opts.endpoint ?? process.env.EMISSIONS_TRACKER_ENDPOINT ?? project.collector?.endpoint ?? machine.endpoint).calls;
-  const token = process.env.EMISSIONS_TRACKER_TOKEN || machine.token;
+  const address = opts.endpoint ?? process.env.EMISSIONS_TRACKER_ENDPOINT ?? project.collector?.endpoint ?? machine.endpoint;
+  if (!address || address === true) throw new Error("No collector address. Run `emissions-tracker setup`, or give --endpoint.");
+  const { base, calls: url } = endpoints(String(address));
+  // The token that setup saved goes only to the endpoint that setup saved (see tokenFor).
+  const { token, withheld, saved } = tokenFor(base, machine);
+  if (withheld) throw new Error(`${withheldNotice(base, saved)} To send there, set EMISSIONS_TRACKER_TOKEN to the token of that collector, or run \`emissions-tracker setup --endpoint ${base}\`.`);
   const agents = await loadAgents(project.agents, project.baseDir);
   const { found, report } = await gather({ match: matchOf(opts, machine, project), since: sinceOf(opts), tools: toolsOf(opts), agents });
-  const { pushed } = await pushCalls(found, { url, token, stateFile: join(machineHome(), "pushed.json") });
+  const { pushed, rejected } = await pushCalls(found, { url, token, stateFile: join(machineHome(), "pushed.json") });
   printFound(report, say);
   say(`Sent ${n(pushed)} new or changed records to ${url}.`);
+  if (rejected) say(notAccepted(rejected));
 }
 
 /** Claude Code passes the hook's input as JSON on standard input. */
@@ -184,30 +197,44 @@ async function hookInput() {
   }
 }
 
-/** The `hook` command. `env` and `input` stand in for the process's own in tests. */
+/**
+ * The `hook` command. `env` and `input` stand in for the process's own in tests. A Stop hook must
+ * never fail the turn, so an error is printed and the function returns.
+ */
 export async function hook(opts, say, env = process.env, input = null) {
+  try {
+    await runHook(opts, say, env, input);
+  } catch (err) {
+    say(`emissions-tracker hook: ${err.message}`);
+  }
+}
+
+async function runHook(opts, say, env, input) {
   if (!opts.always && !isCloudSession(env)) return;
   input ??= await hookInput();
   const dir = env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
-  const { machine, project } = await context(opts, dir);
+  const { machine, project } = await context(opts, dir, env);
   const match = new RegExp(String(opts.match ?? project.match ?? machine.match ?? folderPattern(basename(dir))), "i");
   const agents = await loadAgents(project.agents, project.baseDir);
   const { found, report } = await gather({ match, since: sinceOf(opts), tools: toolsOf(opts), agents, env });
   const endpoint = opts.endpoint ?? env.EMISSIONS_TRACKER_ENDPOINT ?? project.collector?.endpoint ?? machine.endpoint;
   if (endpoint && endpoint !== true) {
-    const url = endpoints(String(endpoint)).calls;
+    const { base, calls: url } = endpoints(String(endpoint));
+    const { token: own, withheld, saved } = tokenFor(base, machine, env);
+    if (withheld) say(withheldNotice(base, saved));
     // In a cloud session the platform's proxy can add the real token (docs/cloud.md).
-    const token = env.EMISSIONS_TRACKER_TOKEN || machine.token || PROXY_TOKEN;
+    const token = own || PROXY_TOKEN;
     try {
-      const { pushed } = await pushCalls(found, { url, token, stateFile: join(machineHome(env), "pushed.json") });
+      const { pushed, rejected } = await pushCalls(found, { url, token, stateFile: join(machineHome(env), "pushed.json") });
       say(`Sent ${n(pushed)} new or changed records to ${url}.`);
+      if (rejected) say(notAccepted(rejected));
       return;
     } catch (err) {
       say(`Could not send to the collector (${err.message}). Writing the AI use file instead.`);
     }
   }
   const label = opts.label && opts.label !== true ? String(opts.label) : cloudLabel(input.session_id ?? env.CLAUDE_CODE_SESSION_ID);
-  await saveCalls(found, report, project, { ...opts, label }, say);
+  await saveCalls(found, report, project, { ...opts, label }, say, match);
 }
 
 async function ask(question) {
@@ -274,6 +301,8 @@ async function serve(opts, say) {
   if (!storeDir || storeDir === true) throw new Error("Give --store <dir>.");
   if (!projectTag || projectTag === true) throw new Error('Give --project <name>, or --project "*" to keep every session.');
   const report = opts.report ? withSourceOptions((await context(opts)).project, "ai-use", { liveStore: resolve(String(storeDir)) }) : null;
+  // Build the report once before the server starts, so a wrong settings file stops the command here and not at the first request.
+  if (report) await buildReport(report);
   startServer({
     port: Number(opts.port ?? process.env.PORT ?? 4318),
     host: opts.host ?? "127.0.0.1",
@@ -289,17 +318,22 @@ async function serve(opts, say) {
 async function report(opts, say) {
   let { project } = await context(opts);
   if (opts.live) project = withSourceOptions(project, "ai-use", { liveStore: resolve(String(opts.live)) });
+  if (!project.file && opts.json !== "-" && opts.json !== true) {
+    say(`No emissions-tracker.json found in ${project.baseDir}. Using the default paths data/ai-use, data/travel.json and data/other.json in that folder.`);
+  }
   const r = await buildReport(project, opts.today ? { today: String(opts.today) } : {});
   const pub = publicReport(r);
   if (opts.json) {
     const text = JSON.stringify(pub, null, 2) + "\n";
     if (opts.json === "-" || opts.json === true) process.stdout.write(text);
     else {
+      await mkdir(dirname(resolve(String(opts.json))), { recursive: true });
       await writeFile(String(opts.json), text);
       say(`Wrote ${opts.json}`);
     }
   }
   if (opts.html) {
+    await mkdir(dirname(resolve(String(opts.html))), { recursive: true });
     await writeFile(String(opts.html), renderHtml(pub));
     say(`Wrote ${opts.html}`);
   }
@@ -333,8 +367,7 @@ export async function main(argv, say = console.log) {
     case "tag":
       return tag(opts, say);
     case "hook":
-      // A Stop hook must never fail the turn, so errors are reported and the exit code stays 0.
-      return hook(opts, quiet).catch((err) => quiet(`emissions-tracker hook: ${err.message}`));
+      return hook(opts, quiet);
     case "statusline":
       return runStatusline();
     case "serve":

@@ -28,20 +28,20 @@ The file is optional. It goes in the folder you run `emissions-tracker` from, or
 | `equivalents` | `true` | `false` leaves the equivalents sentence out |
 | `sources` | first three sources above | Sources that the report counts, in the order of the report. Each entry names a `module` and gives that module's options |
 | `agents` | none | Extra agent modules for `collect` and `push`, as paths or package names. The built-in agents always run |
-| `collector` | none | `{ "endpoint": "https://example.org/ai-use" }`: where `push` and the cloud hook send calls. Never put the token here ([cloud.md](cloud.md)) |
+| `collector` | none | `{ "endpoint": "https://example.org/ai-use" }`: where `push` and the cloud hook send calls. Never put the token here ([cloud.md](cloud.md)). The token that `setup` saved is sent only when this address is the saved endpoint |
 
-A missing data file counts as empty.
+A missing data file counts as empty. A settings file or a data file that exists and is not valid JSON stops the command with an error that names the file.
 
 ## Sources
 
-Each entry in `sources` has a `module` and that module's options. `module` is a built-in name, a path starting with `.` (relative to this file), or an installed package name. [extending.md](extending.md) explains how to write your own. Every source can take `key` and `label`, which set the report line's ID and heading. A built-in source stops with an error on an option that it does not accept, so a misspelled option is not ignored.
+Each entry in `sources` has a `module` and that module's options. `module` is a built-in name, a path starting with `.` (relative to this file), or an installed package name. [extending.md](extending.md) explains how to write your own. Every source except `entries` can take `key` and `label`, which set the report line's ID and heading. The `entries` source sets one key for each category, so it does not use `key` and `label`; it has `keyPrefix` instead. A built-in source stops with an error on an option it does not know, so a misspelled option is not ignored.
 
 **`ai-use`**: AI model requests.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `dir` | `data/ai-use` | `collect` writes `<dir>/requests/<label>.jsonl`; the report reads every file there |
-| `liveStore` | none | Collector store directory to read as well (`report --live` sets it for one run) |
+| `dir` | `data/ai-use` | `collect` writes `<dir>/requests/<label>.jsonl`; the report reads every file there. A relative path starts at the settings file, and an absolute path is used as it is |
+| `liveStore` | none | A collector store directory to read as well (`report --live` sets it for one run) |
 | `factors` | `factors/ai-energy.json` | Your own copy of the AI factor file |
 | `modelClasses` | none | Extra model classes, checked before every other pattern: `[{ "match": "^my-model", "class": "small" }]`. `class` is `small`, `mid` or `frontier` |
 | `region` | world average | Grid of the data center, for a provider that guarantees a region: a grid ID of `factors/grid-intensity.json` (`EU27`, `USA`, `DEU`, `SRVC`) or a cloud region as `provider:region` (`aws:us-east-1`, `azure:swedencentral`, `gcp:europe-north1`). Leave it out for an AI company's own service, which does not say where a request is served. [method-ai.md](method-ai.md#grid-factor) |
@@ -70,7 +70,7 @@ When `sources` is left out, the report uses `ai-use`, `air-travel` and `entries`
 { "endpoint": "https://example.org/ai-use", "token": "…", "match": "my-project", "project": "my-project" }
 ```
 
-`push` and `statusline` read it. Environment variables override it: `EMISSIONS_TRACKER_ENDPOINT`, `EMISSIONS_TRACKER_TOKEN`. `EMISSIONS_TRACKER_HOME` sets another path for the folder. The folder also contains `pushed.json` (what this machine has sent) and, for Antigravity, `antigravity.jsonl` and `antigravity-state.json`.
+`push`, the cloud hook and `statusline` read it. Environment variables override it: `EMISSIONS_TRACKER_ENDPOINT`, `EMISSIONS_TRACKER_TOKEN`. The saved token goes only to the saved endpoint (the same origin and path, so a final slash or a capital letter in the host does not matter). When `push` or the hook is told to send somewhere else, by `--endpoint`, `EMISSIONS_TRACKER_ENDPOINT` or the project settings, `push` stops with an error and the hook sends the placeholder token instead. A token in `EMISSIONS_TRACKER_TOKEN` is sent to whichever address is chosen. `EMISSIONS_TRACKER_HOME` moves the folder. The folder also holds `pushed.json` (what this machine has sent) and, for Antigravity, `antigravity.jsonl` and `antigravity-state.json`.
 
 ## Collector Settings
 

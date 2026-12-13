@@ -20,7 +20,9 @@ npm install -g github:Ecosystem-Science-Lab/emissions-tracker
 
 To run your own command in the hook instead (for example a project script), give it with `--hook-command`. `tag --remove-cloud` removes the hook.
 
-The hook counts the folders matched by `match` in `emissions-tracker.json`. Without a `match` pattern, it counts the repository's own folder.
+Rename the options in each repository that has the Stop hook before you update to this version. The hook runs the package from `main` with `npx`, so a repository that still uses an earlier option name records nothing after the update.
+
+The hook counts the folders matched by `match` in `emissions-tracker.json`. Without one, it counts the repository's own folder.
 
 ## Where the Hook Records
 
@@ -42,7 +44,7 @@ The hook runs after the agent's last reply of a turn, so the hook writes the cou
 
    Or set `EMISSIONS_TRACKER_ENDPOINT` as an environment variable of the cloud environment.
 
-2. **Token.** Save it as a network secret of the cloud environment, for the collector's host, sent in the `Authorization` header with the `Bearer` prefix. In Claude Code on the web, open the cloud environment menu in the session's title bar, choose Edit, and add it under Network secrets. The platform's proxy adds the header to requests to that host, so the token is never stored in the container or the repository. The hook sends a placeholder token, which the proxy replaces.
+2. **Token.** Save it as a network secret of the cloud environment, for the collector's host, sent in the `Authorization` header with the `Bearer` prefix. In Claude Code on the web, open the cloud environment menu in the session's title bar, choose Edit, and add it under Network secrets. The platform's proxy adds the header to requests to that host, so the token is never stored in the container or the repository. The hook sends a placeholder token, which the proxy replaces. The hook also sends the placeholder when `emissions-tracker setup` saved a token on the machine for another endpoint, and prints that it did not send the saved token.
 
    If the platform has no network secrets, set `EMISSIONS_TRACKER_TOKEN` as an environment variable of the cloud environment instead. Everyone who uses the environment, and every command in its sessions, can read it, so use a token that serves only this collector.
 
@@ -58,7 +60,7 @@ Claude Code also reads its telemetry settings from environment variables, so the
 
 In a cloud session, after one turn:
 
-- without a collector, `ls data/ai-use/requests/` shows a `cloud-<session>.jsonl` file;
+- without a collector, `ls data/ai-use/requests/` shows a `cloud-<session>.jsonl` file (a session with no records writes no file, and the hook prints `No records, so no file was written.`);
 - with a collector, its log shows `pushed N, stored N` for the session.
 
 To run the hook manually and see what it does, run `emissions-tracker hook --always < /dev/null` in the repository.

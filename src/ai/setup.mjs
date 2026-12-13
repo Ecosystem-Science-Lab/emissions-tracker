@@ -128,7 +128,14 @@ export function removeCodexToml(text) {
 
 /* ---------- Antigravity CLI ---------- */
 
-export const antigravityCommand = (node = process.execPath, bin = BIN) => `"${node}" "${bin}" statusline`;
+/**
+ * The status line command. A shell reads it, so on macOS and Linux each path is single-quoted
+ * (a `$`, a backtick or a quote in a path then has no effect); Windows keeps double quotes.
+ */
+export const antigravityCommand = (node = process.execPath, bin = BIN, platform = process.platform) => {
+  const quote = platform === "win32" ? (s) => `"${s}"` : (s) => `'${s.replace(/'/g, "'\\''")}'`;
+  return `${quote(node)} ${quote(bin)} statusline`;
+};
 
 /** Point the status line at the recorder. An existing command is returned so it can keep running. */
 export function mergeAntigravity(settings, command) {
@@ -245,15 +252,25 @@ export async function readJsonFile(file) {
   }
 }
 
-async function backup(file, log) {
+/**
+ * Copy `file` to a backup name before it changes. Each token in `secrets` is replaced with
+ * <removed> in the copy, and the copy is readable by the owner only, so a backup never holds a token.
+ */
+async function backup(file, log, secrets) {
   const copy = `${file}.bak-${new Date().toISOString().replace(/[:.]/g, "-")}`;
-  await copyFile(file, copy);
+  let text = await readFile(file, "utf8");
+  for (const s of secrets) {
+    // A token can appear as written or as escaped inside a JSON string.
+    for (const form of new Set([s, JSON.stringify(s).slice(1, -1)])) text = text.split(form).join("<removed>");
+  }
+  await writeFile(copy, text, { mode: 0o600 });
+  await chmod(copy, 0o600).catch(() => {});
   log(`  backup: ${copy}`);
 }
 
-export async function writeText(file, text, { existed = false, secret = false, log = () => {} }) {
+export async function writeText(file, text, { existed = false, secret = false, secrets = [], log = () => {} }) {
   await mkdir(dirname(file), { recursive: true });
-  if (existed) await backup(file, log);
+  if (existed) await backup(file, log, secrets.filter(Boolean));
   await writeFile(file, text, secret ? { mode: 0o600 } : undefined);
   if (secret) await chmod(file, 0o600).catch(() => {}); // the file holds the token
 }
@@ -272,7 +289,7 @@ async function detect(p) {
 }
 
 async function setUpTool(tool, p, urls, token, opts, config) {
-  const io = { log: opts.log };
+  const io = { log: opts.log, secrets: opts.secrets };
   if (tool === "claude") {
     const { settings, existed } = await readJsonFile(p.claude);
     const { settings: next, conflicts } = mergeSettings(settings, telemetryEnv(urls.logs, token));
@@ -305,7 +322,7 @@ async function setUpTool(tool, p, urls, token, opts, config) {
 }
 
 async function takeDownTool(tool, p, urls, opts, config) {
-  const io = { log: opts.log, existed: true };
+  const io = { log: opts.log, existed: true, secrets: opts.secrets };
   if (tool === "codex") {
     const { text, existed } = await readText(p.codex);
     const r = removeCodexToml(text);
@@ -339,6 +356,8 @@ export async function setupMachine(opts) {
   const p = agentPaths(o.env ?? process.env);
   const { settings: config, existed: configExisted } = await readJsonFile(p.config);
   const urls = endpoints(o.endpoint ?? config.endpoint);
+  // Backups of agent settings files must not keep either token (the saved one or the new one).
+  o.secrets = [config.token, o.token].filter((t) => typeof t === "string" && t.trim()).map((t) => t.trim());
   const found = await detect(p);
   const tools = o.tools ?? Object.keys(found).filter((t) => found[t]);
 
@@ -346,10 +365,11 @@ export async function setupMachine(opts) {
     for (const t of tools) log(`${t}: ${await takeDownTool(t, p, urls, o, config)}`);
     if (configExisted) {
       delete config.token;
+      delete config.endpoint;
       await writeJson(p.config, config, { secret: true, log });
       log(`token removed from ${p.config}`);
     }
-    log("Backup copies of agent settings files (names ending in .bak-<time>) made while the token was set still hold it. Delete them when you no longer need them.");
+    log("Backup copies that an earlier version made of agent settings files (names ending in .bak-<time>) can contain the token. Delete them when you no longer need them.");
     return { tools };
   }
 
