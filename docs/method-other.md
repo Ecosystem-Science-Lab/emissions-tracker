@@ -17,7 +17,7 @@ A report shows each source's grand total rounded once, to two decimals below 10 
 
 The total of a month, a year or everything is the sum of its shown parts. Each range is rounded to the places of its total, and its low end is never above the total nor its high end below it.
 
-The rounding has a second purpose. The flight factor per passenger-km is published, so an unrounded monthly figure of air travel gives the distance flown, and with it a good guess at the destination. Rounded figures do not. See [privacy.md](privacy.md).
+Rounding also protects travel details. The flight factor per passenger-km is published, so an unrounded monthly air travel figure would give the distance flown and a good guess at the destination. See [privacy.md](privacy.md).
 
 # Equivalents
 

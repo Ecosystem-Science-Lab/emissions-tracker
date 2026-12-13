@@ -14,7 +14,7 @@ The collector reads every event in memory, keeps the model-request events that c
 
 # Stored
 
-The ledger files and the collector store hold, per model request: time, model, tool, session ID, request or response ID, and token counts. No prompt, response, file name, account email or path.
+The ledger files and the collector store hold, per model request: time, model, tool, session ID, request or response ID, and token counts. They hold no prompt, response, file name, account email or path.
 
 The travel ledger holds whatever you enter: dates, airports, purposes. Keep it in a private repository if where and when you travel should stay private. The report needs it to build the monthly figures, but publishes none of its details.
 
@@ -31,7 +31,7 @@ It contains no trip, leg, airport, country, purpose, date within a month, model 
 
 Two limits remain, and you should decide whether they matter for you:
 
-- **Months.** A month with air travel shows that a flight happened that month, and its rounded size. Rounded to whole kilograms, a month's figure no longer gives an exact distance, but a large month still says "a long flight". If even the month should stay private, publish years only: build your page from `years` and leave out `months`.
+- **Months.** A month with air travel shows that a flight happened that month, and its rounded size. Rounded to whole kilograms, a month's figure no longer gives an exact distance, but a large monthly figure still shows that a long flight took place. If even the month should stay private, publish years only: build your page from `years` and leave out `months`.
 - **Hourly totals.** `summarize` computes AI use by hour for your own analysis (for example of grid timing). Hourly totals show working hours, so keep them off public pages. `publicReport` leaves them out.
 
 Enter trips after they are taken. A leg entered ahead of time appears on the day of the flight, which tells anyone who checks the page from day to day when you flew.

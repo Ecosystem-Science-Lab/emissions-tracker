@@ -30,7 +30,7 @@ Each leg counts in the calendar month of its own date, so a trip that leaves in 
 
 # Not Counted
 
-Ground travel to and from airports, hotel nights, rental and field vehicles. Enter them in the other-entries ledger with a factor you choose ([method-other.md](method-other.md)). A trip can note what it leaves out in its `left_out` field.
+This method does not count ground travel to and from airports, hotel nights, or rental and field vehicles. Enter them in the other-entries ledger with a factor you choose ([method-other.md](method-other.md)). A trip can note what it leaves out in its `left_out` field.
 
 Removals that your work helps bring about are not subtracted from the emissions.
 

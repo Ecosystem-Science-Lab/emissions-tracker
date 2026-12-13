@@ -1,6 +1,6 @@
 **Contributing**
 
-Run `npm test` before you send a change. The package has no dependencies; keep it that way unless there is a strong reason.
+Run `npm test` before you send a change. The package has no dependencies. Add one only when there is a strong reason.
 
 # A New Agent Version
 

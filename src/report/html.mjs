@@ -90,7 +90,7 @@ svg .num { font: 13px var(--mono); fill: var(--ink); }
 <main>
 <h1>${esc(heading)}</h1>
 ${intro ? `<p>${esc(intro)}</p>` : ""}
-<p class="muted">Figures in kg CO₂e, up to ${esc(pub.as_of)}.</p>
+<p class="muted">Figures are in kg CO₂e and cover the period up to ${esc(pub.as_of)}.</p>
 <div class="cards">
 <div class="card"><b>${kg(t.all.shown)}</b><span>kg CO₂e in total</span></div>
 ${pub.sources.map((s) => `<div class="card"><b>${kg(t[s].shown)}</b><span>${esc(pub.labels[s])}</span></div>`).join("\n")}
@@ -115,8 +115,8 @@ ${yearChart(pub, colors)}
 <tbody>${monthRows}</tbody>
 </table></div>
 <h2>AI Use</h2>
-<p>${fmt(ai.model_requests, 0)} model requests, ${fmt(ai.tokens, 0)} tokens, ${fmt(ai.kwh.central, 3)} kWh (range ${fmt(ai.kwh.low, 3)} to ${fmt(ai.kwh.high, 3)}). AI energy factors version ${esc(pub.factors.ai_energy)}; flight factors version ${esc(pub.factors.flights)}.</p>
-<p class="muted">Each range comes from the low and high factor of its source. Year and month figures are rounded so that they add up to the totals shown. Made with emissions-ledger.</p>
+<p>AI use came to ${fmt(ai.model_requests, 0)} model requests, ${fmt(ai.tokens, 0)} tokens and ${fmt(ai.kwh.central, 3)} kWh (range ${fmt(ai.kwh.low, 3)} to ${fmt(ai.kwh.high, 3)}). The AI energy factors are version ${esc(pub.factors.ai_energy)} and the flight factors are version ${esc(pub.factors.flights)}.</p>
+<p class="muted">Each range comes from the low and high factor of its source. Year and month figures are rounded so that they add up to the totals shown. This page was made with emissions-ledger.</p>
 </main>
 </body>
 </html>

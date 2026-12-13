@@ -2,7 +2,7 @@
 
 # Project Settings: emissions-ledger.json
 
-Optional, in the folder you run `emissions-ledger` from (or the file given with `--config`). It holds no secrets; commit it with the ledgers. Paths are relative to the file.
+The file is optional. It goes in the folder you run `emissions-ledger` from, or you can name it with `--config`. It holds no secrets; commit it with the ledgers. Paths are relative to the file.
 
 ```json
 {
@@ -34,7 +34,7 @@ A missing ledger file counts as empty.
 
 # Machine Settings: ~/.emissions-ledger/config.json
 
-Written by `emissions-ledger setup`; readable by the owner only, because it holds the collector token.
+`emissions-ledger setup` writes this file. Only the owner can read it, because it holds the collector token.
 
 ```json
 { "endpoint": "https://example.org/ai-use", "token": "…", "match": "my-project", "project": "my-project" }

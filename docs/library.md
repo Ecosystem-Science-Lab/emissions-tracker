@@ -1,6 +1,6 @@
 **Using the package from your own code**
 
-Everything the command line does is available as functions. The package is plain JavaScript modules with no dependencies; Node 20 or later.
+Everything the command line does is available as functions. The package is plain JavaScript modules with no dependencies, and it needs Node 20 or later. TypeScript declarations are in `types/`.
 
 ```js
 import {
@@ -20,7 +20,7 @@ import { createCollector, fileStore, memoryStore, startServer } from "emissions-
 
 # Examples
 
-**A report from your own data.** Sources are maps of month to `{ low, central, high }` in kg CO₂e; any number of them.
+**A report from your own data.** Sources are maps of month to `{ low, central, high }` in kg CO₂e. You can pass any number of them.
 
 ```js
 import { monthlySeries, shownFigures } from "emissions-ledger";
@@ -60,7 +60,7 @@ const collector = createCollector({ token: process.env.EMISSIONS_LEDGER_TOKEN, s
 export default { fetch: (req) => collector.handle(req) };
 ```
 
-A call's key is `request_id`, else `id` (`callKey`). Store the latest content per key.
+A call's key is its `request_id`, or its `id` when it has no request ID (see `callKey`). Store the latest content per key.
 
 # Factor Files
 

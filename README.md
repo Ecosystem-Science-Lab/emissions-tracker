@@ -14,7 +14,7 @@ It was written for the public emissions page of [SelvaFlux](https://selvaflux.co
 | Air travel | One entry per trip, one leg per flight | Great circle distance times the UK DESNZ 2026 factors by cabin class, with and without non-CO₂ effects. [docs/method-travel.md](docs/method-travel.md) |
 | Anything else | Entries with a quantity and a factor, or a kg CO₂e figure | Your factor, by category. [docs/method-other.md](docs/method-other.md) |
 
-The AI factors are third-party estimates. No model provider publishes measured energy per token, and the method page lists what the estimate leaves out.
+The AI factors are third-party estimates. No model provider publishes measured energy per token. The method page lists what the estimate leaves out.
 
 # Requirements
 
@@ -25,7 +25,7 @@ npm install -g github:Ecosystem-Science-Lab/emissions-ledger
 emissions-ledger help
 ```
 
-Or clone the repository and run `node bin/emissions-ledger.mjs`. Codex and Antigravity run the command after every turn, so install it somewhere that stays put (a global install or a clone, not `npx`).
+Or clone the repository and run `node bin/emissions-ledger.mjs`. Codex and Antigravity run the command after every turn, so install it globally or run it from a clone. An `npx` copy does not stay at a fixed path.
 
 # Quick Start
 

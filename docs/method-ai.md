@@ -48,7 +48,7 @@ The range leaves out the uncertainty in the input and output factors, the model 
 - manufacture of the computing hardware
 - network transfer
 - the electricity of the user's own computer
-- the web searches and page fetches a model makes (they are counted, not converted; the model requests before and after them are converted)
+- the web searches and page fetches a model makes (the ledger records how many there are but gives them no energy; the model requests before and after them are converted)
 - AI use outside the four coding agents
 
 The sources do not state whether the underlying energy estimate includes data-center cooling and idle capacity.

@@ -69,7 +69,7 @@ Every row uses one convention: `input` is fresh input (no cache reads or writes)
 
 - A row's key is its request or response ID where the agent gives one (Claude Code `requestId`, Codex `response_id`). The same request from telemetry, a push and a ledger merges into one row, with the largest count per field.
 - Claude Code logs one response as several lines that repeat the same usage; they merge by message ID.
-- Gemini telemetry has no request ID, and Antigravity reports none. Rows read from Gemini and Codex files are marked `keyless`. In a session that also has telemetry, keyless rows from the first telemetry event onward (with a minute of slack) are dropped, so a session where telemetry was switched on halfway is counted once.
+- Gemini telemetry has no request ID, and Antigravity reports none. Rows read from Gemini and Codex files are marked `keyless`. In a session that also has telemetry, keyless rows from the first telemetry event onward (allowing one minute of difference) are dropped, so a session where telemetry was switched on halfway is counted once.
 - Claude Code shortfall rows (requests in Claude Code's session total but missing from its logs) are dropped when telemetry covers the whole session.
 
 # What Has Been Verified
