@@ -1,99 +1,114 @@
 {
-  "version": "0.2.0",
-  "date": "2026-12-09",
-  "status": "provisional: third-party estimates, no provider publishes measured energy per token for these models",
-  "wh_per_million_tokens": {
-    "input": 390,
-    "cache_write": 490,
-    "output": 1950,
-    "basis": "Couch 2026, the 100,000-token case of Epoch AI's GPT-4o estimate (40 Wh), split between input and output by the 5:1 API price ratio. Cache write is input plus the 25% price premium. Couch calls these pessimistic and says of the cache factors: 'I have no idea if these are reasonable guesses.' The 1-hour cache write is given the same factor as the 5-minute write; no published basis separates them."
+  "version": "0.3.0",
+  "date": "2026-12-13",
+  "status": "Modeled estimate. No provider publishes the measured energy or emissions of its models per token, so each closed model takes the factors of a class of measured open models.",
+  "method": "Llopis-Garcia (2026), token-based method for purchased AI inference, with the values of its dataset v3.0.0. docs/method-ai.md gives the calculation.",
+  "token_weights": {
+    "output": 1,
+    "input": 0.3,
+    "cache_write": 0.3,
+    "cache_read": { "low": 0.02, "central": 0.05, "high": 0.1 },
+    "divisor": 1.339,
+    "basis": "token_basis_constants.csv: W_in 0.30 (energy of an uncached input token relative to an output token), W_cache 0.05 with bounds 0.02 and 0.10, D = 1 + W_in x 1.13 = 1.339. The dataset has no value for a cache write. This package gives a cache write the weight of an uncached input token, because the model processes each of those tokens in full."
   },
-  "cache_read_ratio_to_input": {
-    "low": 0.01,
-    "central": 0.1,
-    "high": 0.25,
-    "basis": "Hausfather 2026: central 10% of fresh-input energy (mirrors the price ratio), tested from 1% to 25%. TokWatt 0.1.0 names this ratio as the largest unknown for coding-agent estimates."
+  "classes": {
+    "small": {
+      "dataset_class": "A",
+      "kwh_per_million_effective_tokens": { "low": 0.0430017, "central": 0.0719732, "high": 0.118908 },
+      "embodied_kg_co2e_per_million_effective_tokens": { "low": 0.0004769, "central": 0.000887014, "high": 0.00110877 },
+      "construction_kg_co2e_per_million_effective_tokens": { "low": 0.000274494, "central": 0.000459429, "high": 0.000628165 },
+      "training_kg_co2e_per_million_billed_tokens": 0.00060411,
+      "measured_models": 7,
+      "low_model": "meta-llama/Llama-3.1-8B-Instruct"
+    },
+    "mid": {
+      "dataset_class": "B",
+      "kwh_per_million_effective_tokens": { "low": 0.145314, "central": 0.235694, "high": 0.389395 },
+      "embodied_kg_co2e_per_million_effective_tokens": { "low": 0.00188338, "central": 0.00334385, "high": 0.00417981 },
+      "construction_kg_co2e_per_million_effective_tokens": { "low": 0.000927585, "central": 0.00150451, "high": 0.00205708 },
+      "training_kg_co2e_per_million_billed_tokens": 0.00293425,
+      "measured_models": 5,
+      "low_model": "Qwen/Qwen3-32B"
+    },
+    "frontier": {
+      "dataset_class": "C",
+      "kwh_per_million_effective_tokens": { "low": 0.291163, "central": 0.87767, "high": 1.45002 },
+      "embodied_kg_co2e_per_million_effective_tokens": { "low": 0.00513659, "central": 0.0128425, "high": 0.0160531 },
+      "construction_kg_co2e_per_million_effective_tokens": { "low": 0.00185859, "central": 0.00560246, "high": 0.0076601 },
+      "training_kg_co2e_per_million_billed_tokens": 0.0128445,
+      "measured_models": 3,
+      "low_model": "meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8"
+    },
+    "basis": "Central: term_constants.csv, the mean of the measured open models of the class on H100 accelerators. High: the conservative high case in the same file (more host power, more idle capacity, PUE 1.45, lower utilisation). Low: the measured model of the class with the lowest footprint, from model_factors.csv. Facility electricity includes the host, idle capacity and data center overhead (PUE 1.20). Training is the same in all three cases."
   },
+  "unmatched_model_class": "frontier",
   "model_classes": [
     {
-      "class": "small",
-      "match": "(^|[-_ ./(])(haiku|nano|mini|luna|flash|flash-lite|hydrogen)([-_ ./)]|$)",
-      "multiplier": 0.2,
-      "basis": "Models listed at under $8 per million output tokens on 9 December 2026: Claude Haiku, GPT-5 mini and nano, GPT-5.4 mini and nano, GPT-5.6 Luna, Gemini Flash and Flash-Lite, Gemini 4 Hydrogen. The multiplier is the Haiku 4.5 to Opus 4.5 input price ratio (1:5) from Couch's price table. Hausfather footnote 5: smaller models use 'perhaps 5 to 7 times less energy per token'."
-    },
-    {
       "class": "frontier",
-      "match": "(opus|fable|mythos|-sol([-_ .]|$)|astra|carbon|argon|^gpt-5\\.5([-_ .]|$)|^(gpt|o[0-9])[^ ]*-pro([-_ .]|$))",
-      "multiplier": 1.0,
-      "basis": "Reference class: Opus 4.5 in Couch 2026, listed at $25 per million output tokens. Also models listed at $20 or more on 9 December 2026: later Opus models, Fable and Mythos, GPT-5.5, GPT-5.6 Sol, GPT-6 Sol and Astra, the -pro models, Gemini 4 Carbon, and Gemini 4 Argon, which Google now routes to Carbon. No published factor exists for these; this is an open item."
+      "match": "gemini[- ]4[- ](carbon|argon)",
+      "basis": "Not in dataset v3.0.0. Placed by the dataset's tier rule from Google's price list of 13 December 2026: Gemini 4 Carbon is the most capable model of the generation ($20 per million output tokens). Gemini 4 Argon is deprecated and Google sends its requests to another Gemini 4 model, so it keeps the highest class."
     },
     {
       "class": "mid",
-      "match": "(sonnet|terra|neon|gemini.*pro|^gpt-|^o[0-9]|codex)",
-      "multiplier": 0.6,
-      "basis": "Models listed at $8 to under $20 per million output tokens on 9 December 2026: Claude Sonnet, GPT-5, GPT-5.1, GPT-5.2, GPT-5.3 Codex, GPT-5.4, GPT-5.6 Terra, o3, Gemini 3.1 Pro, Gemini 4 Neon. The multiplier is the Sonnet 4.5 to Opus 4.5 input price ratio (3:5) from Couch's price table. Assumes energy scales with price, which also reflects each company's strategy."
+      "match": "gemini[- ]4[- ]neon",
+      "basis": "Not in dataset v3.0.0. Placed by the dataset's tier rule from Google's price list of 13 December 2026: the standard tier of the generation ($15 per million output tokens)."
     },
     {
-      "class": "unplaced",
-      "match": ".",
-      "multiplier": 1.0,
-      "basis": "Any model not matched above keeps the reference factors, which errs high."
+      "class": "small",
+      "match": "gemini[- ]4[- ]hydrogen",
+      "basis": "Not in dataset v3.0.0. Placed by the dataset's tier rule from Google's price list of 13 December 2026: the efficiency tier of the generation ($7.50 per million output tokens)."
     }
   ],
   "grid": {
-    "kg_co2e_per_kwh": 0.3497,
-    "basis": "US EPA eGRID2023 (Revision 2, June 2025), US total output emission rate 770.884 lb CO2e/MWh. Location-based. The provider does not disclose which data center serves a request, so a national average is used and time of day is not applied yet."
+    "id": "WORLD",
+    "basis": "The provider does not say which data center serves a request. The method gives an unknown region the world average of factors/grid-intensity.json. Set `region` on the ai-use source when the provider guarantees a region."
   },
   "boundary": {
     "included": [
-      "data-center electricity for inference, as far as the underlying per-query estimate includes it"
-    ],
-    "not_verified": [
-      "whether the base estimate includes data-center overhead (PUE) and idle capacity"
+      "electricity of the data center for inference: accelerators, host servers, idle capacity, cooling and power distribution",
+      "manufacture and transport of the servers (embodied)",
+      "construction of the data center",
+      "final training runs of the model, divided over the tokens the model serves"
     ],
     "excluded": [
-      "model training",
-      "hardware manufacture",
+      "model development other than the final training runs (experiments, earlier models)",
       "network transfer",
       "the user's own computer",
-      "web search and fetch requests made by the model (counted, not converted)"
+      "web search and fetch requests made by the model (counted, not converted)",
+      "water use"
     ]
   },
   "sources": [
     {
-      "id": "COUCH2026",
-      "title": "Electricity use of AI coding agents",
-      "author": "Simon Couch",
-      "date": "2026-01-20",
-      "url": "https://www.simonpcouch.com/blog/2026-01-20-cc-impact/"
+      "id": "LLOPIS2026",
+      "title": "Accounting for purchased artificial intelligence inference in corporate greenhouse gas inventories: A token-based method",
+      "author": "Guillermo Llopis-Garcia",
+      "date": "2026",
+      "journal": "Sustainable Production and Consumption 70, 320-347",
+      "url": "https://doi.org/10.1016/j.spc.2026.11.003"
     },
     {
-      "id": "HAUSFATHER2026",
-      "title": "The real energy use of agentic AI",
-      "author": "Zeke Hausfather",
-      "date": "2026-08",
-      "url": "https://www.theclimatebrink.com/p/the-real-energy-use-of-agentic-ai"
+      "id": "LLOPIS2026DATA",
+      "title": "AI Inference Emission and Resource Factors for Corporate GHG Inventories, dataset v3.0.0",
+      "author": "Guillermo Llopis-Garcia",
+      "date": "2026-10-15",
+      "license": "CC BY 4.0",
+      "url": "https://doi.org/10.5281/zenodo.23371447"
     },
     {
-      "id": "TOKWATT",
-      "title": "TokWatt 0.1.0, data/token_factors.csv",
-      "author": "Abderaouf Bahi",
-      "date": "2026-10-25",
-      "url": "https://github.com/AraoufBh/tokwatt"
+      "id": "MLENERGY2025",
+      "title": "The ML.ENERGY Benchmark: Toward Automated Inference Energy Measurement and Optimization",
+      "author": "Jae-Won Chung and others",
+      "date": "2025",
+      "journal": "NeurIPS 2025, Datasets and Benchmarks Track",
+      "url": "https://neurips.cc/virtual/2025/poster/121781"
     },
     {
-      "id": "EGRID2023",
-      "title": "eGRID summary data",
-      "author": "US EPA",
-      "date": "2025-06",
-      "url": "https://www.epa.gov/egrid/summary-data"
-    },
-    {
-      "id": "PRICES2026",
-      "title": "API pricing pages of Anthropic, OpenAI and Google (platform.claude.com/docs/en/about-claude/pricing, developers.openai.com/api/docs/pricing, ai.google.dev/gemini-api/docs/pricing)",
-      "author": "Anthropic, OpenAI, Google",
-      "date": "2026-12-09",
-      "url": "https://developers.openai.com/api/docs/pricing"
+      "id": "GOOGLEPRICES",
+      "title": "Gemini API pricing",
+      "author": "Google",
+      "date": "2026-12-13",
+      "url": "https://ai.google.dev/gemini-api/docs/pricing"
     }
   ]
 }

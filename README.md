@@ -15,6 +15,7 @@ It reads token counts from four coding agents (Claude Code, Codex, Gemini CLI an
 ## Features
 
 - **AI use from each agent's own counts.** The package reads the token counts of each model request from telemetry or from local session files. It stores no prompts, responses or file names.
+- **Peer-reviewed method for AI emissions.** Tokens become emissions by the method and open dataset of Llopis-Garcia (2026), by token type and model class. The figure includes data center electricity, server manufacture, data center construction and model training.
 - **Flights by distance and cabin class.** Each flight is its great circle distance times the UK DESNZ 2026 factor for its cabin class.
 - **Other activities with your own factors.** Car miles, electricity, hotel nights and shipping are a quantity times a factor per unit.
 - **Range for each figure.** Each total has a low and a high value, from the low and high factors of its source.
@@ -46,13 +47,13 @@ node bin/emissions-tracker.mjs report --config examples/data/emissions-tracker.j
 
 ```text
 Up to 2026-12-13
-  AI use: 0.08 kg CO2e (0.04 to 0.13)
+  AI use: 0.11 kg CO2e (0.06 to 0.24)
   Air travel: 5,415 kg CO2e (3,491 to 5,415)
   Hotel nights: 250 kg CO2e
   Shipping: 41.3 kg CO2e (30.0 to 55.0)
   Car travel: 202 kg CO2e (155 to 232)
   Office electricity: 399 kg CO2e
-  Total: 6,307 kg CO2e (4,324 to 6,350)
+  Total: 6,307 kg CO2e (4,324 to 6,351)
 ```
 
 Add `--html report.html` to write the page in the picture above.
@@ -97,7 +98,7 @@ emissions-tracker tag --project my-project        # once, inside the repository;
 
 | Source | Input | Method |
 |---|---|---|
-| AI use | Token counts of each model request, from each agent's telemetry or local session files | Tokens to watt-hours by token type and model class, then the grid factor. [docs/method-ai.md](docs/method-ai.md) |
+| AI use | Token counts of each model request, from each agent's telemetry or local session files | Token-based method of Llopis-Garcia (2026): electricity, server manufacture, construction and training, by token type and model class. [docs/method-ai.md](docs/method-ai.md) |
 | Air travel | Travel file with one entry for each trip and one leg for each flight | Great circle distance times the UK DESNZ 2026 factors by cabin class, with and without non-CO₂ effects. [docs/method-travel.md](docs/method-travel.md) |
 | Activities such as car miles or kWh | CSV or JSON file of dates and quantities | Quantity times your factor per unit. [docs/configuration.md](docs/configuration.md#sources) |
 | Other items | Entries with a quantity and a factor, or with a kg CO₂e figure | Your factor, by category. [docs/method-other.md](docs/method-other.md) |
@@ -107,11 +108,13 @@ Each line of the report comes from a source module that `emissions-tracker.json`
 
 ## Limits of the AI Estimate
 
-No model provider publishes the measured energy of its models per token. The AI factors are third-party estimates (Couch 2026 and Hausfather 2026), scaled to other models by their list prices.
+No AI company publishes the measured energy or emissions of its models per token. The package uses the peer-reviewed method of Llopis-Garcia (2026). In that method, a closed model such as Claude Opus or GPT-5 takes the factors of a class of open models whose energy was measured. Each AI figure is therefore an estimate for a class of models.
 
-The low to high range for AI use covers one assumption only: the energy of a cache read, at 1%, 10% and 25% of the energy of a fresh input token. Hausfather gives the uncertainty of an estimate of this kind as about a factor of 2 in each direction.
+Example: 100 output tokens of a frontier model are 0.034 g CO₂e, 100 fresh input tokens are 0.011 g, and 100 cache-read tokens are 0.003 g.
 
-The estimate leaves out model training, hardware manufacture, network transfer and the electricity of the user's own computer. [docs/method-ai.md](docs/method-ai.md) gives the factors and their sources.
+The low to high range uses the measured model with the lowest footprint in each class, the dataset's conservative high case, and the bounds of the cache-read weight. Three uncertainties are outside the range: the server configuration of the provider (2.1 to 2.8 times the central factor in the paper's alternative case), the class of each closed model, and the absence of a comparison with metered energy.
+
+The provider does not say where a request is served, so electricity is converted at the world average grid factor. The estimate leaves out model development other than the final training runs, network transfer, water use and the electricity of the user's own computer. [docs/method-ai.md](docs/method-ai.md) gives the calculation, the factors and their sources.
 
 ## Privacy
 
@@ -130,7 +133,8 @@ The published report contains rounded totals by source, year and month, with no 
 - [docs/configuration.md](docs/configuration.md): settings files and data file formats
 - [docs/extending.md](docs/extending.md): your own sources, agents, AI models and telemetry events
 - [docs/privacy.md](docs/privacy.md): the data that is read, sent, stored and published
-- [docs/method-ai.md](docs/method-ai.md), [docs/method-travel.md](docs/method-travel.md), [docs/method-other.md](docs/method-other.md): methods and sources
+- [docs/method-ai.md](docs/method-ai.md), [docs/method-travel.md](docs/method-travel.md), [docs/method-other.md](docs/method-other.md): methods and factors
+- [docs/sources.md](docs/sources.md): every source of a factor, a data file or a method
 - [docs/library.md](docs/library.md): using the package from your own code
 
 ## Repository Layout
@@ -144,7 +148,7 @@ src/travel/                 flight emissions
 src/other.mjs               entries with their own factors
 src/report/                 monthly series, rounding, equivalents, report data, HTML page
 src/collector/              collector request handler, stores, standalone server
-factors/                    AI energy factors, flight factors, airport table
+factors/                    AI factors, model classes, grid factors, flight factors, airport table
 examples/                   Next.js integration, server deployment, sample data files, custom source
                             and agent modules, GitHub Pages workflow
 test/                       tests and captured payloads (npm test)
@@ -158,7 +162,11 @@ Agents change their log formats and telemetry often. The most useful contributio
 
 emissions-tracker was written for the [SelvaFlux emissions page](https://selvaflux.com/emissions). The [Ecosystem Science and Innovation Lab](https://ecosci.nau.edu) at Northern Arizona University maintains it.
 
+The AI factors, model classes and grid factors are those of the dataset [AI Inference Emission and Resource Factors for Corporate GHG Inventories, v3.0.0](https://doi.org/10.5281/zenodo.23371447) by Guillermo Llopis-Garcia, which has the licence CC BY 4.0. `scripts/update-ai-factors.mjs` converts its tables to JSON, and `factors/ai-energy.json` copies its class values.
+
 The airport table is built from [OurAirports](https://ourairports.com/data/), which is in the public domain. The flight factors are the UK government's [greenhouse gas conversion factors for 2026](https://www.gov.uk/government/publications/greenhouse-gas-reporting-conversion-factors-2026), which contain public sector information licensed under the Open Government Licence v3.0.
+
+[docs/sources.md](docs/sources.md) lists every source.
 
 ## License
 

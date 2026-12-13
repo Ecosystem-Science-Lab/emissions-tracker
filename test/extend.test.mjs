@@ -71,10 +71,11 @@ test("custom agents: loaded by path and gathered alongside the built-in ones", a
 });
 
 test("extra model classes are checked first, and checked for shape", async () => {
-  const f = await loadAiFactors(null, [{ match: "^fixture-model", multiplier: 0.05, class: "tiny" }]);
-  assert.equal(classify("fixture-model-mini", f).multiplier, 0.05);
+  const f = await loadAiFactors(null, [{ match: "^fixture-model", class: "small" }]);
+  assert.deepEqual([classify("fixture-model-max", f).class, classify("fixture-model-max", f).placed], ["small", true]);
   assert.match(f.version, /\+project$/);
-  await assert.rejects(loadAiFactors(null, [{ match: "x" }]), /multiplier/);
+  await assert.rejects(loadAiFactors(null, [{ match: "x" }]), /"class" \(one of: small, mid, frontier\)/);
+  await assert.rejects(loadAiFactors(null, [{ match: "x", class: "tiny", multiplier: 0.05 }]), /one of: small, mid, frontier/);
 });
 
 test("collector: extra tools on /v1/calls and extra telemetry events on /v1/logs", async () => {

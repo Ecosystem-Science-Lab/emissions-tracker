@@ -7,11 +7,11 @@ import {
   // AI use
   gather, writeRecords, pushCalls,             // read agents' files; write an AI use file; send to a collector
   otlpToCalls, cleanPushedCall, dedupeCalls,  // telemetry parsing; pushed-row checks; count each request once
-  summarize, callWh, classify,                // tokens to kWh and kg CO2e
+  summarize, callEstimate, classify,          // tokens to kWh and kg CO2e; model name to class
   // travel and other entries
   loadFlightFactors, legKg, travelByMonth, summarizeTravel, otherByMonth,
   // modules
-  loadSources, resolveSource, BUILTIN_SOURCES, loadAgents, BUILTIN_AGENTS, loadAiFactors,
+  loadSources, resolveSource, BUILTIN_SOURCES, loadAgents, BUILTIN_AGENTS, loadAiFactors, resolveGrid,
   // reports
   monthlySeries, shownFigures, roundToSum, equivalents,
   loadProjectConfig, withSourceOptions, buildReport, publicReport, renderHtml,

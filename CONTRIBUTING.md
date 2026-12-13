@@ -16,7 +16,9 @@ Add a reader in `src/ai/readers/` that turns the agent's records into calls (see
 
 ## Factors
 
-A change to a factor file raises its `version`, updates the method page in `docs/`, and updates the hand calculations in the tests. State the source, its date, and the page or table the value comes from.
+A change to a factor file raises its `version`, updates the method page in `docs/`, and updates the hand calculations in the tests. State the source, its date, and the page or table the value comes from. Add each new source to `docs/sources.md`.
+
+`npm run ai-factors:update` rebuilds the model class and grid files from the dataset of Llopis-Garcia (2026). `npm run airports:update` rebuilds the airport table from OurAirports.
 
 ## Writing
 

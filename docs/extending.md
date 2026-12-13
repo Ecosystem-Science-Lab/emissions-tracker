@@ -95,13 +95,13 @@ A worked example that reads a JSONL usage log is in [examples/agents/jsonl-agent
 
 ## Other AI Models
 
-The factor file places a model in a class by matching its name: small (0.2 of the reference energy), mid (0.6) or frontier (1.0). A model no pattern matches is counted at 1.0. To place a model without editing the factor file, add classes to the `ai-use` source. They are checked first:
+The package places a model in a class by its name: small, mid or frontier ([method-ai.md](method-ai.md#model-classes)). A model that no pattern matches takes the frontier class, and `collect` and `report` name it. To place a model, add classes to the `ai-use` source. The package checks them before every other pattern:
 
 ```json
-{ "module": "ai-use", "modelClasses": [ { "class": "small", "match": "^my-local-model", "multiplier": 0.2 } ] }
+{ "module": "ai-use", "modelClasses": [ { "class": "small", "match": "^my-local-model", "basis": "8 billion parameters" } ] }
 ```
 
-The published factor version then ends in `+project`, so a reader can tell the factors were changed. See [method-ai.md](method-ai.md) before choosing a multiplier.
+`match` is a regular expression, and `basis` is a note for your own records. The published factor version then ends in `+project`, so a reader can tell the factors were changed. For an open model, choose the class by its parameter count; for a closed model, by its vendor's price tier.
 
 ## Telemetry Events
 

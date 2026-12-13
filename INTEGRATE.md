@@ -191,9 +191,10 @@ emissions-tracker setup --endpoint https://<their-host>/<collector-path> --match
 Do this part only if step 2 named an AI tool or a model that is not built in. [docs/extending.md](docs/extending.md) has the contracts and examples.
 
 - **AI tool that writes usage records on the machine:** write an agent module, list it under `agents`, and start the collector with `--tools <tool>` (or `createCollector({ tools })`).
-- **AI model that the factor file does not place:** add `modelClasses` to the `ai-use` source.
+- **AI model that no class pattern matches:** `emissions-tracker report` names each such model. Add `modelClasses` to the `ai-use` source, with the class `small`, `mid` or `frontier`.
+- **Models through a cloud provider in one region** (Amazon Bedrock, Google Vertex AI, Azure): set `region` on the `ai-use` source, for example `"region": "aws:us-east-1"`. Leave `region` out for an AI company's own service.
 
-**Done when** `emissions-tracker collect` lists the new tool, or the report counts requests for the new model.
+**Done when** `emissions-tracker collect` lists the new tool, or `emissions-tracker report` prints no line that starts with `No model class matches`.
 
 ## Step 6: Publish
 
@@ -202,6 +203,7 @@ Skip this step if the person chose no page. Build the page from `publicReport` o
 - **Page in the existing site.** Copy [examples/nextjs/app/emissions/page.tsx](examples/nextjs/app/emissions/page.tsx) and restyle it with the site's own components. Read the report on the server, at request time or at build time.
 - **Standalone page.** Run `emissions-tracker report --html public/emissions.html`. [examples/github-pages/report.yml](examples/github-pages/report.yml) rebuilds it on GitHub Pages when a data file changes.
 - **Years only.** If the person chose years only in step 2, build the page from `years` and `totals` and leave out `months`.
+- **AI figures.** On a page that you write, state that the AI figure is an estimate and name its method. [docs/method-ai.md](docs/method-ai.md#wording-for-a-public-statement) has a sentence to adapt. The standalone page already states this.
 
 **Done when** the page builds, and the output of `emissions-tracker report --json -` shows no trip, airport, model name, session ID or path.
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -122,6 +122,55 @@ test("command line: report writes JSON and HTML for a project", async () => {
   const printed = [];
   await main(["report", "--config", join(projectDir, "emissions-tracker.json"), "--today", "2026-12-13"], (s) => printed.push(s));
   assert.ok(printed.some((l) => l.startsWith("  Total:")));
+});
+
+test("command line: the region of the AI use source changes the electricity part only", async () => {
+  const run = async (source) => {
+    const dir = await mkdtemp(join(tmpdir(), "el-region-"));
+    await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use", dir: join(projectDir, "data", "ai-use"), ...source }] }));
+    await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--json", join(dir, "r.json"), "--html", join(dir, "r.html")], () => {});
+    return { pub: JSON.parse(await readFile(join(dir, "r.json"), "utf8")), html: await readFile(join(dir, "r.html"), "utf8"), dir };
+  };
+  const world = await run({});
+  const sweden = await run({ region: "azure:swedencentral" });
+  const a = world.pub.info.ai_use;
+  const b = sweden.pub.info.ai_use;
+  assert.deepEqual(a.grid, { id: "WORLD", name: "World", g_co2e_per_kwh: 483.2 });
+  assert.deepEqual(b.grid, { id: "SWE", name: "Sweden", g_co2e_per_kwh: 38.4 });
+  assert.deepEqual(a.kwh, b.kwh);
+  // Both requests are in the frontier class (gpt-5.4 by the dataset's "gpt-5" pattern):
+  // weighted tokens 17,448,541.95 (Opus) and 5,081,137.8 (gpt-5.4), divided by 1.339, at 0.87767 kWh per million.
+  near(a.kwh.central, 14.767, 0.0005);
+  near(a.kg_co2e_parts.electricity, a.kwh.central * 0.4832, 0.001);
+  near(b.kg_co2e_parts.electricity, a.kwh.central * 0.0384, 0.001);
+  for (const part of ["hardware", "construction", "training"]) assert.equal(a.kg_co2e_parts[part], b.kg_co2e_parts[part]);
+  // Training: 213,207,643 tokens at 0.0128445 kg per million.
+  near(a.kg_co2e_parts.training, 2.739, 0.0005);
+  assert.match(world.html, /Of the emissions from AI use, data center electricity is 70%, model training is 27%, the manufacture of the servers is 2% and the construction of the data centers is 1%\. Electricity is converted at 0\.483 kg CO₂e per kWh \(World average, 2023\)\./);
+  assert.match(world.html, /No AI company publishes the measured energy of its models/);
+  await assert.rejects(run({ region: "mars-1" }), /"mars-1" is not a region of factors\/grid-intensity\.json/);
+  // A copy of the factor file from version 0.2 stops the report.
+  await writeFile(join(world.dir, "old.json"), JSON.stringify({ version: "0.2.0", wh_per_million_tokens: { input: 390 }, grid: { kg_co2e_per_kwh: 0.3497 } }));
+  await assert.rejects(run({ factors: join(world.dir, "old.json") }), /layout of version 0\.2 or earlier/);
+});
+
+test("command line: report names a model that no class pattern matches, until modelClasses places it", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-unplaced-"));
+  await mkdir(join(dir, "data", "ai-use", "requests"), { recursive: true });
+  await writeFile(join(dir, "data", "ai-use", "requests", "a.jsonl"), JSON.stringify({ id: "a", request_id: "q1", ts: "2026-03-01T10:00:00.000Z", model: "my-new-model", input: 1000000, cache_write: 0, cache_read: 0, output: 500000, tool: "claude-code", source: "claude-code" }) + "\n");
+  const run = async (source) => {
+    await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use", ...source }] }));
+    const lines = [];
+    await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13"], (s) => lines.push(s));
+    return lines;
+  };
+  // Frontier class: (500,000 + 0.30 x 1,000,000) / 1.339 effective tokens at 0.4425 kg per million, plus training on 1.5 million tokens.
+  const unplaced = await run({});
+  assert.ok(unplaced.includes("  AI use: 0.28 kg CO2e (0.11 to 0.45)"), unplaced.join("\n"));
+  assert.ok(unplaced.some((l) => l.startsWith("No model class matches: my-new-model. These models take the frontier class.")));
+  const placed = await run({ modelClasses: [{ match: "^my-new-model", class: "small" }] });
+  assert.ok(placed.includes("  AI use: 0.02 kg CO2e (0.01 to 0.04)"), placed.join("\n"));
+  assert.ok(!placed.some((l) => l.startsWith("No model class matches")));
 });
 
 test("command line: report stops on an option that a built-in source does not accept", async () => {

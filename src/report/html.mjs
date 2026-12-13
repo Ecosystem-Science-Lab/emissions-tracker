@@ -1,12 +1,27 @@
 // A self-contained HTML page from the public report (publicReport in build.mjs). It uses only
 // the shown, rounded figures, so it can be published as it is. Restyle it through the CSS
 // variables at the top of the page, or build your own page from the JSON.
+import { roundToSum } from "./series.mjs";
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const fmt = (n, d) => n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 const places = (n) => (n < 10 ? 2 : n < 100 ? 1 : 0);
 const kg = (n, d = places(n)) => (n === 0 ? "0" : fmt(n, d));
 const monthName = (ym) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+const PART_NAMES = { electricity: "data center electricity", training: "model training", hardware: "the manufacture of the servers", construction: "the construction of the data centers" };
+
+/** Sentences on the four parts of the AI figure and on the grid, for a source that publishes them. */
+function aiParts(ai) {
+  const parts = ai.kg_co2e_parts;
+  const total = parts ? Object.values(parts).reduce((a, b) => a + b, 0) : 0;
+  if (!(total > 0)) return "";
+  const keys = Object.keys(PART_NAMES).filter((k) => parts[k] > 0);
+  const shares = roundToSum(keys.map((k) => (parts[k] / total) * 100), 0, 100);
+  const list = keys.map((k, i) => `${PART_NAMES[k]} is ${shares[i] < 1 ? "less than 1%" : `${fmt(shares[i], 0)}%`}`);
+  const grid = ai.grid ? ` Electricity is converted at ${fmt(ai.grid.g_co2e_per_kwh / 1000, 3)} kg CO₂e per kWh${ai.grid.name ? ` (${esc(ai.grid.name)} average, 2023)` : ""}.` : "";
+  return ` Of the emissions from AI use, ${list.slice(0, -1).join(", ")}${list.length > 1 ? " and " : ""}${list[list.length - 1]}.${grid}`;
+}
+
 const PALETTE = ["#3b6e8f", "#6a9a5b", "#c08a3e", "#8c5d8f", "#5f7f7a", "#a65d57", "#7d7d7d"];
 
 /** A horizontal stacked bar per year, drawn from the shown values. */
@@ -27,7 +42,7 @@ function yearChart(pub, colors) {
     const rects = pub.sources.map((s) => {
       const w = Math.round((r.values[s] / max) * plot * 100) / 100;
       const rect = w > 0 ? `<rect x="${x}" y="${y}" width="${w}" height="${bar}" fill="${colors[s]}"><title>${esc(pub.labels[s])}: ${kg(r.values[s], r.digits[s])} kg</title></rect>` : "";
-      x += w;
+      x = Math.round((x + w) * 100) / 100;
       return rect;
     });
     return `<text x="0" y="${y + bar * 0.7}" class="axis">${esc(r.year)}</text>${rects.join("")}<text x="${Math.round((x + 6) * 100) / 100}" y="${y + bar * 0.7}" class="num">${kg(r.total)} kg</text>`;
@@ -116,7 +131,8 @@ ${yearChart(pub, colors)}
 <tbody>${monthRows}</tbody>
 </table></div>
 ${ai ? `<h2>AI Use</h2>
-<p>AI use came to ${fmt(ai.model_requests, 0)} model requests, ${fmt(ai.tokens, 0)} tokens and ${fmt(ai.kwh.central, 3)} kWh (range ${fmt(ai.kwh.low, 3)} to ${fmt(ai.kwh.high, 3)}).</p>` : ""}
+<p>AI use came to ${fmt(ai.model_requests, 0)} model requests, ${fmt(ai.tokens, 0)} tokens and ${fmt(ai.kwh.central, 3)} kWh of data center electricity (range ${fmt(ai.kwh.low, 3)} to ${fmt(ai.kwh.high, 3)}).${aiParts(ai)}</p>
+<p class="muted">No AI company publishes the measured energy of its models. Each model takes the published factors of a class of measured open models (Llopis-Garcia 2026).</p>` : ""}
 ${factorText ? `<p class="muted">Factor versions: ${factorText}.</p>` : ""}
 <p class="muted">Each range comes from the low and high factor of its source. Year and month figures are rounded so that they add up to the totals shown. This page was made with emissions-tracker.</p>
 </main>

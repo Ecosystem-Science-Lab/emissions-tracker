@@ -118,7 +118,12 @@ function printFound(report, say) {
 function printTotals(summary, say) {
   const t = summary.total;
   say(`Electricity, kWh: ${fixed(t.kwh.central, 3)} (${fixed(t.kwh.low, 3)} to ${fixed(t.kwh.high, 3)})`);
-  say(`Emissions, kg CO2e: ${fixed(t.kg_co2e.central, 3)} (${fixed(t.kg_co2e.low, 3)} to ${fixed(t.kg_co2e.high, 3)}); AI factors ${summary.factors_version}`);
+  say(`Emissions, kg CO2e: ${fixed(t.kg_co2e.central, 3)} (${fixed(t.kg_co2e.low, 3)} to ${fixed(t.kg_co2e.high, 3)}); AI factors ${summary.factors_version}, grid ${summary.grid_id}`);
+  unplacedNote(summary, say);
+}
+
+function unplacedNote(summary, say) {
+  if (summary?.unplaced_models?.length) say(`No model class matches: ${summary.unplaced_models.join(", ")}. These models take the frontier class. To place one, add modelClasses to the ai-use source (docs/extending.md).`);
 }
 
 async function collect(opts, say) {
@@ -132,7 +137,7 @@ async function saveCalls(found, report, project, opts, say) {
   const ai = sourceOptions(project, "ai-use") ?? {};
   const dir = resolve(opts.dir && opts.dir !== true ? String(opts.dir) : join(project.baseDir, ai.dir ?? "data/ai-use"));
   const { added, file } = await writeRecords(found, { dir, label: opts.label ?? hostname() });
-  const factors = await loadAiFactors(ai.factors ? resolve(project.baseDir, ai.factors) : null, ai.modelClasses);
+  const factors = await loadAiFactors(ai.factors ? resolve(project.baseDir, ai.factors) : null, ai.modelClasses, ai.region);
   const summary = summarize(dedupeCalls(await readJsonlDir(join(dir, "requests"))), factors);
   printFound(report, say);
   say(`New records: ${n(added)}. Total in the AI use directory: ${n(summary.total.calls)} records, ${n(summary.total.tokens)} tokens.`);
@@ -302,6 +307,7 @@ async function report(opts, say) {
   if (pub.equivalents) say(pub.equivalents);
   const ai = pub.info.ai_use;
   if (ai?.model_requests) say(`AI use: ${n(ai.model_requests)} model requests, ${n(ai.tokens)} tokens.`);
+  unplacedNote(r.details?.ai_use?.summary, say);
 }
 
 export async function main(argv, say = console.log) {
