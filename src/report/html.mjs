@@ -1,6 +1,7 @@
 // A self-contained HTML page from the public report (publicReport in build.mjs). It uses only
 // the shown, rounded figures, so it can be published as it is. Restyle it through the CSS
 // variables at the top of the page, or build your own page from the JSON.
+import { kwhDigits } from "./series.mjs";
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const fmt = (n, d) => n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -67,7 +68,8 @@ export function renderHtml(pub, { title = null, intro = null } = {}) {
     .filter((m) => m.total > 0)
     .map((m) => `<tr><th scope="row">${monthName(m.month)}</th>${pub.sources.map((s) => `<td>${kg(m.values[s], m.digits[s])}</td>`).join("")}<td>${kg(m.total)}</td></tr>`)
     .join("");
-  const ai = pub.info?.ai_use?.model_requests ? pub.info.ai_use : null;
+  const ai = Object.values(pub.info ?? {}).find((i) => i?.model_requests) ?? null;
+  const kd = ai ? kwhDigits(ai.kwh.central) : 0;
   const factorText = Object.entries(pub.factors ?? {}).map(([k, v]) => `${esc(k)} ${esc(v)}`).join(", ");
   return `<!DOCTYPE html>
 <html lang="en">
@@ -129,7 +131,7 @@ ${yearChart(pub, colors)}
 <tbody>${monthRows}</tbody>
 </table></div>
 ${ai ? `<h2>AI Use</h2>
-<p>AI use was ${fmt(ai.model_requests, 0)} model requests, ${fmt(ai.tokens, 0)} tokens and ${fmt(ai.kwh.central, 3)} kWh of data center electricity (range ${fmt(ai.kwh.low, 3)} to ${fmt(ai.kwh.high, 3)}).${aiParts(ai)}</p>
+<p>AI use was ${fmt(ai.model_requests, 0)} model ${ai.model_requests === 1 ? "request" : "requests"}, ${fmt(ai.tokens, 0)} tokens and ${fmt(ai.kwh.central, kd)} kWh of data center electricity (range ${fmt(ai.kwh.low, kd)} to ${fmt(ai.kwh.high, kd)}).${aiParts(ai)}</p>
 <p class="muted">No AI company publishes the measured energy of its models. This report gives each model the published factors of a class of measured open models (<a href="https://doi.org/10.1016/j.spc.2026.11.003">Llopis-Garcia 2026</a>).</p>` : ""}
 ${factorText ? `<p class="muted">Factor versions: ${factorText}.</p>` : ""}
 <p class="muted">Each range comes from the low and high factor of its source. Year and month figures are rounded so that they add up to the totals shown. This page was made with emissions-tracker.</p>

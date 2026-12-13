@@ -17,6 +17,7 @@ import { mergeRepoClaude, mergeRepoGeminiEnv, readJsonFile, readText, setupMachi
 import { endpoints, loadMachineConfig, loadProjectConfig, machineHome, sourceOptions, tokenFor, withSourceOptions, withheldNotice } from "../src/config.mjs";
 import { buildReport, publicReport } from "../src/report/build.mjs";
 import { renderHtml } from "../src/report/html.mjs";
+import { kwhDigits } from "../src/report/series.mjs";
 import { startServer } from "../src/collector/node-server.mjs";
 import { BUILTIN_SOURCES, checkOptions } from "../src/sources/index.mjs";
 import { readJsonlDir } from "../src/util/files.mjs";
@@ -88,6 +89,7 @@ export function parseArgs(argv) {
 }
 
 const n = (x) => x.toLocaleString("en-US");
+const count = (x, one, many) => `${n(x)} ${x === 1 ? one : many}`;
 const fixed = (x, d) => x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 
 async function context(opts, cwd = process.cwd(), env = process.env) {
@@ -118,7 +120,8 @@ function printFound(report, say) {
 
 function printTotals(summary, say) {
   const t = summary.total;
-  say(`Electricity, kWh: ${fixed(t.kwh.central, 3)} (${fixed(t.kwh.low, 3)} to ${fixed(t.kwh.high, 3)})`);
+  const kd = kwhDigits(t.kwh.central);
+  say(`Electricity, kWh: ${fixed(t.kwh.central, kd)} (${fixed(t.kwh.low, kd)} to ${fixed(t.kwh.high, kd)})`);
   say(`Emissions, kg CO2e: ${fixed(t.kg_co2e.central, 3)} (${fixed(t.kg_co2e.low, 3)} to ${fixed(t.kg_co2e.high, 3)}); AI factors ${summary.factors_version}, grid ${summary.grid_id}`);
   unplacedNote(summary, say);
 }
@@ -154,7 +157,7 @@ async function saveCalls(found, report, project, opts, say, match) {
   if (!written) return say("No records, so no file was written.");
   const factors = await loadAiFactors(ai.factors ? resolve(project.baseDir, ai.factors) : null, ai.modelClasses, ai.region);
   const summary = summarize(dedupeCalls(await readJsonlDir(join(dir, "requests"))), factors);
-  say(`New records: ${n(added)}. Total in the AI use directory: ${n(summary.total.calls)} records, ${n(summary.total.tokens)} tokens.`);
+  say(`New records: ${n(added)}. Total in the AI use directory: ${count(summary.total.calls, "record", "records")}, ${n(summary.total.tokens)} tokens.`);
   say(`Wrote ${file}`);
   printTotals(summary, say);
   if (project.sources && !sourceOptions(project, "ai-use") && !named) say(`The settings list no "ai-use" source, so \`report\` does not read ${dir}. Add { "module": "ai-use", "dir": "..." } to "sources", or give --dir.`);
@@ -339,7 +342,7 @@ async function report(opts, say) {
   }
   // The note goes to the screen, so it stays out of JSON on standard output.
   if (opts.json === "-" || opts.json === true) return;
-  if (opts.json || opts.html) return unplacedNote(r.details?.ai_use?.summary, say);
+  if (opts.json || opts.html) return Object.values(r.details ?? {}).forEach((d) => unplacedNote(d?.summary, say));
   if (!pub.sources.length) return say(`No emissions recorded up to ${pub.as_of}.`);
   const t = pub.totals;
   const d = (x) => (x < 10 ? 2 : x < 100 ? 1 : 0);
@@ -350,9 +353,11 @@ async function report(opts, say) {
   if (t.all) say(`  Total: ${kg(t.all.shown)}${range(t.all)}`);
   for (const y of pub.years) say(`  ${y.year}: ${kg(y.total)}`);
   if (pub.equivalents) say(pub.equivalents);
-  const ai = pub.info.ai_use;
-  if (ai?.model_requests) say(`AI use: ${n(ai.model_requests)} model requests, ${n(ai.tokens)} tokens.`);
-  unplacedNote(r.details?.ai_use?.summary, say);
+  // Each source that publishes model requests, whatever its key.
+  for (const ai of Object.values(pub.info ?? {})) {
+    if (ai?.model_requests) say(`AI use: ${count(ai.model_requests, "model request", "model requests")}, ${n(ai.tokens)} tokens.`);
+  }
+  for (const d of Object.values(r.details ?? {})) unplacedNote(d?.summary, say);
 }
 
 export async function main(argv, say = console.log) {

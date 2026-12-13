@@ -241,6 +241,47 @@ test("command line: report names a model that no class pattern matches, until mo
   assert.ok(toFile.some((l) => l.startsWith("No model class matches: my-new-model")), toFile.join("\n"));
 });
 
+test("command line: a request dated after the report date is left out, and one request reads as singular", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-today-"));
+  const lines = [];
+  await main(["report", "--config", join(projectDir, "emissions-tracker.json"), "--today", "2026-01-01", "--json", join(dir, "r.json"), "--html", join(dir, "r.html")], (s) => lines.push(s));
+  const ai = JSON.parse(await readFile(join(dir, "r.json"), "utf8")).info.ai_use;
+  // Only the Opus request of 2025-11-10 counts: 2,906 + 42,455,481 + 81,519,057 + 635,073 tokens. The request of 2026-01-10 is later.
+  assert.equal(ai.model_requests, 1);
+  assert.equal(ai.tokens, 2906 + 42455481 + 81519057 + 635073);
+  assert.match(await readFile(join(dir, "r.html"), "utf8"), /AI use was 1 model request, 124,612,517 tokens/);
+  const printed = [];
+  await main(["report", "--config", join(projectDir, "emissions-tracker.json"), "--today", "2026-01-01"], (s) => printed.push(s));
+  assert.ok(printed.includes("AI use: 1 model request, 124,612,517 tokens."), printed.join("\n"));
+});
+
+test("command line: models named __proto__ and constructor are reported, and do not break the summary", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-proto-"));
+  await mkdir(join(dir, "data", "ai-use", "requests"), { recursive: true });
+  const row = (id, model) => JSON.stringify({ id, request_id: id, ts: "2026-03-01T10:00:00.000Z", model, input: 1000, cache_write: 0, cache_read: 0, output: 500, tool: "__proto__", source: "claude-code" });
+  await writeFile(join(dir, "data", "ai-use", "requests", "a.jsonl"), `${row("a", "__proto__")}\n${row("b", "constructor")}\n`);
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use" }] }));
+  const lines = [];
+  await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--json", join(dir, "r.json")], (s) => lines.push(s));
+  assert.ok(lines.some((l) => l.startsWith("No model class matches: __proto__, constructor.")), lines.join("\n"));
+  const text = await readFile(join(dir, "r.json"), "utf8");
+  assert.equal(JSON.parse(text).info.ai_use.model_requests, 2);
+  assert.ok(!text.includes("__proto__") && !text.includes("constructor"), "model and tool names stay out of the public report");
+});
+
+test("command line: an ai-use source with another key still gives the unmatched-model line and the AI Use section", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-key-"));
+  await mkdir(join(dir, "data", "ai-use", "requests"), { recursive: true });
+  await writeFile(join(dir, "data", "ai-use", "requests", "a.jsonl"), JSON.stringify({ id: "a", request_id: "q1", ts: "2026-03-01T10:00:00.000Z", model: "my-new-model", input: 1000, cache_write: 0, cache_read: 0, output: 500, tool: "claude-code", source: "claude-code" }) + "\n");
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use", key: "ai" }] }));
+  const lines = [];
+  await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13"], (s) => lines.push(s));
+  assert.ok(lines.includes("AI use: 1 model request, 1,500 tokens."), lines.join("\n"));
+  assert.ok(lines.some((l) => l.startsWith("No model class matches: my-new-model")), lines.join("\n"));
+  await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--html", join(dir, "r.html")], () => {});
+  assert.match(await readFile(join(dir, "r.html"), "utf8"), /<h2>AI Use<\/h2>/);
+});
+
 test("command line: report stops on an option that a built-in source does not accept", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-opt-"));
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "air-travel", path: "data/travel.json" }] }));

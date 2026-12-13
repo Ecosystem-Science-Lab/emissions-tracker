@@ -6,7 +6,7 @@ Each figure is an estimate. No AI company publishes the measured energy or emiss
 
 ## Recorded Data
 
-For each request to a model, the agent reports the number of tokens that the model processed, in four types: fresh input, cache write, cache read and output. Output includes the reasoning tokens that the model writes. Each stored record contains those counts with the time, the model, the tool, a session ID and a request ID. It contains no prompts, responses or file names. [agents.md](agents.md) describes how the package reads each agent's counts and counts each request once.
+For each request to a model, the agent reports the number of tokens that the model processed, in four types: fresh input, cache write, cache read and output. Output includes the reasoning tokens that the model writes. Each stored record contains those counts with the time, the model, the tool, a session ID and a request ID. It contains no prompts, responses or file names. [agents.md](agents.md) describes how the package reads each agent's counts and counts each request once. A request dated after the report date (`--today`) is left out, as a flight or an entry dated after it is.
 
 ## Calculation
 

@@ -4,6 +4,7 @@
 //          liveStore (a collector store directory), factors (a copy of factors/ai-energy.json),
 //          modelClasses (extra model classes, checked before the factor file's),
 //          region (the grid of the data center, when the provider guarantees one), label, key.
+// A request dated after the report date (the context's `today`) is left out.
 // Public figures (info): requests, tokens, kWh, the four parts in kg CO2e and as whole percents
 // (kg_co2e_share_percent, from the unrounded parts), the grid with its year, and the number of
 // requests whose model no pattern matches.
@@ -33,10 +34,12 @@ function sharePercent(parts) {
 export default {
   name: "ai-use",
   options: ["dir", "liveStore", "factors", "modelClasses", "region"],
-  async load({ options, resolve }) {
+  async load({ options, resolve, today }) {
     const factors = await loadAiFactors(resolve(options.factors), options.modelClasses, options.region);
     const { rows, live } = await readAiRows({ dir: resolve(options.dir ?? "data/ai-use"), liveStore: resolve(options.liveStore) });
-    const s = summarize(dedupeCalls(rows), factors);
+    // A request dated after the report date is left out, like a flight or an entry dated after it.
+    const counted = dedupeCalls(rows).filter((c) => !(typeof c.ts === "string" && c.ts.slice(0, 10) > today));
+    const s = summarize(counted, factors);
     const months = Object.fromEntries(Object.entries(s.by_month).filter(([m]) => m !== "unknown").map(([m, r]) => [m, r.kg_co2e]));
     return [
       {

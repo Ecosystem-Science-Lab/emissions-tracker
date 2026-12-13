@@ -70,7 +70,8 @@ const finish = (row) => ({
  */
 export function summarize(calls, factors) {
   const total = blank();
-  const groups = { by_day: {}, by_month: {}, by_hour: {}, by_model: {}, by_class: {}, by_tool: {} };
+  // Groups have no prototype, so a model or tool named "__proto__" or "constructor" is an ordinary key.
+  const groups = Object.fromEntries(["by_day", "by_month", "by_hour", "by_model", "by_class", "by_tool"].map((g) => [g, Object.create(null)]));
   const unplaced = new Set();
   let first = null;
   let last = null;

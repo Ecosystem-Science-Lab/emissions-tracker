@@ -44,6 +44,9 @@ export function monthlySeries(sources, endMonth) {
 /** Decimal places shown for a value of this size: two below 10, one below 100, none from 100. */
 export const digitsFor = (n) => (n < 10 ? 2 : n < 100 ? 1 : 0);
 
+/** Decimal places for a figure in kWh: 3 below 10 kWh, 1 below 100 kWh, 0 from 100 kWh. */
+export const kwhDigits = (n) => (n < 10 ? 3 : n < 100 ? 1 : 0);
+
 /** `n` rounded to `digits` decimal places. */
 export const roundTo = (n, digits) => Math.round(n * 10 ** digits) / 10 ** digits;
 const cents = (n) => Math.round(n * 100) / 100;
