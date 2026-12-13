@@ -146,7 +146,7 @@ Use [examples/deploy/](examples/deploy/). The person runs `setup-server.sh` on t
 
 Add a `file` exporter for logs in JSON, then a script that converts the files with `otlpToCalls` and writes them to the `requests` folder of the AI use directory.
 
-**Done when** `emissions-tracker report` counts the model requests of a converted file.
+**Done when** the Collector writes a file for a test log record, and the script converts that file with no error. The check with a real request is at the end of [Each Person's Machine](#each-persons-machine-setups-b-c-and-d), because it needs the machine setup and the project tag.
 
 ### Project Tag (Setups B, C and D)
 
@@ -184,7 +184,10 @@ This command changes files in the person's home directory, so give it to each pe
 emissions-tracker setup --endpoint https://<their-host>/<collector-path> --match my-project
 ```
 
-**Done when** the person reports that the command passed its token check and that, after one prompt in a new session in the tagged repository, the collector's log shows `stored 1`.
+**Done when** the person reports that the command passed its token check, and that one prompt in a new session in the tagged repository arrived:
+
+- **Setups B and C:** the collector's log shows `stored 1`.
+- **Setup D:** the exported file contains the request, and `emissions-tracker report` counts it after the script converts the file.
 
 ### Other AI Tools and Models
 
