@@ -1,0 +1,88 @@
+// The collector: receives AI use from coding agents and stores model-request records.
+//
+// Routes, relative to the collector's base URL:
+//   POST /v1/logs      OTLP/HTTP JSON logs from Claude Code, Gemini CLI and Codex telemetry
+//   POST /v1/calls     ledger rows pushed by `emissions-ledger push` (Codex, Antigravity, cloud sessions)
+//   POST /v1/metrics   acknowledged and discarded (Gemini CLI sends them and cannot be told not to)
+//   POST /v1/traces    acknowledged and discarded (same)
+//
+// The handler takes a standard Request and returns a standard Response, so it runs unchanged
+// in Node (see node-server.mjs), Next.js route handlers, Deno, Bun and similar runtimes.
+import { timingSafeEqual } from "node:crypto";
+import { cleanPushedCall } from "../ai/calls.mjs";
+import { otlpToCalls } from "../ai/otlp.mjs";
+
+// A Claude Code batch of 512 events, the exporter's largest, is about 1 MB.
+export const MAX_BYTES = 4 * 1024 * 1024;
+export const MAX_CALLS = 5000;
+
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const empty = (status) => new Response(null, { status });
+
+function authorized(req, token) {
+  const got = Buffer.from(req.headers.get("authorization") ?? "");
+  const want = Buffer.from(`Bearer ${token}`);
+  return got.length === want.length && timingSafeEqual(got, want);
+}
+
+/**
+ * @param {{ token: string | undefined, store: { append(calls: any[]): Promise<number> } | null,
+ *   project: string | string[], attribute?: string, log?: (line: string) => void }} opts
+ *   `project` is the tag a telemetry session must carry to be kept; "*" keeps every session.
+ */
+export function createCollector({ token, store, project, attribute = "project", log = console.log }) {
+  /** The parsed body, or the Response to send when the request cannot be accepted. */
+  async function readBody(req) {
+    if (!token || !store) return { error: json({ error: "The collector has no token or store configured" }, 503) };
+    if (req.method !== "POST") return { error: empty(405) };
+    if (!authorized(req, token)) return { error: empty(401) };
+    if (!(req.headers.get("content-type") ?? "").includes("json")) {
+      return { error: json({ error: "Send JSON. For OTLP, set the exporter protocol to http/json." }, 415) };
+    }
+    const declared = Number(req.headers.get("content-length"));
+    if (Number.isFinite(declared) && declared > MAX_BYTES) return { error: empty(413) };
+    const raw = await req.text();
+    if (Buffer.byteLength(raw) > MAX_BYTES) return { error: empty(413) };
+    try {
+      return { body: JSON.parse(raw) };
+    } catch {
+      return { error: empty(400) };
+    }
+  }
+
+  async function logs(req) {
+    const got = await readBody(req);
+    if (got.error) return got.error;
+    const { calls, skipped } = otlpToCalls(got.body, { project, attribute });
+    const stored = await store.append(calls);
+    if (calls.length || skipped) log(`[emissions-ledger] telemetry: stored ${stored}, left out ${skipped}`);
+    return json({ partialSuccess: {} }); // OTLP success: everything was accepted
+  }
+
+  async function calls(req) {
+    const got = await readBody(req);
+    if (got.error) return got.error;
+    const list = got.body?.calls;
+    if (!Array.isArray(list) || list.length > MAX_CALLS) return json({ error: `Send {"calls": [...]} with at most ${MAX_CALLS} rows` }, 400);
+    const clean = list.map(cleanPushedCall).filter((c) => c !== null);
+    const stored = await store.append(clean);
+    log(`[emissions-ledger] pushed ${list.length}, stored ${stored}, rejected ${list.length - clean.length}`);
+    return json({ received: list.length, accepted: clean.length, stored });
+  }
+
+  async function discard(req) {
+    if (req.method !== "POST") return empty(405);
+    return json({ partialSuccess: {} });
+  }
+
+  /** Route by the end of the path, so the collector can sit under any prefix. */
+  async function handle(req) {
+    const path = new URL(req.url).pathname.replace(/\/+$/, "");
+    if (path.endsWith("/v1/logs")) return logs(req);
+    if (path.endsWith("/v1/calls")) return calls(req);
+    if (path.endsWith("/v1/metrics") || path.endsWith("/v1/traces")) return discard(req);
+    return empty(404);
+  }
+
+  return { handle, logs, calls, metrics: discard, traces: discard };
+}

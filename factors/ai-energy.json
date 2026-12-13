@@ -1,0 +1,99 @@
+{
+  "version": "0.2.0",
+  "date": "2026-12-09",
+  "status": "provisional: third-party estimates, no provider publishes measured energy per token for these models",
+  "wh_per_million_tokens": {
+    "input": 390,
+    "cache_write": 490,
+    "output": 1950,
+    "basis": "Couch 2026, the 100,000-token case of Epoch AI's GPT-4o estimate (40 Wh), split between input and output by the 5:1 API price ratio. Cache write is input plus the 25% price premium. Couch calls these pessimistic and says of the cache factors: 'I have no idea if these are reasonable guesses.' The 1-hour cache write is given the same factor as the 5-minute write; no published basis separates them."
+  },
+  "cache_read_ratio_to_input": {
+    "low": 0.01,
+    "central": 0.1,
+    "high": 0.25,
+    "basis": "Hausfather 2026: central 10% of fresh-input energy (mirrors the price ratio), tested from 1% to 25%. TokWatt 0.1.0 names this ratio as the largest unknown for coding-agent estimates."
+  },
+  "model_classes": [
+    {
+      "class": "small",
+      "match": "(^|[-_ ./(])(haiku|nano|mini|luna|flash|flash-lite|hydrogen)([-_ ./)]|$)",
+      "multiplier": 0.2,
+      "basis": "Models listed at under $8 per million output tokens on 9 December 2026: Claude Haiku, GPT-5 mini and nano, GPT-5.4 mini and nano, GPT-5.6 Luna, Gemini Flash and Flash-Lite, Gemini 4 Hydrogen. The multiplier is the Haiku 4.5 to Opus 4.5 input price ratio (1:5) from Couch's price table. Hausfather footnote 5: smaller models use 'perhaps 5 to 7 times less energy per token'."
+    },
+    {
+      "class": "frontier",
+      "match": "(opus|fable|mythos|-sol([-_ .]|$)|astra|carbon|argon|^gpt-5\\.5([-_ .]|$)|^(gpt|o[0-9])[^ ]*-pro([-_ .]|$))",
+      "multiplier": 1.0,
+      "basis": "Reference class: Opus 4.5 in Couch 2026, listed at $25 per million output tokens. Also models listed at $20 or more on 9 December 2026: later Opus models, Fable and Mythos, GPT-5.5, GPT-5.6 Sol, GPT-6 Sol and Astra, the -pro models, Gemini 4 Carbon, and Gemini 4 Argon, which Google now routes to Carbon. No published factor exists for these; this is an open item."
+    },
+    {
+      "class": "mid",
+      "match": "(sonnet|terra|neon|gemini.*pro|^gpt-|^o[0-9]|codex)",
+      "multiplier": 0.6,
+      "basis": "Models listed at $8 to under $20 per million output tokens on 9 December 2026: Claude Sonnet, GPT-5, GPT-5.1, GPT-5.2, GPT-5.3 Codex, GPT-5.4, GPT-5.6 Terra, o3, Gemini 3.1 Pro, Gemini 4 Neon. The multiplier is the Sonnet 4.5 to Opus 4.5 input price ratio (3:5) from Couch's price table. Assumes energy scales with price, which also reflects each company's strategy."
+    },
+    {
+      "class": "unplaced",
+      "match": ".",
+      "multiplier": 1.0,
+      "basis": "Any model not matched above keeps the reference factors, which errs high."
+    }
+  ],
+  "grid": {
+    "kg_co2e_per_kwh": 0.3497,
+    "basis": "US EPA eGRID2023 (Revision 2, June 2025), US total output emission rate 770.884 lb CO2e/MWh. Location-based. The provider does not disclose which data center serves a request, so a national average is used and time of day is not applied yet."
+  },
+  "boundary": {
+    "included": [
+      "data-center electricity for inference, as far as the underlying per-query estimate includes it"
+    ],
+    "not_verified": [
+      "whether the base estimate includes data-center overhead (PUE) and idle capacity"
+    ],
+    "excluded": [
+      "model training",
+      "hardware manufacture",
+      "network transfer",
+      "the user's own computer",
+      "web search and fetch requests made by the model (counted, not converted)"
+    ]
+  },
+  "sources": [
+    {
+      "id": "COUCH2026",
+      "title": "Electricity use of AI coding agents",
+      "author": "Simon Couch",
+      "date": "2026-01-20",
+      "url": "https://www.simonpcouch.com/blog/2026-01-20-cc-impact/"
+    },
+    {
+      "id": "HAUSFATHER2026",
+      "title": "The real energy use of agentic AI",
+      "author": "Zeke Hausfather",
+      "date": "2026-08",
+      "url": "https://www.theclimatebrink.com/p/the-real-energy-use-of-agentic-ai"
+    },
+    {
+      "id": "TOKWATT",
+      "title": "TokWatt 0.1.0, data/token_factors.csv",
+      "author": "Abderaouf Bahi",
+      "date": "2026-10-25",
+      "url": "https://github.com/AraoufBh/tokwatt"
+    },
+    {
+      "id": "EGRID2023",
+      "title": "eGRID summary data",
+      "author": "US EPA",
+      "date": "2025-06",
+      "url": "https://www.epa.gov/egrid/summary-data"
+    },
+    {
+      "id": "PRICES2026",
+      "title": "API pricing pages of Anthropic, OpenAI and Google (platform.claude.com/docs/en/about-claude/pricing, developers.openai.com/api/docs/pricing, ai.google.dev/gemini-api/docs/pricing)",
+      "author": "Anthropic, OpenAI, Google",
+      "date": "2026-12-09",
+      "url": "https://developers.openai.com/api/docs/pricing"
+    }
+  ]
+}

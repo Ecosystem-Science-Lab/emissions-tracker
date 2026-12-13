@@ -1,0 +1,37 @@
+**What is read, sent, stored and published**
+
+# On Each Machine
+
+`collect`, `push` and `statusline` read the agents' session files, which contain prompts, responses and file contents. They take from them only the time, model, tool, session ID, request ID and token counts of each model request, for projects whose path matches the machine's `match` pattern. The working directory is used to apply the pattern and is not written to the ledger or sent.
+
+# Sent to the Collector
+
+- **Claude Code telemetry** carries the account email and account IDs, the session ID, and the model, token counts and request ID. Prompt text is sent as `<REDACTED>` unless `OTEL_LOG_USER_PROMPTS` is set.
+- **Gemini CLI telemetry** carries the session ID, model, token counts and an install ID. Gemini also sends a `gen_ai.client.inference.operation.details` event that can include the system prompt, with local paths, even with prompt logging off.
+- **Pushed rows** (Codex, Antigravity, and anything sent with `push`) carry only ledger fields. The collector drops any other field.
+
+The collector reads every event in memory, keeps the model-request events that carry the project tag, and discards everything else without writing it. Send telemetry only to a collector you control, over HTTPS.
+
+# Stored
+
+The ledger files and the collector store hold, per model request: time, model, tool, session ID, request or response ID, and token counts. No prompt, response, file name, account email or path.
+
+The travel ledger holds whatever you enter: dates, airports, purposes. Keep it in a private repository if where and when you travel should stay private. The report needs it to build the monthly figures, but publishes none of its details.
+
+# Published
+
+`publicReport` (and so `report --json`, `report --html`, and the collector's `/report`) contains only:
+
+- totals per source, per year and per month, rounded as described in [method-other.md](method-other.md), with their ranges;
+- the equivalents sentence;
+- the number of AI model requests, the token total and the electricity total;
+- the factor versions.
+
+It contains no trip, leg, airport, country, purpose, date within a month, model name, session, request ID or hour. The tests in `test/report.test.mjs` check this against a fixture ledger.
+
+Two limits remain, and you should decide whether they matter for you:
+
+- **Months.** A month with air travel shows that a flight happened that month, and its rounded size. Rounded to whole kilograms, a month's figure no longer gives an exact distance, but a large month still says "a long flight". If even the month should stay private, publish years only: build your page from `years` and leave out `months`.
+- **Hourly totals.** `summarize` computes AI use by hour for your own analysis (for example of grid timing). Hourly totals show working hours, so keep them off public pages. `publicReport` leaves them out.
+
+Enter trips after they are taken. A leg entered ahead of time appears on the day of the flight, which tells anyone who checks the page from day to day when you flew.

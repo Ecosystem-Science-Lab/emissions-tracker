@@ -1,0 +1,20 @@
+{
+  "entries": [
+    {
+      "date": "2026-07-28",
+      "category": "Hotel nights",
+      "description": "Field campaign lodging",
+      "quantity": 24,
+      "unit": "room-night",
+      "kg_co2e_per_unit": 10.4,
+      "factor_source": "Replace with the factor you use, and cite it here"
+    },
+    {
+      "date": "2026-03-01",
+      "category": "Shipping",
+      "description": "Instrument shipment",
+      "kg_co2e": { "low": 30, "central": 41.3, "high": 55 },
+      "factor_source": "Carrier's emissions statement"
+    }
+  ]
+}

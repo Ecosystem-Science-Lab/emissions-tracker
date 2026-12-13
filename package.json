@@ -1,0 +1,21 @@
+{
+  "name": "emissions-ledger",
+  "version": "0.1.0",
+  "description": "Record an organization's AI use and business travel, convert them to greenhouse gas emissions, and publish the totals.",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "bin": { "emissions-ledger": "bin/emissions-ledger.mjs" },
+  "exports": {
+    ".": "./src/index.mjs",
+    "./collector": "./src/collector/index.mjs",
+    "./factors/*": "./factors/*"
+  },
+  "files": ["bin", "src", "factors", "docs", "examples", "README.md", "LICENSE"],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "airports:update": "node scripts/update-airports.mjs"
+  },
+  "keywords": ["emissions", "carbon", "ghg", "ai", "llm", "tokens", "opentelemetry", "travel", "flights"],
+  "repository": { "type": "git", "url": "https://github.com/Ecosystem-Science-Lab/emissions-ledger.git" }
+}

@@ -1,0 +1,34 @@
+{
+  "trips": [
+    {
+      "id": "2026-04-conference",
+      "purpose": "Annual conference",
+      "travellers": 1,
+      "legs": [
+        { "date": "2026-04-12", "from": "DEN", "to": "AMS", "cabin": "economy" },
+        { "date": "2026-04-18", "from": "AMS", "to": "DEN", "cabin": "economy" }
+      ]
+    },
+    {
+      "id": "2026-07-fieldwork",
+      "purpose": "Field campaign",
+      "travellers": 3,
+      "legs": [
+        { "date": "2026-07-02", "from": "DEN", "to": "MIA", "cabin": "economy" },
+        { "date": "2026-07-02", "from": "MIA", "to": "XST", "cabin": "economy" },
+        { "date": "2026-07-28", "from": "XST", "to": "MIA", "cabin": "economy" },
+        { "date": "2026-07-29", "from": "MIA", "to": "DEN", "cabin": "economy" }
+      ],
+      "left_out": "Rental vehicle at the field site"
+    },
+    {
+      "id": "2026-09-charter",
+      "purpose": "Charter flight to a site without an airport code",
+      "travellers": 2,
+      "legs": [{ "date": "2026-09-05", "distance_km": 310, "cabin": "economy" }]
+    }
+  ],
+  "airports": {
+    "XST": { "name": "Example field station airstrip", "country": "CR", "lat": 10.43, "lon": -84.01 }
+  }
+}

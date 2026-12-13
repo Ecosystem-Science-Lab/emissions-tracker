@@ -1,0 +1,7 @@
+{
+  "name": "Example Lab",
+  "match": "my-project",
+  "aiLedgerDir": "data/ai-use",
+  "travelLedger": "data/travel.json",
+  "otherLedger": "data/other.json"
+}

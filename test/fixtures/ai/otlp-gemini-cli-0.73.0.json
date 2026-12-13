@@ -1,0 +1,307 @@
+{
+ "resourceLogs": [
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "project",
+      "value": {
+       "stringValue": "my-project"
+      }
+     },
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "gemini-cli"
+      }
+     },
+     {
+      "key": "service.version",
+      "value": {
+       "stringValue": "v22.23.5"
+      }
+     },
+     {
+      "key": "session.id",
+      "value": {
+       "stringValue": "4dff682b-d57a-4942-85c0-7c828d794ed8"
+      }
+     }
+    ],
+    "droppedAttributesCount": 0
+   },
+   "scopeLogs": [
+    {
+     "scope": {
+      "name": "gemini-cli"
+     },
+     "logRecords": [
+      {
+       "timeUnixNano": "1796833400691000000",
+       "observedTimeUnixNano": "1796833400691000000",
+       "body": {
+        "stringValue": "User prompt. Length: 8."
+       },
+       "attributes": [
+        {
+         "key": "session.id",
+         "value": {
+          "stringValue": "4dff682b-d57a-4942-85c0-7c828d794ed8"
+         }
+        },
+        {
+         "key": "interactive",
+         "value": {
+          "boolValue": false
+         }
+        },
+        {
+         "key": "auth_type",
+         "value": {
+          "stringValue": "gemini-api-key"
+         }
+        },
+        {
+         "key": "event.name",
+         "value": {
+          "stringValue": "gemini_cli.user_prompt"
+         }
+        },
+        {
+         "key": "event.timestamp",
+         "value": {
+          "stringValue": "2026-12-09T16:23:20.690Z"
+         }
+        },
+        {
+         "key": "prompt_length",
+         "value": {
+          "intValue": 8
+         }
+        },
+        {
+         "key": "prompt_id",
+         "value": {
+          "stringValue": "4dff682b-d57a-4942-85c0-7c828d794ed8"
+         }
+        }
+       ],
+       "droppedAttributesCount": 0
+      },
+      {
+       "timeUnixNano": "1796833400707000000",
+       "observedTimeUnixNano": "1796833400707000000",
+       "body": {
+        "stringValue": "API request to gemini-2.5-flash."
+       },
+       "attributes": [
+        {
+         "key": "session.id",
+         "value": {
+          "stringValue": "4dff682b-d57a-4942-85c0-7c828d794ed8"
+         }
+        },
+        {
+         "key": "interactive",
+         "value": {
+          "boolValue": false
+         }
+        },
+        {
+         "key": "auth_type",
+         "value": {
+          "stringValue": "gemini-api-key"
+         }
+        },
+        {
+         "key": "event.name",
+         "value": {
+          "stringValue": "gemini_cli.api_request"
+         }
+        },
+        {
+         "key": "event.timestamp",
+         "value": {
+          "stringValue": "2026-12-09T16:23:20.706Z"
+         }
+        },
+        {
+         "key": "model",
+         "value": {
+          "stringValue": "gemini-2.5-flash"
+         }
+        },
+        {
+         "key": "prompt_id",
+         "value": {
+          "stringValue": "4dff682b-d57a-4942-85c0-7c828d794ed8"
+         }
+        },
+        {
+         "key": "role",
+         "value": {
+          "stringValue": "main"
+         }
+        }
+       ],
+       "droppedAttributesCount": 0,
+       "flags": 1,
+       "traceId": "eaa7a247a0ec44c2562d5e38732add0b",
+       "spanId": "e207f7892b436f47"
+      },
+      {
+       "timeUnixNano": "1796833400752000000",
+       "observedTimeUnixNano": "1796833400752000000",
+       "body": {
+        "stringValue": "API response from gemini-2.5-flash. Status: 200. Duration: 45ms."
+       },
+       "attributes": [
+        {
+         "key": "session.id",
+         "value": {
+          "stringValue": "4dff682b-d57a-4942-85c0-7c828d794ed8"
+         }
+        },
+        {
+         "key": "interactive",
+         "value": {
+          "boolValue": false
+         }
+        },
+        {
+         "key": "auth_type",
+         "value": {
+          "stringValue": "gemini-api-key"
+         }
+        },
+        {
+         "key": "event.name",
+         "value": {
+          "stringValue": "gemini_cli.api_response"
+         }
+        },
+        {
+         "key": "event.timestamp",
+         "value": {
+          "stringValue": "2026-12-09T16:23:20.751Z"
+         }
+        },
+        {
+         "key": "model",
+         "value": {
+          "stringValue": "gemini-2.5-flash"
+         }
+        },
+        {
+         "key": "duration_ms",
+         "value": {
+          "intValue": 45
+         }
+        },
+        {
+         "key": "input_token_count",
+         "value": {
+          "intValue": 5001
+         }
+        },
+        {
+         "key": "output_token_count",
+         "value": {
+          "intValue": 40
+         }
+        },
+        {
+         "key": "cached_content_token_count",
+         "value": {
+          "intValue": 3000
+         }
+        },
+        {
+         "key": "thoughts_token_count",
+         "value": {
+          "intValue": 60
+         }
+        },
+        {
+         "key": "tool_token_count",
+         "value": {
+          "intValue": 0
+         }
+        },
+        {
+         "key": "total_token_count",
+         "value": {
+          "intValue": 5101
+         }
+        },
+        {
+         "key": "prompt_id",
+         "value": {
+          "stringValue": "4dff682b-d57a-4942-85c0-7c828d794ed8"
+         }
+        },
+        {
+         "key": "status_code",
+         "value": {
+          "intValue": 200
+         }
+        },
+        {
+         "key": "finish_reasons",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "stop"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "role",
+         "value": {
+          "stringValue": "main"
+         }
+        },
+        {
+         "key": "http.status_code",
+         "value": {
+          "intValue": 200
+         }
+        }
+       ],
+       "droppedAttributesCount": 0
+      },
+      {
+       "timeUnixNano": "1796833400751000000",
+       "body": {
+        "stringValue": "GenAI operation details from gemini-2.5-flash. Status: 200. Duration: 9ms."
+       },
+       "attributes": [
+        {
+         "key": "event.name",
+         "value": {
+          "stringValue": "gen_ai.client.inference.operation.details"
+         }
+        },
+        {
+         "key": "gen_ai.usage.input_tokens",
+         "value": {
+          "intValue": 5001
+         }
+        },
+        {
+         "key": "gen_ai.usage.output_tokens",
+         "value": {
+          "intValue": 40
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

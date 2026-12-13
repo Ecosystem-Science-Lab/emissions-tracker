@@ -1,0 +1,37 @@
+{
+  "version": "0.1.0",
+  "date": "2026-12-09",
+  "source": "UK DESNZ greenhouse gas conversion factors for company reporting, 2026",
+  "url": "https://www.gov.uk/government/publications/greenhouse-gas-reporting-conversion-factors-2026",
+  "category": "International, to/from non-UK",
+  "unit": "kg CO2e per passenger-km of great circle distance",
+  "basis": "UK Department for Energy Security and Net Zero, 2026 greenhouse gas conversion factors for company reporting (flat format, revised). Business travel- air and WTT- business travel- air, 'International, to/from non-UK'. The factors already include DESNZ's 8% uplift on great circle distance for indirect routes and delays (methodology paper, 8.37-8.38), so legs are measured airport to airport on a great circle. 'With RF' adds DESNZ's indicative multiplier for non-CO2 effects (contrails, water vapour, NOx). WTT is the extraction, refining and transport of the fuel.",
+  "classes": {
+    "economy": {
+      "with_rf": 0.10916,
+      "without_rf": 0.06449,
+      "wtt": 0.01656
+    },
+    "premium_economy": {
+      "with_rf": 0.17465,
+      "without_rf": 0.10318,
+      "wtt": 0.02649
+    },
+    "business": {
+      "with_rf": 0.31656,
+      "without_rf": 0.18701,
+      "wtt": 0.04802
+    },
+    "first": {
+      "with_rf": 0.43663,
+      "without_rf": 0.25794,
+      "wtt": 0.06623
+    }
+  },
+  "scenarios": {
+    "low": "without RF, plus WTT",
+    "central": "with RF, plus WTT (DESNZ's recommended basis for reporting flights)",
+    "high": "same as central; no higher published multiplier is applied"
+  },
+  "earth_radius_km": 6371.0088
+}

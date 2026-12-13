@@ -1,0 +1,31 @@
+{
+  "trips": [
+    {
+      "id": "2025-09-conference",
+      "purpose": "Fixture conference",
+      "travellers": 1,
+      "legs": [
+        { "date": "2025-09-14", "from": "JFK", "to": "LHR", "cabin": "economy", "flight": "ZZ101" },
+        { "date": "2025-10-02", "from": "LHR", "to": "JFK", "cabin": "economy", "flight": "ZZ102" }
+      ]
+    },
+    {
+      "id": "2026-02-field",
+      "purpose": "Fixture field visit",
+      "travellers": 2,
+      "legs": [
+        { "date": "2026-02-03", "from": "GRU", "to": "XFS", "cabin": "economy", "flight": "ZZ201" },
+        { "date": "2026-02-20", "from": "XFS", "to": "GRU", "cabin": "business", "flight": "ZZ202" }
+      ]
+    },
+    {
+      "id": "2026-12-future",
+      "purpose": "Fixture trip not yet taken",
+      "travellers": 1,
+      "legs": [{ "date": "2026-12-30", "from": "JFK", "to": "NRT", "cabin": "economy" }]
+    }
+  ],
+  "airports": {
+    "XFS": { "name": "Fixture field station airstrip", "country": "BR", "lat": -3.1, "lon": -60.0 }
+  }
+}

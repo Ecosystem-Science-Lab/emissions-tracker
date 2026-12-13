@@ -1,0 +1,281 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { cp, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { cleanPushedCall, dedupeCalls, toolOf } from "../src/ai/calls.mjs";
+import { otlpToCalls } from "../src/ai/otlp.mjs";
+import { callWh, classify, summarize } from "../src/ai/energy.mjs";
+import { collectCalls, unloggedCalls } from "../src/ai/readers/claude-code.mjs";
+import { collectCodex, parseRollout } from "../src/ai/readers/codex.mjs";
+import { collectGemini } from "../src/ai/readers/gemini-cli.mjs";
+import { collectAntigravity, usageLine } from "../src/ai/readers/antigravity.mjs";
+import { gather, pushCalls, writeLedger } from "../src/ai/collect.mjs";
+import { loadAiFactors } from "../src/report/build.mjs";
+import { parseArgs } from "../bin/emissions-ledger.mjs";
+
+const fx = (...p) => fileURLToPath(new URL(join("fixtures", "ai", ...p), import.meta.url));
+const projects = fx("projects");
+const factors = await loadAiFactors();
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
+const match = /my-project/i;
+
+async function runCollector(projectsDir, dir) {
+  const { found } = await gather({ match, tools: ["claude"], paths: { claudeProjects: projectsDir } });
+  const { added, file } = await writeLedger(found, { dir, label: "test" });
+  const rows = (await readFile(file, "utf8")).trim().split("\n").map((l) => JSON.parse(l));
+  return { added, file, rows, summary: summarize(dedupeCalls(rows), factors) };
+}
+
+test("Claude Code: each model call is counted once, subagents included, other projects excluded", async () => {
+  const { calls } = await collectCalls(projects, match);
+  assert.deepEqual([...calls.keys()].sort(), ["msg_A", "msg_B", "msg_C"]);
+  const a = calls.get("msg_A"); // logged as four lines that repeat the same usage
+  assert.deepEqual([a.input, a.cache_write, a.cache_write_1h, a.cache_read, a.output, a.web_search], [1000, 2000, 2000, 100000, 500, 1]);
+  assert.equal(calls.get("msg_C").agent, "agent1");
+});
+
+test("Claude Code: tokens in the session total that are missing from the logs are recovered", async () => {
+  const { calls } = await collectCalls(projects, match);
+  const gaps = await unloggedCalls(projects, match, calls);
+  // Opus matches its logged call. Haiku is short by 300 input and 40 output tokens.
+  assert.equal(gaps.length, 1);
+  assert.deepEqual([gaps[0].model, gaps[0].input, gaps[0].output, gaps[0].cache_read, gaps[0].unlogged], ["claude-haiku-5-5", 300, 40, 0, true]);
+});
+
+test("energy: model classes follow the factor file", () => {
+  const cls = (m) => classify(m, factors).class;
+  assert.deepEqual(
+    ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex", "gemini-3.1-pro-preview", "gemini-3-flash-preview", "gemini-4-carbon", "Gemini 4 Argon (Medium)", "Gemini 3.6 Flash", "unknown-model"].map(cls),
+    ["frontier", "frontier", "mid", "small", "frontier", "mid", "small", "mid", "mid", "small", "frontier", "frontier", "small", "unplaced"],
+  );
+});
+
+test("energy: one call matches a hand calculation", () => {
+  const wh = callWh({ model: "claude-opus-5-5", input: 1000, cache_write: 2000, cache_read: 100000, output: 500 }, factors);
+  // fresh 0.39 + write 0.98 + output 0.975 = 2.345 Wh; 100,000 cache-read tokens at 3.9, 39 and 97.5 Wh per million
+  near(wh.low, 2.345 + 0.39);
+  near(wh.central, 2.345 + 3.9);
+  near(wh.high, 2.345 + 9.75);
+  const small = callWh({ model: "claude-haiku-5-5", input: 5000, cache_write: 0, cache_read: 0, output: 1000 }, factors);
+  near(small.central, (1.95 + 1.95) * 0.2);
+});
+
+test("energy: the summary groups by UTC day and month and applies the grid factor", async () => {
+  const { calls } = await collectCalls(projects, match);
+  const s = summarize(calls.values(), factors);
+  assert.deepEqual(Object.keys(s.by_day), ["2026-11-30", "2026-12-01"]);
+  assert.deepEqual(Object.keys(s.by_month), ["2026-11", "2026-12"]);
+  assert.equal(s.total.calls, 3);
+  assert.equal(s.total.tokens, 103500 + 50210 + 6000);
+  const wh = 6.245 + (0.0039 + 1.95 + 0.39) * 0.6 + 0.78;
+  near(s.total.kwh.central, wh / 1000);
+  near(s.total.kg_co2e.central, (wh / 1000) * factors.grid.kg_co2e_per_kwh);
+  assert.ok(s.total.kwh.low < s.total.kwh.central && s.total.kwh.central < s.total.kwh.high);
+});
+
+test("ledger: a second run adds nothing, and no working directory is stored", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-"));
+  const first = await runCollector(projects, dir);
+  const second = await runCollector(projects, dir);
+  assert.equal(first.added, 4); // three logged calls and one shortfall record
+  assert.equal(second.added, 0);
+  assert.deepEqual(second.summary.total, first.summary.total);
+  assert.ok(!(await readFile(first.file, "utf8")).includes("/home/dev"));
+});
+
+test("ledger: a shortfall is recomputed on each run, not kept at its largest", async () => {
+  const work = await mkdtemp(join(tmpdir(), "el-short-"));
+  const proj = join(work, "projects");
+  await cp(projects, proj, { recursive: true });
+  const dir = join(work, "data");
+  const first = await runCollector(proj, dir);
+  const gap = first.rows.find((r) => r.unlogged);
+  assert.ok(gap, "the fixture has a shortfall");
+  // The call behind the shortfall is logged later.
+  const file = join(proj, "-home-dev-code-my-project", "sess1.jsonl");
+  const line = {
+    type: "assistant", requestId: "req_late", timestamp: "2026-11-30T23:59:59.000Z", sessionId: gap.session, cwd: "/home/dev/code/my-project",
+    message: { id: "msg_late", model: gap.model, usage: { input_tokens: gap.input, cache_creation_input_tokens: gap.cache_write, cache_read_input_tokens: gap.cache_read, output_tokens: gap.output } },
+  };
+  await writeFile(file, (await readFile(file, "utf8")) + JSON.stringify(line) + "\n");
+  const second = await runCollector(proj, dir);
+  assert.equal(second.rows.filter((r) => r.unlogged).length, 0, "the old shortfall row is gone");
+  assert.equal(second.summary.total.tokens, first.summary.total.tokens, "the same tokens, now counted once");
+});
+
+/* ---------- Telemetry ---------- */
+
+const attr = (key, v) => ({ key, value: typeof v === "number" ? { intValue: String(v) } : { stringValue: v } });
+const record = (attrs) => ({ timeUnixNano: "1796660000000000000", attributes: Object.entries(attrs).map(([k, v]) => attr(k, v)) });
+const otlp = (resource, records) => ({
+  resourceLogs: [{ resource: { attributes: Object.entries(resource).map(([k, v]) => attr(k, v)) }, scopeLogs: [{ logRecords: records }] }],
+});
+const apiRequest = {
+  "event.name": "api_request", "event.timestamp": "2026-12-02T10:00:00.000Z", model: "claude-opus-5-5",
+  request_id: "req_A", "session.id": "sess1", input_tokens: 1000, output_tokens: 500, cache_read_tokens: 100000, cache_creation_tokens: 2000,
+};
+const P = { project: "my-project" };
+
+test("telemetry: tagged api_request events are kept, and nothing else", () => {
+  const body = otlp({ project: "my-project" }, [
+    record(apiRequest),
+    record({ "event.name": "user_prompt", prompt: "secret text", prompt_length: 11 }),
+    record({ ...apiRequest, request_id: "" }),
+  ]);
+  const { calls, skipped } = otlpToCalls(body, P);
+  assert.equal(calls.length, 1);
+  assert.equal(skipped, 1);
+  assert.deepEqual([calls[0].request_id, calls[0].input, calls[0].cache_write, calls[0].cache_read, calls[0].output, calls[0].ts], ["req_A", 1000, 2000, 100000, 500, "2026-12-02T10:00:00.000Z"]);
+  assert.ok(!JSON.stringify(calls).includes("secret"));
+  assert.equal(otlpToCalls(otlp({ project: "other-project" }, [record(apiRequest)]), P).calls.length, 0);
+  assert.equal(otlpToCalls(otlp({}, [record(apiRequest)]), P).calls.length, 0);
+  assert.equal(otlpToCalls({ nonsense: true }, P).calls.length, 0);
+});
+
+test("telemetry: several project names, a repository attribute, or \"*\" can be accepted", () => {
+  const body = (res) => otlp(res, [record(apiRequest)]);
+  assert.equal(otlpToCalls(body({ project: "b" }), { project: ["a", "b"] }).calls.length, 1);
+  assert.equal(otlpToCalls(body({ "vcs.repository.url.full": "https://example.org/lab/my-project.git" }), P).calls.length, 1);
+  assert.equal(otlpToCalls(body({}), { project: "*" }).calls.length, 1);
+  assert.equal(otlpToCalls(body({ team: "my-project" }), { project: "my-project", attribute: "team" }).calls.length, 1);
+  assert.throws(() => otlpToCalls(body({}), { project: "" }), /needs a project name/);
+});
+
+test("telemetry: a request seen in the logs and in telemetry is counted once", async () => {
+  const { calls } = await collectCalls(projects, match);
+  const logged = [...calls.values()].map((c) => ({ ...c, source: "claude-code" }));
+  const gaps = (await unloggedCalls(projects, match, calls)).map((c) => ({ ...c, source: "claude-code" }));
+  // Telemetry for req_A (msg_A, the session's first call) arrives half a second after its log line.
+  const fromStart = { ...apiRequest, "event.timestamp": "2026-11-30T23:59:58.500Z" };
+  const live = otlpToCalls(otlp(P, [record(fromStart)]), P).calls;
+  const merged = dedupeCalls([...logged, ...gaps, ...live]);
+  // req_A is counted once. The shortfall record is dropped because telemetry covers the whole session.
+  assert.deepEqual(merged.map((c) => c.id).sort(), ["msg_A", "msg_B", "msg_C"]);
+  assert.equal(summarize(merged, factors).total.tokens, 103500 + 50210 + 6000);
+  assert.equal(dedupeCalls([...logged, ...gaps]).length, 4, "without telemetry the shortfall record stays");
+  const late = otlpToCalls(otlp(P, [record({ ...apiRequest, request_id: "req_late" })]), P).calls;
+  assert.ok(dedupeCalls([...logged, ...gaps, ...late]).some((c) => c.unlogged), "telemetry that joined later keeps the shortfall");
+});
+
+test("telemetry: a payload captured from Claude Code 2.1.339 is read correctly", async () => {
+  const body = JSON.parse(await readFile(fx("otlp-claude-code-2.1.339.json"), "utf8"));
+  const { calls, skipped } = otlpToCalls(body, P);
+  assert.equal(skipped, 0);
+  assert.equal(calls.length, 1, "only the api_request event is kept");
+  const [c] = calls;
+  assert.equal(c.request_id, "req_fixture_0001");
+  assert.equal(c.model, "claude-haiku-5-5");
+  assert.deepEqual([c.input, c.cache_write, c.cache_write_1h, c.cache_read, c.output], [2, 17995, 17995, 13958, 158]);
+  assert.equal(c.ts, "2026-12-08T22:17:17.523Z");
+  assert.ok(!JSON.stringify(calls).includes("REDACTED"), "no prompt or response field is stored");
+});
+
+test("telemetry: a bad timestamp in one record does not fail the batch", () => {
+  const noTs = { ...apiRequest };
+  delete noTs["event.timestamp"];
+  const bad = [{ ...record(noTs), timeUnixNano: 1.796e18 }, { ...record({ ...noTs, request_id: "req_B" }), timeUnixNano: "" }, null, record({ ...noTs, request_id: "req_C" })];
+  const { calls } = otlpToCalls(otlp(P, bad), P);
+  assert.deepEqual(calls.map((c) => [c.request_id, c.ts]), [["req_A", null], ["req_B", null], ["req_C", "2026-12-07T16:13:20.000Z"]]);
+});
+
+test("Gemini CLI: telemetry (captured from 0.73.0) and the session file give the same request once", async () => {
+  // 5,001 prompt tokens of which 3,000 cached, 40 output tokens and 60 thinking tokens.
+  const body = JSON.parse(await readFile(fx("otlp-gemini-cli-0.73.0.json"), "utf8"));
+  const { calls: live, skipped } = otlpToCalls(body, P);
+  assert.equal(skipped, 0);
+  assert.equal(live.length, 1, "the operation.details record with the same tokens is not counted");
+  assert.deepEqual([live[0].tool, live[0].model, live[0].input, live[0].cache_read, live[0].output, live[0].thinking], ["gemini-cli", "gemini-2.5-flash", 2001, 3000, 100, 60]);
+  const files = [...(await collectGemini(fx("gemini"), match)).calls.values()];
+  assert.equal(files.length, 1);
+  assert.deepEqual([files[0].session, files[0].input, files[0].cache_read, files[0].output], [live[0].session, 2001, 3000, 100]);
+  assert.equal(dedupeCalls([...files, ...live]).length, 1);
+  assert.equal((await collectGemini(fx("gemini"), /other-project/i)).calls.size, 0);
+});
+
+test("Codex: telemetry (captured from 0.175.0) and the session file give the same request once", async () => {
+  // 9,003 input tokens of which 6,000 cached, 300 output tokens of which 120 reasoning.
+  const body = JSON.parse(await readFile(fx("otlp-codex-0.175.0.json"), "utf8"));
+  const { calls: live } = otlpToCalls(body, P);
+  assert.equal(live.length, 1, "only the response.completed copy with token counts is kept");
+  assert.deepEqual([live[0].tool, live[0].model, live[0].input, live[0].cache_read, live[0].output, live[0].thinking], ["codex", "gpt-5.4", 3003, 6000, 300, 120]);
+  assert.ok(live[0].ts.startsWith("2026-12-09"), "the event time is used, not timeUnixNano 0");
+  const files = [...(await collectCodex(fx("codex"), match)).calls.values()];
+  assert.deepEqual(files.map((c) => [c.id, c.session, c.input, c.cache_read, c.output]), [["codex-resp:resp_mock_3", live[0].session, 3003, 6000, 300]]);
+  assert.equal(dedupeCalls([...files, ...live]).length, 1);
+  assert.equal((await collectCodex(fx("codex"), /other-project/i)).calls.size, 0);
+});
+
+test("Codex: older files without per-response records are counted from the running total", async () => {
+  const dir = fx("codex", "sessions", "2026", "12", "09");
+  const text = await readFile(join(dir, (await readdir(dir))[0]), "utf8");
+  const old = text.split("\n").filter((l) => !l.includes('"token_usage_record"')).join("\n");
+  const tc = old.split("\n").find((l) => l.includes('"token_count"'));
+  const calls = parseRollout(old + "\n" + tc + "\n", match);
+  assert.deepEqual(calls.map((c) => [c.model, c.input, c.cache_read, c.output]), [["gpt-5.4", 3003, 6000, 300]], "a repeated token_count does not count again");
+  const meta = (id) => JSON.stringify({ timestamp: "2026-12-09T10:00:00.000Z", type: "session_meta", payload: { id, cwd: "/home/dev/code/my-project" } });
+  const total = (t, input, out) => JSON.stringify({ timestamp: t, type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { input_tokens: input, cached_input_tokens: 0, output_tokens: out, total_tokens: input + out } } } });
+  const forked = [meta("parent"), total("2026-12-09T10:00:01.000Z", 1000, 10), meta("child"), total("2026-12-09T10:05:00.000Z", 1500, 30)].join("\n");
+  assert.deepEqual(parseRollout(forked, match).map((c) => [c.session, c.input, c.output]), [["child", 500, 20]], "a fork counts only its own use");
+});
+
+test("dedupe: file records are dropped only from the point telemetry covers their session", () => {
+  const base = { model: "gemini-2.5-flash", session: "g1", tool: "gemini-cli", input: 10, cache_write: 0, cache_read: 0, output: 1 };
+  const early = { ...base, id: "f1", keyless: true, ts: "2026-12-09T10:00:00.000Z" };
+  const late = { ...base, id: "f2", keyless: true, ts: "2026-12-09T11:00:00.000Z" };
+  const live = { ...base, id: "t2", source: "gemini-cli-otel", ts: "2026-12-09T11:00:00.100Z" };
+  assert.deepEqual(dedupeCalls([early, late, live]).map((c) => c.id).sort(), ["f1", "t2"]);
+});
+
+test("Antigravity: the status line records each new response once, for matching projects only", async () => {
+  const payload = (conv, dir, input, cr, out) => ({
+    conversation_id: conv, workspace: { project_dir: dir }, model: { id: "Gemini 3.1 Pro (High)" },
+    context_window: { current_usage: { input_tokens: input, output_tokens: out, cache_creation_input_tokens: 0, cache_read_input_tokens: cr } },
+  });
+  const state = {};
+  const first = usageLine(state, payload("c1", "/home/dev/code/my-project", 63382, 20857, 346), match, "2026-12-09T10:00:00.000Z");
+  assert.deepEqual(first, { ts: "2026-12-09T10:00:00.000Z", conversation: "c1", model: "Gemini 3.1 Pro (High)", input: 63382, cache_write: 0, cache_read: 20857, output: 346 });
+  assert.equal(usageLine(state, payload("c1", "/home/dev/code/my-project", 63382, 20857, 346), match), null, "shown again, not recorded again");
+  assert.equal(usageLine(state, payload("c2", "/home/dev/code/other-project", 10, 0, 1), match), null);
+  const file = join(await mkdtemp(join(tmpdir(), "el-agy-")), "antigravity.jsonl");
+  await writeFile(file, JSON.stringify(first) + "\n" + JSON.stringify(first) + "\n");
+  const { calls } = await collectAntigravity(file);
+  assert.deepEqual([...calls.values()].map((c) => [c.tool, c.input, c.cache_read, c.output]), [["antigravity", 63382, 20857, 346]]);
+});
+
+test("push: rows are checked and reduced to ledger fields", () => {
+  const ok = { id: "codex-resp:r1", model: "gpt-5.4", tool: "codex", ts: "2026-12-09T10:00:00.000Z", session: "s", input: 3003, cache_read: 6000, output: 300, keyless: true, cwd: "/home/dev/secret", prompt: "x" };
+  const c = cleanPushedCall(ok);
+  assert.equal(c.source, "codex-push");
+  assert.equal(c.cwd, undefined);
+  assert.equal(c.prompt, undefined);
+  assert.equal(c.keyless, true);
+  assert.equal(cleanPushedCall({ ...ok, tool: "unknown-tool" }), null);
+  assert.equal(cleanPushedCall({ ...ok, input: -1 }), null);
+  assert.equal(cleanPushedCall({ ...ok, output: "300" }), null);
+  assert.equal(cleanPushedCall({ ...ok, model: "" }), null);
+  assert.equal(cleanPushedCall({ ...ok, ts: "yesterday" }).ts, null);
+  assert.equal(toolOf({ source: "claude-code" }), "claude-code");
+  assert.equal(toolOf({ source: "claude-code-otel" }), "claude-code");
+  assert.equal(toolOf({ source: "codex-push" }), "codex");
+});
+
+test("push: only new or changed rows are sent, without working directories", async () => {
+  const stateFile = join(await mkdtemp(join(tmpdir(), "el-push-")), "pushed.json");
+  const sent = [];
+  const fetchImpl = async (url, init) => {
+    sent.push(JSON.parse(init.body).calls);
+    return new Response("{}", { status: 200 });
+  };
+  const { found } = await gather({ match, tools: ["claude"], paths: { claudeProjects: projects } });
+  assert.equal((await pushCalls(found, { url: "https://example.org/v1/calls", token: "t", stateFile, fetchImpl })).pushed, 4);
+  assert.equal((await pushCalls(found, { url: "https://example.org/v1/calls", token: "t", stateFile, fetchImpl })).pushed, 0);
+  assert.ok(!JSON.stringify(sent).includes("/home/dev"));
+  await assert.rejects(pushCalls(found, { url: "x", token: "", stateFile, fetchImpl }), /No collector token/);
+});
+
+test("command line: the JSON that Codex's notify hook appends is ignored", () => {
+  assert.deepEqual(parseArgs(["--quiet", "--recent", "48", '{"type":"agent-turn-complete"}']), { quiet: true, recent: "48" });
+  assert.deepEqual(parseArgs(["--recent", "48", "--quiet", '{"type":"agent-turn-complete"}']), { recent: "48", quiet: true });
+});

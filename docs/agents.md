@@ -1,0 +1,93 @@
+**Coding agents: what each reports and how**
+
+| Agent | Route to the collector | Local files read by `collect` | Setting changed by `setup` |
+|---|---|---|---|
+| Claude Code, terminal and desktop app | Telemetry, one event per model request | `~/.claude/projects` | `env` block of `~/.claude/settings.json` |
+| Gemini CLI | Telemetry, one event per model request | `~/.gemini/tmp` | `telemetry` block of `~/.gemini/settings.json` |
+| Codex, CLI and IDE extension | After each turn its notify hook runs `emissions-ledger push` | `~/.codex/sessions`, `~/.codex/archived_sessions` | `notify` in `~/.codex/config.toml` |
+| Antigravity CLI (`agy`) | Its status line runs `emissions-ledger statusline`, which records each response; the next push sends it | `~/.emissions-ledger/antigravity.jsonl` | `statusLine` in `~/.gemini/antigravity-cli/settings.json` |
+
+`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move the Claude Code and Codex folders as they do for the agents themselves. `EMISSIONS_LEDGER_HOME` moves `~/.emissions-ledger`.
+
+# Settings Written by Setup
+
+**Claude Code**, in the `env` block of `~/.claude/settings.json` (the desktop app reads the same file):
+
+```json
+{
+  "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+  "OTEL_LOGS_EXPORTER": "otlp",
+  "OTEL_EXPORTER_OTLP_PROTOCOL": "http/json",
+  "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "https://example.org/ai-use/v1/logs",
+  "OTEL_EXPORTER_OTLP_HEADERS": "Authorization=Bearer <token>"
+}
+```
+
+**Gemini CLI**, in `~/.gemini/settings.json`. Gemini adds `/v1/logs` itself, so it gets the base URL. Prompt logging is on by default in Gemini CLI; setup turns it off.
+
+```json
+"telemetry": {
+  "enabled": true, "target": "local", "otlpEndpoint": "https://example.org/ai-use", "otlpProtocol": "http",
+  "otlpHeaders": { "Authorization": "Bearer <token>" }, "logPrompts": false
+}
+```
+
+**Codex**, at the top of `~/.codex/config.toml`:
+
+```toml
+notify = ["<node>", "<install path>/bin/emissions-ledger.mjs", "push", "--quiet", "--recent", "48"]
+```
+
+Codex allows one notify command. If one is already set, setup leaves it and tells you; add the push command to your own script.
+
+**Antigravity**: its `statusLine` command is pointed at `emissions-ledger statusline`. A status line you had before is kept in `~/.emissions-ledger/config.json`, still shown, and restored by `setup --remove`.
+
+Codex and Antigravity run the command from where emissions-ledger is installed. Run setup again if you move it.
+
+**In each repository**, `emissions-ledger tag --project <name>` writes:
+
+```text
+.claude/settings.json   { "env": { "OTEL_RESOURCE_ATTRIBUTES": "project=<name>" } }
+.gemini/.env            OTEL_RESOURCE_ATTRIBUTES=project=<name>
+```
+
+Gemini CLI reads `.gemini/.env` only in a trusted folder: answer the prompt on first start, or run `/permissions trust`. If `.gitignore` excludes `.env` files, add `!.gemini/.env`; the file holds no secret.
+
+# Why Codex and Antigravity Do Not Use Telemetry
+
+- **Codex** can export telemetry, but it accepts the setting only from `~/.codex/config.toml` and cannot tag events from a repository, so every event from every project would reach the collector. Its session files hold a per-response record with the response ID and token counts, which the push command reads instead. The collector still parses Codex telemetry (`codex.sse_event`) if you turn it on.
+- **Antigravity** has no telemetry export and writes no token counts to disk. Its status line command receives the latest response's token counts on standard input. The recorder appends them when they change, then prints the status line you had before (or a short default). The Antigravity desktop app and editor are not covered.
+
+# Counting Conventions
+
+Every row uses one convention: `input` is fresh input (no cache reads or writes) and `output` includes thinking tokens.
+
+- Gemini reports prompt tokens including cached ones, and output without thinking tokens. The readers convert.
+- Codex reports input including cached tokens, and output including reasoning tokens. The readers convert.
+
+# How Each Request Is Counted Once
+
+- A row's key is its request or response ID where the agent gives one (Claude Code `requestId`, Codex `response_id`). The same request from telemetry, a push and a ledger merges into one row, with the largest count per field.
+- Claude Code logs one response as several lines that repeat the same usage; they merge by message ID.
+- Gemini telemetry has no request ID, and Antigravity reports none. Rows read from Gemini and Codex files are marked `keyless`. In a session that also has telemetry, keyless rows from the first telemetry event onward (with a minute of slack) are dropped, so a session where telemetry was switched on halfway is counted once.
+- Claude Code shortfall rows (requests in Claude Code's session total but missing from its logs) are dropped when telemetry covers the whole session.
+
+# What Has Been Verified
+
+Checked with real clients against a local collector and a stand-in model API, December 2026. The captured payloads are in `test/fixtures/ai/`, with account fields removed.
+
+- **Claude Code 2.1.339**: event and attribute names match the captured payload. The telemetry `request_id` equals the log `requestId`, with equal token counts. Telemetry includes requests the logs miss: in a session with one web search, telemetry and Claude Code's own total both gave 3 requests; the log gave 2.
+- **Gemini CLI 0.73.0**: it posted JSON to `/v1/logs` with the token and the tag from `.gemini/.env`. Its telemetry and its session recording give the same counts and merge to one record.
+- **Codex 0.175.0**: the notify line written by setup ran the push after a turn. Its telemetry, read separately, gave the same counts.
+- **Antigravity**: the recorder was tested with sample status line input only.
+
+Not yet verified:
+
+- Antigravity with a real client, including whether `current_usage.input_tokens` leaves out cache reads (the recorder assumes it does, as Claude Code's status line does).
+- The Claude and Codex desktop apps. They read the same settings files, so they should report the same way.
+
+# Known Gaps
+
+- Only the four coding agents are counted. Chat applications, meeting transcription, image generation and the Antigravity desktop app and editor are not. Enter their use in the other-entries ledger if you have a figure for it.
+- Claude Code logs miss some requests. `collect` recovers them only up to the last session total that Claude Code wrote; telemetry records them all.
+- Agents change their formats. When a new version stops being counted, a captured payload or session file is the fastest way to fix it (see CONTRIBUTING.md).

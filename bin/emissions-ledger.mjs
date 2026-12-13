@@ -1,0 +1,263 @@
+#!/usr/bin/env node
+// Command line for emissions-ledger. Run `emissions-ledger help`.
+import { realpathSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
+import { hostname } from "node:os";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline/promises";
+import { pathToFileURL } from "node:url";
+import { dedupeCalls } from "../src/ai/calls.mjs";
+import { summarize } from "../src/ai/energy.mjs";
+import { TOOLS, gather, pushCalls, writeLedger } from "../src/ai/collect.mjs";
+import { runStatusline } from "../src/ai/readers/antigravity.mjs";
+import { mergeRepoClaude, mergeRepoGeminiEnv, readJsonFile, readText, setupMachine, writeText } from "../src/ai/setup.mjs";
+import { endpoints, loadMachineConfig, loadProjectConfig, machineHome } from "../src/config.mjs";
+import { buildReport, loadAiFactors, publicReport } from "../src/report/build.mjs";
+import { renderHtml } from "../src/report/html.mjs";
+import { startServer } from "../src/collector/node-server.mjs";
+import { readJsonlDir } from "../src/util/files.mjs";
+
+const HELP = `emissions-ledger: record AI use and travel, and report the emissions.
+
+Usage: emissions-ledger <command> [options]
+
+Recording AI use on a machine
+  collect     Read the agents' local files and add the calls to a ledger file.
+                --label <name>    ledger file name (default: this computer's name)
+                --dir <path>      AI ledger directory (default: aiLedgerDir in emissions-ledger.json)
+  push        Read the agents' local files and send new calls to the collector.
+  setup       Point Claude Code, Gemini CLI, Codex and Antigravity at a collector.
+                --endpoint <url>  the collector's base URL
+                --token <token>   or EMISSIONS_LEDGER_TOKEN, or asked for
+                --force           replace telemetry settings that point elsewhere
+                --no-check        do not test the token first
+                --remove          take the settings out again
+  tag         Add the project tag to this repository (.claude/settings.json, .gemini/.env).
+                --project <name>  the tag (default: the machine's project setting)
+  statusline  Used by Antigravity as its status line command.
+
+  collect and push accept:
+                --match <regex>   which project folders count (default: the machine's match setting)
+                --tools <list>    some of ${TOOLS.join(",")}
+                --recent <hours>  read only files changed in the last N hours
+                --quiet           print nothing
+
+Collecting and reporting
+  serve       Run a standalone collector.
+                --store <dir>     where calls are stored (or EMISSIONS_LEDGER_STORE)
+                --project <name>  tag a telemetry session must carry; "*" accepts all
+                --port <n>        default 4318;  --host <addr>  default 127.0.0.1
+                --report          also answer GET /report and /report.json
+                The token comes from EMISSIONS_LEDGER_TOKEN.
+  report      Print totals, or write them as a page or JSON.
+                --html <file>     write a self-contained HTML page
+                --json <file>     write the public report as JSON ("-" for standard output)
+                --live <dir>      also read a collector store directory
+                --today <date>    count entries up to this date (YYYY-MM-DD)
+
+  Every command accepts --config <file> (default: emissions-ledger.json in this directory).
+  Docs: https://github.com/Ecosystem-Science-Lab/emissions-ledger
+`;
+
+const FLAGS = new Set(["push", "quiet", "force", "no-check", "remove", "report", "help"]);
+
+/** --key value pairs; known flags take no value. Other words (such as the JSON that Codex's notify hook appends) are ignored. */
+export function parseArgs(argv) {
+  const o = {};
+  for (let i = 0; i < argv.length; i++) {
+    if (!argv[i].startsWith("--")) continue;
+    const key = argv[i].slice(2);
+    const next = argv[i + 1];
+    o[key] = FLAGS.has(key) || next === undefined || next.startsWith("--") ? true : argv[++i];
+  }
+  return o;
+}
+
+const n = (x) => x.toLocaleString("en-US");
+const fixed = (x, d) => x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+
+async function context(opts) {
+  const machine = await loadMachineConfig();
+  const project = await loadProjectConfig({ file: opts.config });
+  return { machine, project };
+}
+
+function matchOf(opts, machine, project) {
+  const m = opts.match ?? project.match ?? machine.match;
+  if (!m || m === true) throw new Error("Give --match <regex> (the text that identifies your project folders), or set it with `emissions-ledger setup`.");
+  return new RegExp(String(m), "i");
+}
+
+const sinceOf = (opts) => {
+  const hours = Number(opts.recent);
+  return Number.isFinite(hours) && hours > 0 ? Date.now() - hours * 3_600_000 : 0;
+};
+
+const toolsOf = (opts) => (opts.tools ? String(opts.tools).split(",").map((t) => t.trim()) : TOOLS);
+
+function printFound(report, say) {
+  for (const [tool, v] of Object.entries(report)) {
+    const extra = v.shortfalls ? ` (${n(v.shortfalls)} shortfalls against session totals)` : "";
+    say(`${tool}: ${n(v.records)} records from ${n(v.files)} files${extra}`);
+  }
+}
+
+function printTotals(summary, say) {
+  const t = summary.total;
+  say(`Electricity, kWh: ${fixed(t.kwh.central, 3)} (${fixed(t.kwh.low, 3)} to ${fixed(t.kwh.high, 3)})`);
+  say(`Emissions, kg CO2e: ${fixed(t.kg_co2e.central, 3)} (${fixed(t.kg_co2e.low, 3)} to ${fixed(t.kg_co2e.high, 3)}); AI factors ${summary.factors_version}`);
+}
+
+async function collect(opts, say) {
+  const { machine, project } = await context(opts);
+  const { found, report } = await gather({ match: matchOf(opts, machine, project), since: sinceOf(opts), tools: toolsOf(opts) });
+  const dir = resolve(opts.dir ?? project.aiLedgerDir);
+  const { added, file } = await writeLedger(found, { dir, label: opts.label ?? hostname() });
+  const factors = await loadAiFactors(project.aiFactors);
+  const summary = summarize(dedupeCalls(await readJsonlDir(join(dir, "requests"))), factors);
+  printFound(report, say);
+  say(`New in ledger: ${n(added)}. Ledger total: ${n(summary.total.calls)} records, ${n(summary.total.tokens)} tokens.`);
+  say(`Wrote ${file}`);
+  printTotals(summary, say);
+}
+
+async function push(opts, say) {
+  const { machine, project } = await context(opts);
+  const url = endpoints(opts.endpoint ?? process.env.EMISSIONS_LEDGER_ENDPOINT ?? machine.endpoint).calls;
+  const token = process.env.EMISSIONS_LEDGER_TOKEN || machine.token;
+  const { found, report } = await gather({ match: matchOf(opts, machine, project), since: sinceOf(opts), tools: toolsOf(opts) });
+  const { pushed } = await pushCalls(found, { url, token, stateFile: join(machineHome(), "pushed.json") });
+  printFound(report, say);
+  say(`Sent ${n(pushed)} new or changed records to ${url}.`);
+}
+
+async function ask(question) {
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const answer = (await rl.question(question)).trim();
+  rl.close();
+  return answer;
+}
+
+async function setup(opts, say) {
+  const machine = await loadMachineConfig();
+  const endpoint = opts.endpoint ?? machine.endpoint ?? (opts.remove ? null : await ask("Collector base URL (for example https://example.org/ai-use): "));
+  if (!endpoint) throw new Error("Give --endpoint <url>.");
+  let token = opts.token ?? process.env.EMISSIONS_LEDGER_TOKEN ?? null;
+  if (!opts.remove && !token) token = await ask("Collector token: ");
+  await setupMachine({
+    endpoint,
+    token,
+    match: opts.match && opts.match !== true ? String(opts.match) : undefined,
+    project: opts.project && opts.project !== true ? String(opts.project) : undefined,
+    tools: opts.tools ? String(opts.tools).split(",").map((t) => t.trim()) : null,
+    force: Boolean(opts.force),
+    check: !opts["no-check"],
+    remove: Boolean(opts.remove),
+    log: say,
+  });
+}
+
+async function tag(opts, say) {
+  const machine = await loadMachineConfig();
+  const project = opts.project && opts.project !== true ? String(opts.project) : machine.project;
+  if (!project || !/^[A-Za-z0-9_.-]+$/.test(project)) throw new Error("Give --project <name> (letters, digits, dot, dash, underscore).");
+  const root = resolve(opts.dir ?? ".");
+  const claude = join(root, ".claude", "settings.json");
+  const { settings } = await readJsonFile(claude);
+  // Repository files are tracked by git, so no backup copy is made.
+  await writeText(claude, `${JSON.stringify(mergeRepoClaude(settings, project), null, 2)}\n`, { existed: false });
+  const gemini = join(root, ".gemini", ".env");
+  const { text } = await readText(gemini);
+  await writeText(gemini, mergeRepoGeminiEnv(text, project), { existed: false });
+  say(`Tagged ${root} as project=${project} in .claude/settings.json and .gemini/.env. Commit both files.`);
+  say("Gemini CLI reads .gemini/.env only in a folder you trust (/permissions in Gemini CLI).");
+  say("If .gitignore excludes .env files, add an exception: !.gemini/.env (it holds no secret).");
+}
+
+async function serve(opts, say) {
+  const token = process.env.EMISSIONS_LEDGER_TOKEN;
+  const storeDir = opts.store ?? process.env.EMISSIONS_LEDGER_STORE;
+  const projectTag = opts.project ?? process.env.EMISSIONS_LEDGER_PROJECT;
+  if (!token) throw new Error("Set EMISSIONS_LEDGER_TOKEN (for example: openssl rand -hex 32).");
+  if (!storeDir || storeDir === true) throw new Error("Give --store <dir>.");
+  if (!projectTag || projectTag === true) throw new Error('Give --project <name>, or --project "*" to keep every session.');
+  const report = opts.report ? (await context(opts)).project : null;
+  startServer({
+    port: Number(opts.port ?? process.env.PORT ?? 4318),
+    host: opts.host ?? "127.0.0.1",
+    token,
+    storeDir: resolve(String(storeDir)),
+    project: String(projectTag).split(",").map((p) => p.trim()),
+    report,
+    log: say,
+  });
+}
+
+async function report(opts, say) {
+  const { project } = await context(opts);
+  if (opts.live) project.aiLiveStore = resolve(String(opts.live));
+  const r = await buildReport(project, opts.today ? { today: String(opts.today) } : {});
+  const pub = publicReport(r);
+  if (opts.json) {
+    const text = JSON.stringify(pub, null, 2) + "\n";
+    if (opts.json === "-" || opts.json === true) process.stdout.write(text);
+    else {
+      await writeFile(String(opts.json), text);
+      say(`Wrote ${opts.json}`);
+    }
+  }
+  if (opts.html) {
+    await writeFile(String(opts.html), renderHtml(pub));
+    say(`Wrote ${opts.html}`);
+  }
+  if (opts.json || opts.html) return;
+  if (!pub.sources.length) return say(`No emissions recorded up to ${pub.as_of}.`);
+  const t = pub.totals;
+  const d = (x) => (x < 10 ? 2 : x < 100 ? 1 : 0);
+  const kg = (x) => `${fixed(x, d(x))} kg CO2e`;
+  const range = (r) => (r.low === r.high ? "" : ` (${fixed(r.low, d(r.shown))} to ${fixed(r.high, d(r.shown))})`);
+  say(`Up to ${pub.as_of}`);
+  for (const s of pub.sources) say(`  ${pub.labels[s]}: ${kg(t[s].shown)}${range(t[s])}`);
+  if (t.all) say(`  Total: ${kg(t.all.shown)}${range(t.all)}`);
+  for (const y of pub.years) say(`  ${y.year}: ${kg(y.total)}`);
+  if (pub.equivalents) say(pub.equivalents);
+  say(`AI use: ${n(pub.ai_use.model_requests)} model requests, ${n(pub.ai_use.tokens)} tokens.`);
+}
+
+export async function main(argv, say = console.log) {
+  const [command, ...rest] = argv;
+  const opts = parseArgs(rest);
+  const quiet = opts.quiet ? () => {} : say;
+  switch (command) {
+    case "collect":
+      return collect(opts, quiet);
+    case "push":
+      return push(opts, quiet);
+    case "setup":
+      return setup(opts, say);
+    case "tag":
+      return tag(opts, say);
+    case "statusline":
+      return runStatusline();
+    case "serve":
+      return serve(opts, say);
+    case "report":
+      return report(opts, say);
+    case undefined:
+    case "help":
+    case "--help":
+    case "-h":
+      return say(HELP);
+    default:
+      throw new Error(`Unknown command "${command}". Run \`emissions-ledger help\`.`);
+  }
+}
+
+// npm installs the command as a link, so compare real paths.
+const invoked = process.argv[1] ? pathToFileURL(realpathSync(resolve(process.argv[1]))).href : null;
+if (invoked === import.meta.url) {
+  main(process.argv.slice(2)).catch((err) => {
+    if (!process.argv.includes("--quiet")) console.error(err.message);
+    process.exit(1);
+  });
+}

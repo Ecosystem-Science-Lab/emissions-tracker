@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createCollector, fileStore, memoryStore, startServer } from "../src/collector/index.mjs";
+
+const fx = (name) => fileURLToPath(new URL(join("fixtures", "ai", name), import.meta.url));
+const quiet = () => {};
+const post = (path, body, { token = "secret", type = "application/json" } = {}) =>
+  new Request(`https://collector.example.org/ai-use${path}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": type },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+
+test("collector: telemetry is stored once, with token, type and size checks", async () => {
+  const store = memoryStore();
+  const c = createCollector({ token: "secret", store, project: "my-project", log: quiet });
+  const body = JSON.parse(await readFile(fx("otlp-claude-code-2.1.339.json"), "utf8"));
+  const res = await c.handle(post("/v1/logs", body));
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { partialSuccess: {} });
+  await c.handle(post("/v1/logs", body));
+  const rows = await store.read();
+  assert.equal(rows.length, 1, "a repeated batch is stored once");
+  assert.equal(rows[0].request_id, "req_fixture_0001");
+  assert.equal((await c.handle(post("/v1/logs", body, { token: "wrong" }))).status, 401);
+  assert.equal((await c.handle(post("/v1/logs", "x", { type: "application/x-protobuf" }))).status, 415);
+  assert.equal((await c.handle(post("/v1/logs", "{not json"))).status, 400);
+  assert.equal((await c.handle(post("/v1/metrics", {}))).status, 200);
+  assert.equal((await c.handle(post("/v1/other", {}))).status, 404);
+  assert.equal((await createCollector({ token: "", store, project: "x", log: quiet }).handle(post("/v1/logs", {}))).status, 503);
+});
+
+test("collector: pushed rows are cleaned before they are stored", async () => {
+  const store = memoryStore();
+  const c = createCollector({ token: "secret", store, project: "my-project", log: quiet });
+  const row = { id: "codex-resp:r1", model: "gpt-5.4", tool: "codex", ts: "2026-12-09T10:00:00.000Z", session: "s", input: 3, output: 1, cwd: "/home/dev/x" };
+  const res = await c.handle(post("/v1/calls", { calls: [row, { ...row, id: "bad", tool: "nope" }] }));
+  assert.deepEqual(await res.json(), { received: 2, accepted: 1, stored: 1 });
+  assert.equal((await store.read())[0].cwd, undefined);
+  assert.equal((await c.handle(post("/v1/calls", { nope: 1 }))).status, 400);
+});
+
+test("fileStore: appends survive a restart and repeated content is not written twice", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-store-"));
+  const a = fileStore(dir);
+  const row = { id: "x", model: "m", input: 1 };
+  assert.equal(await a.append([row]), 1);
+  assert.equal(await fileStore(dir).append([row]), 0);
+  assert.equal(await fileStore(dir).append([{ ...row, input: 2 }]), 1, "changed counts are written");
+  assert.equal((await a.read()).length, 2);
+});
+
+test("node server: receives telemetry and serves the public report", async () => {
+  const store = await mkdtemp(join(tmpdir(), "el-srv-"));
+  const server = startServer({ port: 0, token: "secret", storeDir: store, project: ["my-project"], report: { aiLedgerDir: null, travelLedger: null, otherLedger: null }, log: quiet });
+  await new Promise((r) => server.once("listening", r));
+  const base = `http://127.0.0.1:${server.address().port}/ai-use`;
+  try {
+    const body = await readFile(fx("otlp-claude-code-2.1.339.json"), "utf8");
+    const res = await fetch(`${base}/v1/logs`, { method: "POST", headers: { authorization: "Bearer secret", "content-type": "application/json" }, body });
+    assert.equal(res.status, 200);
+    assert.equal((await fetch(`${base}/healthz`)).status, 200);
+    const report = await (await fetch(`${base}/report.json`)).json();
+    assert.equal(report.ai_use.model_requests, 1);
+    assert.equal(report.ai_use.tokens, 2 + 17995 + 13958 + 158);
+    assert.ok("ai_use" in report.totals, "AI use is a source of the report");
+    const html = await (await fetch(`${base}/report`)).text();
+    assert.match(html, /<h1>Greenhouse Gas Emissions<\/h1>/);
+    const big = await fetch(`${base}/v1/logs`, { method: "POST", headers: { authorization: "Bearer secret", "content-type": "application/json" }, body: "x".repeat(4 * 1024 * 1024 + 1) });
+    assert.equal(big.status, 413);
+  } finally {
+    server.close();
+  }
+});

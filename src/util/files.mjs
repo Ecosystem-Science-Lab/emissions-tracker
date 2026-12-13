@@ -1,0 +1,66 @@
+// Small file helpers shared by the readers and the command line.
+import { readdir, readFile, stat } from "node:fs/promises";
+import { join } from "node:path";
+
+/** Every file below `dir` whose name ends with one of `exts`; with `since` (ms), only files modified since then. */
+export async function* walkFiles(dir, exts = [".jsonl"], since = 0) {
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const e of entries) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) yield* walkFiles(p, exts, since);
+    else if (e.isFile() && exts.some((x) => e.name.endsWith(x)) && (!since || (await stat(p)).mtimeMs >= since)) yield p;
+  }
+}
+
+/** The text of a file, or null when it cannot be read. */
+export async function readText(p) {
+  try {
+    return await readFile(p, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+/** Parsed JSON, or `fallback` when the file is missing or not JSON. */
+export async function readJson(p, fallback) {
+  const text = await readText(p);
+  if (text === null) return fallback;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return fallback;
+  }
+}
+
+/** One object per line of a JSONL file. Lines that do not parse (one still being written) are skipped. */
+export async function readJsonl(p) {
+  const text = await readText(p);
+  const rows = [];
+  for (const line of (text ?? "").split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      rows.push(JSON.parse(line));
+    } catch {
+      // skipped
+    }
+  }
+  return rows;
+}
+
+/** Every row of every .jsonl file in `dir` (not recursive). */
+export async function readJsonlDir(dir) {
+  let names = [];
+  try {
+    names = (await readdir(dir)).filter((n) => n.endsWith(".jsonl")).sort();
+  } catch {
+    return [];
+  }
+  const rows = [];
+  for (const n of names) rows.push(...(await readJsonl(join(dir, n))));
+  return rows;
+}

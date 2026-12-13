@@ -1,0 +1,6 @@
+{
+  "entries": [
+    { "date": "2026-02-10", "category": "Hotel nights", "description": "Fixture hotel", "quantity": 4, "unit": "room-night", "kg_co2e_per_unit": 12.5 },
+    { "date": "2026-03-01", "category": "Shipping", "description": "Fixture instrument shipment", "kg_co2e": { "low": 30, "central": 41.3, "high": 55 } }
+  ]
+}

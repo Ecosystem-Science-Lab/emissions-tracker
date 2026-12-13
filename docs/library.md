@@ -1,0 +1,67 @@
+**Using the package from your own code**
+
+Everything the command line does is available as functions. The package is plain JavaScript modules with no dependencies; Node 20 or later.
+
+```js
+import {
+  // AI use
+  gather, writeLedger, pushCalls,             // read agents' files; write a ledger; send to a collector
+  otlpToCalls, cleanPushedCall, dedupeCalls,  // telemetry parsing; pushed-row checks; count each request once
+  summarize, callWh, classify,                // tokens to kWh and kg CO2e
+  // travel and other entries
+  loadFlightFactors, legKg, travelByMonth, summarizeTravel, otherByMonth,
+  // reports
+  monthlySeries, shownFigures, roundToSum, equivalents,
+  loadProjectConfig, buildReport, publicReport, renderHtml,
+} from "emissions-ledger";
+
+import { createCollector, fileStore, memoryStore, startServer } from "emissions-ledger/collector";
+```
+
+# Examples
+
+**A report from your own data.** Sources are maps of month to `{ low, central, high }` in kg CO₂e; any number of them.
+
+```js
+import { monthlySeries, shownFigures } from "emissions-ledger";
+
+const series = monthlySeries(
+  {
+    air_travel: { "2026-04": { low: 900, central: 1400, high: 1400 } },
+    ai_use: { "2026-04": { low: 1.2, central: 1.6, high: 2.4 } },
+    commuting: { "2026-04": { low: 50, central: 50, high: 50 } },
+  },
+  "2026-12",
+);
+const { totals, years, months } = shownFigures(series);
+```
+
+**Your own page from the public report.**
+
+```js
+import { buildReport, loadProjectConfig, publicReport } from "emissions-ledger";
+
+const pub = publicReport(await buildReport(await loadProjectConfig()));
+// pub.sources, pub.labels, pub.totals, pub.years, pub.months, pub.equivalents
+```
+
+Pass only `publicReport` output to a browser. `buildReport` returns the full AI summary, including hourly totals.
+
+**A collector with another store.**
+
+```js
+import { createCollector } from "emissions-ledger/collector";
+
+const store = {
+  async append(calls) { /* insert, skipping a call already stored with the same content; return the number written */ },
+  async read() { /* return every stored call */ },
+};
+const collector = createCollector({ token: process.env.EMISSIONS_LEDGER_TOKEN, store, project: "my-project" });
+export default { fetch: (req) => collector.handle(req) };
+```
+
+A call's key is `request_id`, else `id` (`callKey`). Store the latest content per key.
+
+# Factor Files
+
+`factors/ai-energy.json`, `factors/flights-desnz-2026.json` and `factors/airports.json` are importable as `emissions-ledger/factors/<name>`. Each states its sources and a `version`. To change a factor, copy the file, edit it, raise `version`, and point the project settings at the copy.

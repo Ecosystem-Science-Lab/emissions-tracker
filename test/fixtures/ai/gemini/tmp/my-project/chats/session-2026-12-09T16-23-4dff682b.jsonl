@@ -1,0 +1,7 @@
+{"sessionId":"4dff682b-d57a-4942-85c0-7c828d794ed8","projectHash":"f49848e950998717f0dfd5cc3575a989d3ae02b484b045016cdf16832d27b382","startTime":"2026-12-09T16:23:20.684Z","lastUpdated":"2026-12-09T16:23:20.684Z","kind":"main"}
+{"id":"d04923d38bb0f6017037e74183378ef4","timestamp":"2026-12-09T16:23:20.685Z","type":"user","content":[{"text":"<session_context>\nThis is the Gemini CLI. We are setting up the context for our chat.\nToday's date is Wednesday, December 9, 2026 (formatted according to the user's locale).\nMy operating system is: linux\nThe project's temporary directory is: /home/dev/.gemini/tmp/my-project\n- **Workspace Directories:**\n  - /home/dev/code/my-project\n- **Directory Structure:**\n\nShowing up to 200 items (files + folders).\n\n/home/dev/code/my-project/\n└───.gemini/\n    └───.env\n\n\n</session_context>"}]}
+{"$set":{"lastUpdated":"2026-12-09T16:23:20.686Z"}}
+{"id":"f224a058-007a-44c1-b42b-9c72ffc90cf7","timestamp":"2026-12-09T16:23:20.701Z","type":"user","content":[{"text":"Reply ok"}]}
+{"$set":{"lastUpdated":"2026-12-09T16:23:20.701Z"}}
+{"id":"b2466642-d1a8-4b96-b8e2-c626ea6b77b7","timestamp":"2026-12-09T16:23:20.754Z","type":"gemini","content":"ok","thoughts":[],"tokens":{"input":5001,"output":40,"cached":3000,"thoughts":60,"tool":0,"total":5101},"model":"gemini-2.5-flash"}
+{"$set":{"lastUpdated":"2026-12-09T16:23:20.754Z"}}

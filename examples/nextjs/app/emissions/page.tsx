@@ -1,0 +1,39 @@
+// A page that shows the public report. It reads the committed ledgers (emissions-ledger.json at
+// the app root) and the collector's store, and passes only the rounded public figures on.
+// Style it with your own components; this example keeps the markup minimal.
+import { buildReport, loadProjectConfig, publicReport } from "emissions-ledger";
+
+export const dynamic = "force-dynamic";
+
+const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: n < 10 ? 2 : n < 100 ? 1 : 0 });
+
+export default async function EmissionsPage() {
+  const cfg = await loadProjectConfig();
+  if (process.env.EMISSIONS_LEDGER_STORE) cfg.aiLiveStore = process.env.EMISSIONS_LEDGER_STORE;
+  const pub = publicReport(await buildReport(cfg));
+  return (
+    <main>
+      <h1>Our Emissions</h1>
+      <p>{fmt(pub.totals.all.shown)} kg CO₂e up to {pub.as_of}.</p>
+      {pub.equivalents && <p>{pub.equivalents}</p>}
+      <table>
+        <thead>
+          <tr>
+            <th>Year</th>
+            {pub.sources.map((s: string) => <th key={s}>{pub.labels[s]}</th>)}
+            <th>Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {pub.years.map((y: { year: string; values: Record<string, number>; total: number }) => (
+            <tr key={y.year}>
+              <th>{y.year}</th>
+              {pub.sources.map((s: string) => <td key={s}>{fmt(y.values[s])}</td>)}
+              <td>{fmt(y.total)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </main>
+  );
+}
