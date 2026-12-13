@@ -114,7 +114,7 @@ const toolsOf = (opts) => (opts.tools ? String(opts.tools).split(",").map((t) =>
 function printFound(report, say) {
   for (const [tool, v] of Object.entries(report)) {
     const extra = v.shortfalls ? ` (${n(v.shortfalls)} for requests in a session total that the log does not have)` : "";
-    say(`${tool}: ${n(v.records)} records from ${n(v.files)} files${extra}`);
+    say(`${tool}: ${count(v.records, "record", "records")} from ${count(v.files, "file", "files")}${extra}`);
   }
 }
 
