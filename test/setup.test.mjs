@@ -115,7 +115,9 @@ test("setupMachine: configures the agents found, keeps tokens out of backups, an
   assert.deepEqual(await read(claudeFile), { model: "opus" });
   assert.deepEqual(await read(configFile), { match: "my-project", removed_endpoint: urls.base });
   // A second removal, and one in a home with no settings, finish with no error.
-  await setupMachine({ remove: true, env, log: () => {} });
+  const again = [];
+  await setupMachine({ remove: true, env, log: (s) => again.push(s) });
+  assert.ok(!again.some((l) => l.includes("token removed")), "no token was left to remove");
   const empty = await mkdtemp(join(tmpdir(), "el-empty-"));
   await setupMachine({ remove: true, env: { CLAUDE_CONFIG_DIR: join(empty, ".claude"), CODEX_HOME: join(empty, ".codex"), EMISSIONS_TRACKER_HOME: join(empty, ".el") }, log: () => {} });
 

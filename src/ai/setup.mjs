@@ -393,11 +393,14 @@ export async function setupMachine(opts) {
       log(`token kept in ${p.config}, because the other agents use it. Run setup --remove with no --tools to delete it.`);
     } else if (configExisted) {
       // The address is kept as removed_endpoint, which only `setup --remove` reads, so a second removal can still find the settings.
+      const hadToken = "token" in config;
       if (config.endpoint) config.removed_endpoint = config.endpoint;
-      delete config.token;
-      delete config.endpoint;
-      await writeJson(p.config, config, { secret: true, log });
-      log(`token removed from ${p.config}`);
+      if (hadToken || "endpoint" in config) {
+        delete config.token;
+        delete config.endpoint;
+        await writeJson(p.config, config, { secret: true, log });
+      }
+      if (hadToken) log(`token removed from ${p.config}`);
     }
     log("Backup copies that an earlier version made of agent settings files (names ending in .bak-<time>) can contain the token. Delete them when you no longer need them.");
     return { tools };
