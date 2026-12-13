@@ -48,10 +48,10 @@ export function tokenFor(dest, machine, env = process.env) {
   let saved = null;
   try {
     saved = endpoints(machine.endpoint).base;
+    if (target(saved) === target(dest)) return { token: machine.token, withheld: false, saved };
   } catch {
-    // No usable saved endpoint: the token cannot be matched to any destination.
+    // No usable saved endpoint, or a destination that is not an address: the token cannot be matched.
   }
-  if (saved && target(saved) === target(dest)) return { token: machine.token, withheld: false, saved };
   return { token: null, withheld: true, saved };
 }
 

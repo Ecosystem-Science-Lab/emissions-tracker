@@ -146,7 +146,7 @@ async function saveCalls(found, report, project, opts, say, match) {
   const { added, file, written } = await writeRecords(found, { dir, label: opts.label ?? hostname() });
   printFound(report, say);
   if (!found.size) say(`No session matched ${match.source}. --match is a regular expression for project folder paths.`);
-  if (!written) return say(found.size ? `All ${n(found.size)} records are already saved, so no file was written.` : "No records, so no file was written.");
+  if (!written) return say(found.size ? `All ${n(found.size)} records are already in other files of ${join(dir, "requests")}, so no file was written.` : "No records, so no file was written.");
   const factors = await loadAiFactors(ai.factors ? resolve(project.baseDir, ai.factors) : null, ai.modelClasses);
   const summary = summarize(dedupeCalls(await readJsonlDir(join(dir, "requests"))), factors);
   say(`New records: ${n(added)}. Total in the AI use directory: ${n(summary.total.calls)} records, ${n(summary.total.tokens)} tokens.`);
@@ -155,7 +155,7 @@ async function saveCalls(found, report, project, opts, say, match) {
   if (project.sources && !sourceOptions(project, "ai-use") && !named) say(`The settings list no "ai-use" source, so \`report\` does not read ${dir}. Add { "module": "ai-use", "dir": "..." } to "sources". \`report\` reads only the folders that its sources name.`);
 }
 
-const notAccepted = (rejected) => `The collector did not accept ${n(rejected)} records. The next run sends them again. One cause is a tool that is not built in: a collector accepts such a tool only with --tools.`;
+const notAccepted = (rejected) => `The collector did not accept ${n(rejected)} records. The next run sends them again. One possible cause: a collector accepts a tool that is not built in only with --tools.`;
 
 async function push(opts, say) {
   const { machine, project } = await context(opts);
@@ -234,9 +234,14 @@ async function runHook(opts, say, env, input) {
 
 async function ask(question) {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
-  const answer = (await rl.question(question)).trim();
-  rl.close();
-  return answer;
+  try {
+    return await new Promise((done, fail) => {
+      rl.once("close", () => fail(new Error("No answer was read, because standard input is closed. Give --endpoint and --token, or set EMISSIONS_TRACKER_TOKEN.")));
+      rl.question(question).then((a) => done(a.trim()), fail);
+    });
+  } finally {
+    rl.close();
+  }
 }
 
 async function setup(opts, say) {

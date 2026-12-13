@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +10,9 @@ import {
   telemetryEnv, withProjectAttribute,
 } from "../src/ai/setup.mjs";
 import { endpoints } from "../src/config.mjs";
+import { homeEnv } from "./helpers.mjs";
+
+const cli = new URL("../bin/emissions-tracker.mjs", import.meta.url).pathname;
 
 const urls = endpoints("https://collector.example.org/ai-use");
 
@@ -132,4 +136,14 @@ test("setupMachine: configures the agents found, keeps tokens out of backups, an
   assert.ok(files.filter((f) => f.includes(".bak-")).length >= 5, "the settings files were backed up");
   assert.ok(!files.some((f) => f.includes("config.json.bak-")), "the package's own settings file is not backed up");
   for (const f of files) assert.ok(!/secret-[A-E]|secret\\u002d/.test(await readFile(f, "utf8")), `${f} contains a token`);
+});
+
+test("setup with standard input closed fails with a message and does not exit 0", async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-stdin-"));
+  const child = spawn(process.execPath, [cli, "setup", "--endpoint", "http://127.0.0.1:9/x", "--match", "x"], { env: { PATH: process.env.PATH, ...homeEnv(home) }, stdio: ["ignore", "pipe", "pipe"] });
+  let err = "";
+  child.stderr.on("data", (d) => (err += d));
+  const status = await new Promise((done) => child.once("close", done));
+  assert.equal(status, 1);
+  assert.match(err, /standard input is closed/);
 });

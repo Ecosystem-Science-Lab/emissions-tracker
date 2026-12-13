@@ -63,7 +63,7 @@ test("hook: without a collector, writes the session's AI use file in the reposit
   // Another session finds the same requests, which are already in the first file, so it writes no file.
   const lines = [];
   await hook({ tools: "claude" }, (s) => lines.push(s), env, { session_id: "sess-0009-zzzz" });
-  assert.match(lines.join("\n"), /All [1-9]\d* records are already saved, so no file was written\./);
+  assert.match(lines.join("\n"), /All [1-9]\d* records are already in other files of .*requests, so no file was written\./);
   assert.deepEqual(await readdir(join(dir, "data", "ai-use", "requests")), ["cloud-sess0001abcd.jsonl"]);
 });
 
@@ -188,6 +188,19 @@ test("a redirect from the collector is an error, and the token is not sent again
     await new Promise((r) => redirecting.close(r));
     await target.close();
   }
+});
+
+test("collect: a second label finds every record already saved and writes no file", async () => {
+  const { root, dir, env } = await cloudProject();
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ match: "my-project" }));
+  const shell = { ...homeEnv(join(root, "shell-home")), CLAUDE_CONFIG_DIR: aiFixtures, CODEX_HOME: join(root, "none") };
+  const run = (label) => {
+    const lines = [];
+    return withEnv(shell, () => main(["collect", "--config", join(dir, "emissions-tracker.json"), "--tools", "claude", "--label", label], (s) => lines.push(s))).then(() => lines.join("\n"));
+  };
+  assert.match(await run("a"), /Wrote .*a\.jsonl/);
+  assert.match(await run("b"), /already in other files of .*requests, so no file was written\./);
+  assert.deepEqual(await readdir(join(dir, "data", "ai-use", "requests")), ["a.jsonl"]);
 });
 
 test("tag --cloud writes the hook; --remove-cloud takes it out", async () => {
