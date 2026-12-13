@@ -33,10 +33,10 @@ export function endpoints(url) {
 }
 
 /** The URL that a send requests, in the form `fetch` uses. The scheme and host case, a default port and a final slash do not change it. */
-const target = (base) => new URL(endpoints(base).calls).href;
+const target = (base) => new URL(`${base}/v1/calls`).href;
 
 /**
- * The token to send to the collector at base URL `dest`. EMISSIONS_TRACKER_TOKEN is the user's own
+ * The token to send to the collector at base URL `dest`, a base from `endpoints()` (it is not reduced again here). EMISSIONS_TRACKER_TOKEN is the user's own
  * choice and goes to any destination. The token that `setup` saved goes only to the endpoint that
  * `setup` saved, compared by origin and path, so a project file that names another address cannot
  * make this machine send the token there. `withheld` is true when a saved token exists and the

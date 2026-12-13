@@ -174,7 +174,7 @@ emissions-tracker tag --cloud
 
 [docs/cloud.md](docs/cloud.md) has the detail.
 
-**Done when** the output of `emissions-tracker hook --always < /dev/null` has a line that starts with `Sent`, `Wrote` or `No records`, and no line that starts with `emissions-tracker hook:`. Delete any `cloud*.jsonl` file afterwards.
+**Done when** the output of `emissions-tracker hook --always < /dev/null` has a line that starts with `Sent`, `Wrote`, `No records`, `All` or `The record` (for example "All 4 records are already in other files"), and no line that starts with `emissions-tracker hook:`. Delete any `cloud*.jsonl` file afterwards.
 
 ### Each Person's Machine (Setups B, C and D)
 

@@ -4,7 +4,7 @@ import { realpathSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { createInterface } from "node:readline/promises";
+import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { dedupeCalls } from "../src/ai/calls.mjs";
 import { summarize } from "../src/ai/energy.mjs";
@@ -154,7 +154,7 @@ async function saveCalls(found, report, project, opts, say, match) {
   const { added, file, written } = await writeRecords(found, { dir, label: opts.label ?? hostname() });
   printFound(report, say);
   if (!found.size) say(`No session matched ${match.source}. --match is a regular expression for project folder paths.`);
-  if (!written) return say(found.size ? `All ${n(found.size)} records are already in other files of ${join(dir, "requests")}, so no file was written.` : "No records, so no file was written.");
+  if (!written) return say(found.size ? found.size === 1 ? `The record is already in another file of ${join(dir, "requests")}, so no file was written.` : `All ${n(found.size)} records are already in other files of ${join(dir, "requests")}, so no file was written.` : "No records, so no file was written.");
   const factors = await loadAiFactors(ai.factors ? resolve(project.baseDir, ai.factors) : null, ai.modelClasses, ai.region);
   const summary = summarize(dedupeCalls(await readJsonlDir(join(dir, "requests"))), factors);
   say(`New records: ${n(added)}. Total in the AI use directory: ${count(summary.total.calls, "record", "records")}, ${n(summary.total.tokens)} tokens.`);
@@ -222,12 +222,12 @@ async function runHook(opts, say, env, input) {
   const { found, report } = await gather({ match, since: sinceOf(opts), tools: toolsOf(opts), agents, env });
   const endpoint = opts.endpoint ?? env.EMISSIONS_TRACKER_ENDPOINT ?? project.collector?.endpoint ?? machine.endpoint;
   if (endpoint && endpoint !== true) {
-    const { base, calls: url } = endpoints(String(endpoint));
-    const { token: own, withheld, saved } = tokenFor(base, machine, env);
-    if (withheld) say(withheldNotice(base, saved));
-    // In a cloud session the platform's proxy can add the real token (docs/cloud.md).
-    const token = own || PROXY_TOKEN;
     try {
+      const { base, calls: url } = endpoints(String(endpoint));
+      const { token: own, withheld, saved } = tokenFor(base, machine, env);
+      if (withheld) say(withheldNotice(base, saved));
+      // In a cloud session the platform's proxy can add the real token (docs/cloud.md).
+      const token = own || PROXY_TOKEN;
       const { pushed, rejected } = await pushCalls(found, { url, token, stateFile: join(machineHome(env), "pushed.json") });
       say(`Sent ${n(pushed)} new or changed records to ${url}.`);
       if (rejected) say(notAccepted(rejected));
@@ -240,40 +240,48 @@ async function runHook(opts, say, env, input) {
   await saveCalls(found, report, project, { ...opts, label }, say, match);
 }
 
+let reader = null; // one reader for the whole command: piped input can have the answers to several questions
 async function ask(question) {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    return await new Promise((done, fail) => {
-      rl.once("close", () => fail(new Error("No answer was read, because standard input is closed. Give --endpoint and --token, or set EMISSIONS_TRACKER_TOKEN.")));
-      rl.question(question).then((a) => done(a.trim()), fail);
-    });
-  } finally {
-    rl.close();
-  }
+  reader ??= (() => {
+    const rl = createInterface({ input: process.stdin });
+    return { rl, lines: rl[Symbol.asyncIterator]() };
+  })();
+  process.stdout.write(question);
+  const { value, done } = await reader.lines.next();
+  if (done) throw new Error("No answer was read, because standard input is closed. Give --endpoint and --token, or set EMISSIONS_TRACKER_TOKEN.");
+  return value.trim();
 }
+const closeReader = () => {
+  reader?.rl.close();
+  reader = null;
+};
 
 async function setup(opts, say) {
-  if (isCloudSession() && !opts.remove) say("This is a cloud session: settings written here are lost with the container. See docs/cloud.md for the Stop hook that records cloud sessions.");
-  const machine = await loadMachineConfig();
-  // A removal asks nothing and needs no address: setupMachine falls back to the saved one, then to the one an earlier removal kept.
-  let endpoint = opts.endpoint && opts.endpoint !== true ? String(opts.endpoint) : null;
-  if (!opts.remove) {
-    endpoint ??= machine.endpoint ?? (await ask("Collector base URL (for example https://example.org/ai-use): "));
-    if (!endpoint) throw new Error("Give --endpoint <url>.");
+  try {
+    if (isCloudSession() && !opts.remove) say("This is a cloud session: settings written here are lost with the container. See docs/cloud.md for the Stop hook that records cloud sessions.");
+    const machine = await loadMachineConfig();
+    // A removal asks nothing and needs no address: setupMachine falls back to the saved one, then to the one an earlier removal kept.
+    let endpoint = opts.endpoint && opts.endpoint !== true ? String(opts.endpoint) : null;
+    if (!opts.remove) {
+      endpoint ??= machine.endpoint ?? (await ask("Collector base URL (for example https://example.org/ai-use): "));
+      if (!endpoint) throw new Error("Give --endpoint <url>.");
+    }
+    let token = opts.token ?? process.env.EMISSIONS_TRACKER_TOKEN ?? null;
+    if (!opts.remove && !token) token = await ask("Collector token: ");
+    await setupMachine({
+      endpoint: endpoint ?? undefined,
+      token,
+      match: opts.match && opts.match !== true ? String(opts.match) : undefined,
+      project: opts.project && opts.project !== true ? String(opts.project) : undefined,
+      tools: opts.tools ? String(opts.tools).split(",").map((t) => t.trim()) : null,
+      force: Boolean(opts.force),
+      check: !opts["no-check"],
+      remove: Boolean(opts.remove),
+      log: say,
+    });
+  } finally {
+    closeReader();
   }
-  let token = opts.token ?? process.env.EMISSIONS_TRACKER_TOKEN ?? null;
-  if (!opts.remove && !token) token = await ask("Collector token: ");
-  await setupMachine({
-    endpoint: endpoint ?? undefined,
-    token,
-    match: opts.match && opts.match !== true ? String(opts.match) : undefined,
-    project: opts.project && opts.project !== true ? String(opts.project) : undefined,
-    tools: opts.tools ? String(opts.tools).split(",").map((t) => t.trim()) : null,
-    force: Boolean(opts.force),
-    check: !opts["no-check"],
-    remove: Boolean(opts.remove),
-    log: say,
-  });
 }
 
 async function tag(opts, say) {
