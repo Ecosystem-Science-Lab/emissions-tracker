@@ -101,7 +101,7 @@ The package places a model in a class by its name: small, mid or frontier ([meth
 { "module": "ai-use", "modelClasses": [ { "class": "small", "match": "^my-local-model", "basis": "8 billion parameters" } ] }
 ```
 
-`match` is a regular expression, and `basis` is a note for your own records. The published factor version then ends in `+project`, so a reader can tell the factors were changed. For an open model, choose the class by its parameter count; for a closed model, by its vendor's price tier.
+`modelClasses` must be a list. `match` is a regular expression, and `basis` is a note for your own records. `class` is the only way to set the energy of a model: an entry with `multiplier` stops the report, because `class` replaces it. The published factor version then ends in `+project`, so a reader can tell the factors were changed. For an open model, choose the class by its parameter count; for a closed model, by its vendor's price tier.
 
 ## Telemetry Events
 

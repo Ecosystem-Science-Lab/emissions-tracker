@@ -11,6 +11,9 @@
 //   node scripts/update-ai-factors.mjs --record <id>  read another version (its Zenodo record number)
 //   node scripts/update-ai-factors.mjs --from <dir>   use files already downloaded. Without --record
 //                                                     and --dataset-version they are taken as v3.2.0.
+//                                                     With another --record, give --dataset-version and
+//                                                     --license cc-by-4.0 (the script cannot check the
+//                                                     licence of files that it did not download).
 //
 // The class energies and the token weights in factors/ai-energy.json are few. They are copied by
 // hand from term_constants.csv, token_basis_constants.csv and model_factors.csv; docs/method-ai.md
@@ -21,7 +24,10 @@ import { fileURLToPath } from "node:url";
 
 const arg = (name) => {
   const i = process.argv.indexOf(name);
-  return i > 0 ? process.argv[i + 1] : null;
+  if (i < 0) return null;
+  const value = process.argv[i + 1];
+  if (value === undefined || value.startsWith("--")) throw new Error(`${name} needs a value.`);
+  return value;
 };
 const PINNED = { record: "24460344", version: "3.2.0" };
 const RECORD = arg("--record") ?? PINNED.record;
@@ -78,8 +84,11 @@ async function source(name) {
 /** The version of the dataset. A download also checks that the licence of the version allows a copy in this package. */
 async function datasetVersion() {
   if (FROM) {
-    const version = arg("--dataset-version") ?? (RECORD === PINNED.record ? PINNED.version : null);
+    if (RECORD === PINNED.record) return arg("--dataset-version") ?? PINNED.version;
+    const version = arg("--dataset-version");
     if (!version) throw new Error("Give --dataset-version <x.y.z> with --from and --record.");
+    const license = arg("--license");
+    if (license !== "cc-by-4.0") throw new Error(`Give --license cc-by-4.0 with --from and another --record. This package can include only a version with the licence CC BY 4.0, and the script cannot read the licence of files that it did not download. ${license ? `You gave "${license}".` : ""}`.trim());
     return version;
   }
   const { metadata } = await (await get(`https://zenodo.org/api/records/${RECORD}`)).json();
@@ -113,7 +122,7 @@ for (const r of mapping) {
 patterns.sort((a, b) => (a.pattern < b.pattern ? -1 : 1));
 await writeFile(
   out("ai-model-classes.json"),
-  `{\n  "source": ${JSON.stringify({ ...dataset, file: "model_class_mapping.csv" })},\n  "built": "${built}",\n  "rule": "The package matches a pattern from the start of the model name, and * stands for any text. Where several patterns match, the package uses the one with the longest text before its first *.",\n  "patterns": ${lines(patterns)}\n}\n`,
+  `{\n  "source": ${JSON.stringify({ ...dataset, file: "model_class_mapping.csv" })},\n  "built": "${built}",\n  "rule": "The package matches a pattern from the start of the model name, and * stands for any text. Where several patterns match, the package uses the one with the longest text before its first *. One exception: a pattern for a model that is not a text model (class out-of-scope) wins over every other pattern that matches.",\n  "patterns": ${lines(patterns)}\n}\n`,
 );
 
 // Grid carbon intensity by country, US eGRID subregion and aggregate, and the grid of each cloud region.
@@ -122,6 +131,9 @@ const grids = Object.fromEntries(
     .sort((a, b) => (a.grid_id < b.grid_id ? -1 : 1))
     .map((g) => [g.grid_id, { name: g.name, kind: g.kind, kg_co2e_per_kwh: Number(g.grid_kg_co2e_per_kwh) }]),
 );
+for (const [id, g] of Object.entries(grids)) {
+  if (!(g.kg_co2e_per_kwh > 0)) throw new Error(`grid_intensity_all.csv gives the grid "${id}" the value "${g.kg_co2e_per_kwh}". Each grid needs a number above 0.`);
+}
 const cloud = {};
 for (const r of parseCsv(await source("cloud_regions.csv"))) {
   const grid = r.grid_override || r.egrid_subregion || r.country_iso3;

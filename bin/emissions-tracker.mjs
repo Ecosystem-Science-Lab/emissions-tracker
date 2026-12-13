@@ -337,7 +337,9 @@ async function report(opts, say) {
     await writeFile(String(opts.html), renderHtml(pub));
     say(`Wrote ${opts.html}`);
   }
-  if (opts.json || opts.html) return;
+  // The note goes to the screen, so it stays out of JSON on standard output.
+  if (opts.json === "-" || opts.json === true) return;
+  if (opts.json || opts.html) return unplacedNote(r.details?.ai_use?.summary, say);
   if (!pub.sources.length) return say(`No emissions recorded up to ${pub.as_of}.`);
   const t = pub.totals;
   const d = (x) => (x < 10 ? 2 : x < 100 ? 1 : 0);

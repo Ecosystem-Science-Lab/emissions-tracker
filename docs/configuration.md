@@ -43,7 +43,7 @@ Each entry in `sources` has a `module` and that module's options. `module` is a 
 | `dir` | `data/ai-use` | `collect` writes `<dir>/requests/<label>.jsonl`; the report reads every file there. A relative path starts at the settings file, and an absolute path is used as it is |
 | `liveStore` | none | A collector store directory to read as well (`report --live` sets it for one run) |
 | `factors` | `factors/ai-energy.json` | Your own copy of the AI factor file |
-| `modelClasses` | none | Extra model classes, checked before every other pattern: `[{ "match": "^my-model", "class": "small" }]`. `class` is `small`, `mid` or `frontier` |
+| `modelClasses` | none | Extra model classes as a list, checked before every other pattern: `[{ "match": "^my-model", "class": "small" }]`. `class` is `small`, `mid` or `frontier`. An entry with `multiplier`, or a `match` that is not a regular expression, stops the report |
 | `region` | world average | Grid of the data center, for a provider that guarantees a region: a grid ID of `factors/grid-intensity.json` (`EU27`, `USA`, `DEU`, `SRVC`) or a cloud region as `provider:region` (`aws:us-east-1`, `azure:swedencentral`, `gcp:europe-north1`). Leave it out for an AI company's own service, which does not say where a request is served. [method-ai.md](method-ai.md#grid-factor) |
 
 **`air-travel`**: flights. Options: `file` (default `data/travel.json`), `flightFactors` and `airports` (your own copies of the factor files).

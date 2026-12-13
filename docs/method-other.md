@@ -15,6 +15,8 @@ An entry dated after the report date is left out until the report date reaches t
 
 A report shows each source's grand total rounded once, to two decimals below 10 kg, one decimal below 100 kg, and whole kilograms from 100 kg. The report then rounds the years with largest-remainder rounding, so that the shown years add up to the shown total. It rounds the months of each year in the same way, so that they add up to the shown year. Plain rounding does not do this: three years of 6,332.61, 1,583.15 and 1,604.71 kg show 6,333 + 1,583 + 1,605 = 9,521 when rounded one by one, against a total of 9,520.
 
+The AI use sentence on the report page gives the four parts of the AI figure as whole percents. The percents come from the unrounded parts and add up to 100, by the same largest-remainder rounding. A part below 1% reads "less than 1%".
+
 The total of a month, a year or the full report period is the sum of its shown parts. Each range is rounded to the places of its total, and its low end is never above the total nor its high end below it.
 
 Rounding also protects travel details. The flight factor per passenger-km is published, so an unrounded monthly air travel figure would give the distance flown and a good guess at the destination. See [privacy.md](privacy.md).

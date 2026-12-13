@@ -56,6 +56,9 @@ test("energy: each model name takes the class that the dataset or the factor fil
   // A name that no pattern matches, and an image model, take the highest class and are reported.
   assert.deepEqual([classify("unknown-model", factors).class, classify("unknown-model", factors).placed], ["frontier", false]);
   assert.equal(classify("gemini-2.5-flash-image", factors).placed, false);
+  // An audio model whose name starts like a text model: the out-of-scope pattern wins over the longer "gpt-4o-mini".
+  assert.deepEqual([classify("gpt-4o-mini-transcribe", factors).class, classify("gpt-4o-mini-transcribe", factors).placed], ["frontier", false]);
+  assert.equal(classify("gpt-4o-mini", factors).class, "small");
 });
 
 test("energy: one request matches a hand calculation", () => {

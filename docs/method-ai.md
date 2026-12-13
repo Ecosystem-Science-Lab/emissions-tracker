@@ -67,13 +67,13 @@ The dataset has measurements of open models, in three classes by size. A closed 
 
 The parameter limits are those for dense models. The dataset counts a mixture-of-experts model by its total parameters, with limits of 50 billion and 200 billion.
 
-`factors/ai-model-classes.json` lists the 411 name patterns in the 220 rows of the dataset's `model_class_mapping.csv`. The package tries a pattern from the start of the model name, and `*` stands for any text. Where several patterns match, the package uses the pattern with the longest text before its first `*`: `gpt-5.4-mini` matches `gpt-5*-mini` (small) before `gpt-5` (frontier). The package tries the name in lower case, without a cloud path or a vendor prefix (`us.anthropic.`), with dots as hyphens, and with spaces as hyphens.
+`factors/ai-model-classes.json` lists the 411 name patterns in the 220 rows of the dataset's `model_class_mapping.csv`. The package tries a pattern from the start of the model name, and `*` stands for any text. Where several patterns match, the package uses the pattern with the longest text before its first `*`: `gpt-5.4-mini` matches `gpt-5*-mini` (small) before `gpt-5` (frontier). The package tries the name in lower case, without a cloud path or a vendor prefix (`us.anthropic.`), with dots as hyphens, and with spaces as hyphens. Two steps are the package's own and are not in the dataset's calculator: spaces as hyphens, and the out-of-scope rule. By that rule, a pattern for a model that is not a text model wins over a longer pattern for a text model, so `gpt-4o-mini-transcribe` (an audio model) matches `gpt-4o*-transcribe` and not `gpt-4o-mini` (small).
 
 Three rules apply before or after the dataset's patterns:
 
 - **Patterns in the factor file.** `model_classes` in `factors/ai-energy.json` places three Gemini 4 models, which dataset version 3.2.0 does not list. The package places them by the dataset's tier rule, from Google's price list of 13 December 2026: Carbon is frontier, Neon is mid, Hydrogen is small. The dataset places Gemini 4 Argon in the frontier class.
 - **Patterns in your settings.** `modelClasses` on the `ai-use` source places a model before every other pattern ([extending.md](extending.md#other-ai-models)).
-- **Models that no pattern matches.** A model that no pattern matches takes the frontier class, which gives the highest figure. `emissions-tracker collect` and `emissions-tracker report` name these models. A model that the dataset marks as an image, audio or embedding model also takes the frontier class, because the method does not apply to those models.
+- **Models that no pattern matches.** A model that no pattern matches takes the frontier class, which gives the highest figure. `emissions-tracker collect` and `emissions-tracker report` name these models. A model that the dataset marks as an image, audio or embedding model also takes the frontier class, because the method does not apply to those models. The out-of-scope rule above decides which of these a name is.
 
 The dataset has a factor of its own for each of 18 measured open models. This package uses the class factor for every model.
 
@@ -159,11 +159,11 @@ The package uses version 3.2.0 of the dataset (23 November 2026). Its token weig
 
 ## Changing a Factor
 
-1. To use a newer version of the dataset, run `npm run ai-factors:update -- --record <Zenodo record ID>`. The command rebuilds `factors/ai-model-classes.json` and `factors/grid-intensity.json`. Then copy the class values from `term_constants.csv` and `model_factors.csv`, and the token weights from `token_basis_constants.csv`, into `factors/ai-energy.json`.
+1. To use a newer version of the dataset, run `npm run ai-factors:update -- --record <Zenodo record ID>`. The command downloads the files, and it stops on a version that does not have the licence CC BY 4.0. To read files that you downloaded yourself, give `--from <folder>`. With `--from` and a record other than the pinned one, the command also needs `--dataset-version <x.y.z>` and `--license cc-by-4.0`, because it cannot read the licence of files that it did not download. The command rebuilds `factors/ai-model-classes.json` and `factors/grid-intensity.json`. Then copy the class values from `term_constants.csv` and `model_factors.csv`, and the token weights from `token_basis_constants.csv`, into `factors/ai-energy.json`.
 2. Raise `version` in `factors/ai-energy.json`.
 3. Update this page and the hand calculations in `test/ai.test.mjs` and `test/report.test.mjs`.
 
-To use your own values in one project, copy `factors/ai-energy.json`, change the copy, and set `factors` on the `ai-use` source to its path. A copy can give `"grid": { "kg_co2e_per_kwh": 0.25 }` in place of a grid ID.
+To use your own values in one project, copy `factors/ai-energy.json`, change the copy, and set `factors` on the `ai-use` source to its path. A copy can give `"grid": { "kg_co2e_per_kwh": 0.25 }` in place of a grid ID. Give one or the other: a `grid` with both `id` and `kg_co2e_per_kwh` stops the report, with the message to remove `id`. The report also stops, with the name of the file and the field, when a class, a token weight or a factor is missing or is not a number, or when a `model_classes` entry has no `match` or `class`.
 
 ## Sources
 

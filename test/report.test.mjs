@@ -136,8 +136,8 @@ test("command line: the region of the AI use source changes the electricity part
   const sweden = await run({ region: "azure:swedencentral" });
   const a = world.pub.info.ai_use;
   const b = sweden.pub.info.ai_use;
-  assert.deepEqual(a.grid, { id: "WORLD", name: "World", g_co2e_per_kwh: 483.2 });
-  assert.deepEqual(b.grid, { id: "SWE", name: "Sweden", g_co2e_per_kwh: 38.4 });
+  assert.deepEqual(a.grid, { id: "WORLD", name: "World", g_co2e_per_kwh: 483.2, year: 2023 });
+  assert.deepEqual(b.grid, { id: "SWE", name: "Sweden", g_co2e_per_kwh: 38.4, year: 2023 });
   assert.deepEqual(a.kwh, b.kwh);
   // Both requests are in the frontier class (gpt-5.4 by the dataset's "gpt-5" pattern):
   // weighted tokens 17,448,541.95 (Opus) and 5,081,137.8 (gpt-5.4), divided by 1.339, at 0.87767 kWh per million.
@@ -153,6 +153,43 @@ test("command line: the region of the AI use source changes the electricity part
   // A copy of the factor file from version 0.2 stops the report.
   await writeFile(join(world.dir, "old.json"), JSON.stringify({ version: "0.2.0", wh_per_million_tokens: { input: 390 }, grid: { kg_co2e_per_kwh: 0.3497 } }));
   await assert.rejects(run({ factors: join(world.dir, "old.json") }), /layout of version 0\.2 or earlier/);
+  // A copy of the factor file with a missing or wrong field stops the report, with the file and the field in the message.
+  const shippedFactors = JSON.parse(await readFile(new URL("../factors/ai-energy.json", import.meta.url), "utf8"));
+  const broken = async (name, change, pattern) => {
+    const copy = structuredClone(shippedFactors);
+    change(copy);
+    await writeFile(join(world.dir, `${name}.json`), JSON.stringify(copy));
+    await assert.rejects(run({ factors: join(world.dir, `${name}.json`) }), pattern, name);
+  };
+  await broken("no-frontier", (f) => delete f.classes.frontier, /no-frontier\.json: classes\.frontier is missing/);
+  await broken("both-grids", (f) => { f.grid = { id: "WORLD", kg_co2e_per_kwh: 0.25 }; }, /grid has both "id" and "kg_co2e_per_kwh"\. Remove "id" to use your own number/);
+  await broken("no-match", (f) => { f.model_classes = [{ class: "small" }]; }, /Entry 1 of model_classes in .*no-match\.json needs "match"/);
+  await broken("bad-range", (f) => { f.classes.mid.kwh_per_million_effective_tokens.high = "x"; }, /classes\.mid\.kwh_per_million_effective_tokens needs numbers/);
+  await broken("bad-divisor", (f) => { f.token_weights.divisor = 0; }, /token_weights\.divisor needs a number above 0/);
+  await broken("bad-unmatched", (f) => { f.unmatched_model_class = "huge"; }, /unmatched_model_class must be one of/);
+  await writeFile(join(world.dir, "text.json"), "{ not json");
+  await assert.rejects(run({ factors: join(world.dir, "text.json") }), /text\.json is not valid JSON/);
+  // The modelClasses setting must be a list of entries with a pattern that compiles and a class, and has no multiplier.
+  await assert.rejects(run({ modelClasses: {} }), /"modelClasses" in the settings must be a list/);
+  await assert.rejects(run({ modelClasses: [{ match: "(", class: "small" }] }), /Entry 1 of modelClasses in the settings has a "match" that is not a regular expression/);
+  await assert.rejects(run({ modelClasses: [{ match: "x", class: "small", multiplier: 0.2 }] }), /Remove it: "class" replaces it/);
+});
+
+test("command line: the AI sentence gives whole percents that add up to 100", async () => {
+  // One Opus request (frontier class), central case, at the world grid of 0.4832 kg CO2e per kWh.
+  // Effective tokens: (2,000 + 0.30 x 20,000 + 0.05 x 200,000) / 1.339 = 13,442.9, so 0.0134429 million.
+  // Electricity 0.0134429 x 0.87767 x 0.4832 = 0.005701 kg. Hardware x 0.0128425 = 0.000173. Construction x 0.00560246 = 0.0000753.
+  // Training: 222,000 billed tokens x 0.0128445 per million = 0.002852. Total 0.008801 kg: shares 64.8, 32.4, 2.0 and 0.9.
+  const dir = await mkdtemp(join(tmpdir(), "el-share-"));
+  await mkdir(join(dir, "data", "ai-use", "requests"), { recursive: true });
+  await writeFile(join(dir, "data", "ai-use", "requests", "a.jsonl"), JSON.stringify({ id: "a", request_id: "q1", ts: "2026-03-01T10:00:00.000Z", model: "claude-opus-5-5", input: 20000, cache_write: 0, cache_read: 200000, output: 2000, tool: "claude-code", source: "claude-code" }) + "\n");
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use" }] }));
+  await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--json", join(dir, "r.json"), "--html", join(dir, "r.html")], () => {});
+  const pub = JSON.parse(await readFile(join(dir, "r.json"), "utf8"));
+  // The shown parts have 3 decimals (0.006, 0.003, 0 and 0), too coarse for percents, so the percents come from the unrounded parts.
+  assert.deepEqual(pub.info.ai_use.kg_co2e_parts, { electricity: 0.006, hardware: 0, construction: 0, training: 0.003 });
+  assert.deepEqual(pub.info.ai_use.kg_co2e_share_percent, { electricity: 65, hardware: 2, construction: 1, training: 32 });
+  assert.match(await readFile(join(dir, "r.html"), "utf8"), /data center electricity is 65%, model training is 32%, the manufacture of the servers is 2% and the construction of the data centers is 1%\./);
 });
 
 test("command line: the first example of the dataset's README gives the result of the dataset's calculator", async () => {
@@ -197,6 +234,11 @@ test("command line: report names a model that no class pattern matches, until mo
   const placed = await run({ modelClasses: [{ match: "^my-new-model", class: "small" }] });
   assert.ok(placed.includes("  AI use: 0.02 kg CO2e (0.01 to 0.04)"), placed.join("\n"));
   assert.ok(!placed.some((l) => l.startsWith("No model class matches")));
+  // The note also appears when the report goes to a file, and stays out of JSON on standard output.
+  const toFile = [];
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use" }] }));
+  await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--html", join(dir, "r.html")], (s) => toFile.push(s));
+  assert.ok(toFile.some((l) => l.startsWith("No model class matches: my-new-model")), toFile.join("\n"));
 });
 
 test("command line: report stops on an option that a built-in source does not accept", async () => {

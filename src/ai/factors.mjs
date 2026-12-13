@@ -3,9 +3,15 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { CLASSES, compilePatterns } from "./classes.mjs";
+import { readJson as readJsonFile } from "../util/files.mjs";
 
 const shipped = (name) => fileURLToPath(new URL(`../../factors/${name}`, import.meta.url));
-const readJson = async (file) => JSON.parse(await readFile(file, "utf8"));
+
+/** A JSON file. A file that is missing stops with the system error; a file that is not valid JSON stops with an error that names it. */
+async function readJson(file) {
+  await readFile(file); // throws the system error (ENOENT and others) for a file that cannot be read
+  return readJsonFile(file, undefined, { strict: true });
+}
 
 /**
  * The grid for a region: a grid ID of factors/grid-intensity.json ("WORLD", "EU27", a three-letter
@@ -16,7 +22,46 @@ export function resolveGrid(region, table) {
   const id = table.cloud_regions[key.toLowerCase()] ?? key.toUpperCase();
   const grid = table.grids[id];
   if (!grid) throw new Error(`"${region}" is not a region of factors/grid-intensity.json. Give a grid ID (for example WORLD, EU27, USA, DEU, SRVC) or a cloud region as provider:region (for example aws:us-east-1, azure:swedencentral, gcp:europe-north1).`);
-  return { id, name: grid.name, kg_co2e_per_kwh: grid.kg_co2e_per_kwh };
+  return { id, name: grid.name, kg_co2e_per_kwh: grid.kg_co2e_per_kwh, year: table.year };
+}
+
+const finite = (v) => typeof v === "number" && Number.isFinite(v);
+const isRange = (r, min = 0) => finite(r?.low) && finite(r?.central) && finite(r?.high) && r.low >= min && r.central >= min && r.high >= min;
+
+/**
+ * Stop with an error that names the file and the field when the factor file lacks a number that
+ * the calculation needs. Without this check a typo in a copy gives NaN or a silent zero.
+ */
+function checkFactors(f, file) {
+  const bad = (field, what) => { throw new Error(`${file}: ${field} ${what}`); };
+  for (const c of CLASSES) {
+    const k = f.classes[c];
+    if (!k || typeof k !== "object") bad(`classes.${c}`, "is missing");
+    for (const field of ["kwh_per_million_effective_tokens", "embodied_kg_co2e_per_million_effective_tokens", "construction_kg_co2e_per_million_effective_tokens"]) {
+      if (!isRange(k[field])) bad(`classes.${c}.${field}`, "needs numbers of 0 or more for low, central and high");
+    }
+    if (!finite(k.training_kg_co2e_per_million_billed_tokens)) bad(`classes.${c}.training_kg_co2e_per_million_billed_tokens`, "needs a number");
+  }
+  const w = f.token_weights;
+  for (const field of ["output", "input", "cache_write"]) if (!finite(w[field])) bad(`token_weights.${field}`, "needs a number");
+  if (!isRange(w.cache_read, -Infinity)) bad("token_weights.cache_read", "needs numbers for low, central and high");
+  if (!(finite(w.divisor) && w.divisor > 0)) bad("token_weights.divisor", "needs a number above 0");
+  if (!CLASSES.includes(f.unmatched_model_class)) bad("unmatched_model_class", `must be one of: ${CLASSES.join(", ")}`);
+  if (f.grid?.id != null && f.grid.kg_co2e_per_kwh != null) bad("grid", 'has both "id" and "kg_co2e_per_kwh". Remove "id" to use your own number');
+  if (f.grid?.kg_co2e_per_kwh != null && !(finite(f.grid.kg_co2e_per_kwh) && f.grid.kg_co2e_per_kwh >= 0)) bad("grid.kg_co2e_per_kwh", "needs a number of 0 or more");
+}
+
+/** One model class entry, from the `modelClasses` setting or from `model_classes` in a factor file. `where` names its list. */
+function checkClassEntry(c, i, where) {
+  const at = `Entry ${i + 1} of ${where}`;
+  if (typeof c?.match !== "string") throw new Error(`${at} needs "match" (a regular expression) and "class" (one of: ${CLASSES.join(", ")})`);
+  try {
+    new RegExp(c.match, "i");
+  } catch (err) {
+    throw new Error(`${at} has a "match" that is not a regular expression (${err.message})`);
+  }
+  if (!CLASSES.includes(c.class)) throw new Error(`${at} ("${c.match}") needs "class" (one of: ${CLASSES.join(", ")})${c.multiplier != null ? '. "multiplier" is not a setting: "class" replaces it' : ""}`);
+  if (c.multiplier != null) throw new Error(`${at} ("${c.match}") has "multiplier". Remove it: "class" replaces it`);
 }
 
 /**
@@ -26,18 +71,21 @@ export function resolveGrid(region, table) {
  * `region` replaces the grid of the factor file (see resolveGrid).
  */
 export async function loadAiFactors(file = null, extraClasses = null, region = null) {
-  const f = await readJson(file ?? shipped("ai-energy.json"));
-  if (f.wh_per_million_tokens || !f.classes || !f.token_weights) throw new Error("This AI factor file has the layout of version 0.2 or earlier. Copy factors/ai-energy.json from the package again and make your changes in the copy.");
+  const name = file ?? shipped("ai-energy.json");
+  const f = await readJson(name);
+  if (f.wh_per_million_tokens || !f.classes || !f.token_weights) throw new Error(`${name} has the layout of version 0.2 or earlier. Copy factors/ai-energy.json from the package again and make your changes in the copy.`);
+  checkFactors(f, name);
+  if (f.model_classes != null && !Array.isArray(f.model_classes)) throw new Error(`${name}: model_classes must be a list`);
   f.model_classes = [...(f.model_classes ?? [])];
-  if (Array.isArray(extraClasses) && extraClasses.length) {
-    for (const c of extraClasses) {
-      if (typeof c?.match !== "string" || !CLASSES.includes(c?.class)) throw new Error(`Each extra model class needs "match" (a regular expression) and "class" (one of: ${CLASSES.join(", ")})`);
-      new RegExp(c.match, "i");
+  f.model_classes.forEach((c, i) => checkClassEntry(c, i, `model_classes in ${name}`));
+  if (extraClasses != null) {
+    if (!Array.isArray(extraClasses)) throw new Error('"modelClasses" in the settings must be a list, for example [{ "match": "^my-model", "class": "small" }]');
+    extraClasses.forEach((c, i) => checkClassEntry(c, i, "modelClasses in the settings"));
+    if (extraClasses.length) {
+      f.model_classes = [...extraClasses, ...f.model_classes];
+      f.version = `${f.version}+project`;
     }
-    f.model_classes = [...extraClasses, ...f.model_classes];
-    f.version = `${f.version}+project`;
   }
-  for (const c of f.model_classes) if (!CLASSES.includes(c.class)) throw new Error(`The AI factor file gives the pattern "${c.match}" the class "${c.class}". Use one of: ${CLASSES.join(", ")}`);
   f.model_patterns = compilePatterns((await readJson(shipped("ai-model-classes.json"))).patterns);
   if (region != null || f.grid?.id) {
     const basis = f.grid?.basis;

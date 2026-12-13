@@ -90,7 +90,7 @@ export function checkAgent(mod: unknown, where: string): AgentModule;
 export function loadAgents(specs?: Array<string | AgentModule>, baseDir?: string): Promise<AgentModule[]>;
 export function loadAiFactors(file?: string | null, extraClasses?: Array<{ class: ModelClass; match: string; basis?: string }> | null, region?: string | null): Promise<Record<string, unknown>>;
 /** The grid for a grid ID ("WORLD", "EU27", "USA", "SRVC") or a cloud region ("aws:us-east-1"). */
-export function resolveGrid(region: string, table: { grids: Record<string, { name: string; kg_co2e_per_kwh: number }>; cloud_regions: Record<string, string> }): { id: string; name: string; kg_co2e_per_kwh: number };
+export function resolveGrid(region: string, table: { year?: number; grids: Record<string, { name: string; kg_co2e_per_kwh: number }>; cloud_regions: Record<string, string> }): { id: string; name: string; kg_co2e_per_kwh: number; year: number | undefined };
 export function gather(opts: { match: RegExp; since?: number; tools?: string[] | null; agents?: AgentModule[]; paths?: Partial<AgentPaths>; env?: Record<string, string | undefined>; now?: string }): Promise<{
   found: Map<string, Call>;
   report: Record<string, { files: number; records: number; shortfalls?: number }>;

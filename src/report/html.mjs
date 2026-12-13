@@ -1,7 +1,6 @@
 // A self-contained HTML page from the public report (publicReport in build.mjs). It uses only
 // the shown, rounded figures, so it can be published as it is. Restyle it through the CSS
 // variables at the top of the page, or build your own page from the JSON.
-import { roundToSum } from "./series.mjs";
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const fmt = (n, d) => n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -12,13 +11,11 @@ const PART_NAMES = { electricity: "data center electricity", training: "model tr
 
 /** Sentences on the four parts of the AI figure and on the grid, for a source that publishes them. */
 function aiParts(ai) {
-  const parts = ai.kg_co2e_parts;
-  const total = parts ? Object.values(parts).reduce((a, b) => a + b, 0) : 0;
-  if (!(total > 0)) return "";
-  const keys = Object.keys(PART_NAMES).filter((k) => parts[k] > 0);
-  const shares = roundToSum(keys.map((k) => (parts[k] / total) * 100), 0, 100);
-  const list = keys.map((k, i) => `${PART_NAMES[k]} is ${shares[i] < 1 ? "less than 1%" : `${fmt(shares[i], 0)}%`}`);
-  const grid = ai.grid ? ` The grid factor is ${fmt(ai.grid.g_co2e_per_kwh / 1000, 3)} kg CO₂e per kWh${ai.grid.name ? ` (${esc(ai.grid.name)} average, 2023)` : ""}.` : "";
+  const shares = ai.kg_co2e_share_percent;
+  const keys = shares ? Object.keys(PART_NAMES).filter((k) => k in shares) : [];
+  const list = keys.map((k) => `${PART_NAMES[k]} is ${shares[k] < 1 ? "less than 1%" : `${fmt(shares[k], 0)}%`}`);
+  const grid = ai.grid ? ` The grid factor is ${fmt(ai.grid.g_co2e_per_kwh / 1000, 3)} kg CO₂e per kWh${ai.grid.name ? ` (${esc(ai.grid.name)} average${ai.grid.year ? `, ${esc(ai.grid.year)}` : ""})` : ""}.` : "";
+  if (!list.length) return "";
   return ` Of the emissions from AI use, ${list.slice(0, -1).join(", ")}${list.length > 1 ? " and " : ""}${list[list.length - 1]}.${grid}`;
 }
 
