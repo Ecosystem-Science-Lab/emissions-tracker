@@ -68,7 +68,7 @@ npm install -g github:Ecosystem-Science-Lab/emissions-tracker
 
 A project that is not JavaScript needs only the global install.
 
-**Done when** `emissions-tracker help` prints the command list. In a JavaScript project without a global install, use `npx --no emissions-tracker help`.
+**Done when** `emissions-tracker help` prints the command list. In a JavaScript project without a global install, use `npx --no emissions-tracker help`. In later steps, put `npx --no` before `emissions-tracker` when the project has no global install.
 
 ## Step 4: Settings and Data Files
 
@@ -123,7 +123,7 @@ emissions-tracker collect --label <computer-name>
 
 If the project has a `package.json`, add an npm script for it, for example `"emissions:collect": "emissions-tracker collect"`.
 
-**Done when** `emissions-tracker collect --label test` lists the files that it read. Delete the test AI use file afterwards unless the person wants to keep it.
+**Done when** the command prints one line for each agent, with its counts of records and files. Delete the test AI use file afterwards unless the person wants to keep it.
 
 ### Setup B: Collector Inside the Project's Web App
 
@@ -174,7 +174,7 @@ emissions-tracker tag --cloud
 
 [docs/cloud.md](docs/cloud.md) has the detail.
 
-**Done when** `emissions-tracker hook --always < /dev/null` runs in the repository with no error. Without a collector it writes a `cloud-*.jsonl` AI use file. Delete that file afterwards.
+**Done when** the output of `emissions-tracker hook --always < /dev/null` has a line that starts with `Sent`, `Wrote` or `No records`, and no line that starts with `emissions-tracker hook:`. Delete any `cloud*.jsonl` file afterwards.
 
 ### Each Person's Machine (Setups B, C and D)
 
@@ -186,7 +186,7 @@ emissions-tracker setup --endpoint https://<their-host>/<collector-path> --match
 
 **Done when** the person reports that the command passed its token check, and that one prompt in a new session in the tagged repository arrived:
 
-- **Setups B and C:** the collector's log shows `stored 1`.
+- **Setups B and C:** the collector's log shows `stored` with a number of 1 or more.
 - **Setup D:** the exported file contains the request, and `emissions-tracker report` counts it after the script converts the file.
 
 ### Other AI Tools and Models

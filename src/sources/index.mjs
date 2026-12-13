@@ -77,7 +77,7 @@ export async function loadSources(cfg, { today }) {
   const seen = new Set();
   for (const spec of specs) {
     const mod = await resolveSource(spec, cfg.baseDir ?? process.cwd());
-    const options = typeof spec === "object" && !spec.load ? Object.fromEntries(Object.entries(spec).filter(([k]) => k !== "module")) : {};
+    const options = typeof spec === "object" && typeof spec.load !== "function" ? Object.fromEntries(Object.entries(spec).filter(([k]) => k !== "module")) : {};
     checkOptions(mod, options, mod.name ?? spec.module);
     const ctx = { options, today, config: cfg, resolve: (p) => (p ? resolvePath(cfg.baseDir ?? process.cwd(), p) : null) };
     for (const line of (await mod.load(ctx)) ?? []) {

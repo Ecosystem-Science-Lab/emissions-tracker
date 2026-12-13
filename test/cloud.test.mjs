@@ -58,6 +58,15 @@ test("hook: without a collector, writes the session's AI use file in the reposit
   assert.deepEqual(await readdir(join(dir, "data", "ai-use", "requests")), ["cloud-sess0001abcd.jsonl"]);
 });
 
+test("hook: an unknown ai-use option is printed, and no file is written", async () => {
+  const { dir, env } = await cloudProject();
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use", folder: "private-ai" }] }));
+  const lines = [];
+  await hook({ tools: "claude" }, (s) => lines.push(s), env, {});
+  assert.match(lines.join("\n"), /does not accept/);
+  await assert.rejects(readdir(join(dir, "data")));
+});
+
 test("hook: sends to the collector, and writes the AI use file when the collector refuses", async () => {
   const { root, dir, env } = await cloudProject();
   const storeDir = join(root, "store");

@@ -34,7 +34,7 @@ A missing data file counts as empty.
 
 ## Sources
 
-Each entry in `sources` has a `module` and that module's options. `module` is a built-in name, a path starting with `.` (relative to this file), or an installed package name. [extending.md](extending.md) explains how to write your own. Every source can take `key` and `label`, which set the report line's ID and heading. A built-in source stops with an error on an option it does not know, so a misspelled option is not ignored.
+Each entry in `sources` has a `module` and that module's options. `module` is a built-in name, a path starting with `.` (relative to this file), or an installed package name. [extending.md](extending.md) explains how to write your own. Every source except `entries` can take `key` and `label`, which set the report line's ID and heading. The `entries` source sets one key for each category, so it does not use `key` and `label`; it has `keyPrefix` instead. A built-in source stops with an error on an option it does not know, so a misspelled option is not ignored.
 
 **`ai-use`**: AI model requests.
 

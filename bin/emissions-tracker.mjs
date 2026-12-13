@@ -179,8 +179,19 @@ async function hookInput() {
   }
 }
 
-/** The `hook` command. `env` and `input` stand in for the process's own in tests. */
+/**
+ * The `hook` command. `env` and `input` stand in for the process's own in tests. A Stop hook must
+ * never fail the turn, so an error is printed and the function returns.
+ */
 export async function hook(opts, say, env = process.env, input = null) {
+  try {
+    await runHook(opts, say, env, input);
+  } catch (err) {
+    say(`emissions-tracker hook: ${err.message}`);
+  }
+}
+
+async function runHook(opts, say, env, input) {
   if (!opts.always && !isCloudSession(env)) return;
   input ??= await hookInput();
   const dir = env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
@@ -327,8 +338,7 @@ export async function main(argv, say = console.log) {
     case "tag":
       return tag(opts, say);
     case "hook":
-      // A Stop hook must never fail the turn, so errors are reported and the exit code stays 0.
-      return hook(opts, quiet).catch((err) => quiet(`emissions-tracker hook: ${err.message}`));
+      return hook(opts, quiet);
     case "statusline":
       return runStatusline();
     case "serve":

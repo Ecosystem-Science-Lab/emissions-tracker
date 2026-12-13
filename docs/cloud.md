@@ -20,6 +20,8 @@ npm install -g github:Ecosystem-Science-Lab/emissions-tracker
 
 To run your own command in the hook instead (for example a project script), give it with `--hook-command`. `tag --remove-cloud` takes the hook out again.
 
+Rename the options in each repository that has the Stop hook before you update to this version. The hook runs the package from `main` with `npx`, so a repository that still uses an earlier option name records nothing after the update.
+
 The hook counts the folders matched by `match` in `emissions-tracker.json`. Without one, it counts the repository's own folder.
 
 ## Where the Hook Records

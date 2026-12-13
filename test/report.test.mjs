@@ -130,6 +130,12 @@ test("command line: report stops on an option that a built-in source does not ac
   await assert.rejects(main(["report", "--config", join(dir, "emissions-tracker.json")], () => {}), /"air-travel" does not accept the option "path"\. It accepts: key, label, file/);
 });
 
+test("command line: report stops on an option named load, which a module object would use", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-opt-"));
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use", load: true, folder: "x" }] }));
+  await assert.rejects(main(["report", "--config", join(dir, "emissions-tracker.json")], () => {}), /does not accept the option "load"/);
+});
+
 test("command line: collect stops on an option that the AI use source does not accept, before it writes a file", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-opt-"));
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ match: "no-project-has-this-name", sources: [{ module: "ai-use", folder: "private-ai" }] }));
