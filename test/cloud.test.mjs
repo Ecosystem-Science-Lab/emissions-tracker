@@ -155,7 +155,9 @@ test("the saved token goes only to the saved endpoint", async () => {
       assert.rejects(main(["push", "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], quiet), /saved token was not sent/),
     );
     assert.deepEqual(collector.seen, ["Bearer set-by-proxy"], "the push sent nothing");
-    // The final address is requested with /v1/calls added once, so a doubled suffix is another address.
+    // The final address is requested with /v1/calls added once, so a doubled suffix is another address,
+    // even when the saved endpoint is the collector itself (same host and port).
+    await writeFile(join(home, "config.json"), JSON.stringify({ endpoint: collector.url, token: "saved-secret" }));
     await withEnv(shell, () =>
       assert.rejects(main(["push", "--endpoint", `${collector.url}/v1/calls/v1/calls`, "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], quiet), /saved token was not sent/),
     );
