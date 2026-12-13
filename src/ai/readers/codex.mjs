@@ -19,7 +19,7 @@ import { walkFiles } from "../../util/files.mjs";
 
 const n = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
 
-/** Convert a Codex TokenUsage object to the ledger's token fields. */
+/** Convert a Codex TokenUsage object to the stored token fields. */
 export function codexUsage(u) {
   const cached = n(u?.cached_input_tokens);
   const written = n(u?.cache_write_input_tokens);

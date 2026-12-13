@@ -4,7 +4,7 @@
 //
 // Options:
 //   key, label          the report line (required)
-//   ledger              JSON file: { "entries": [ { "date": "YYYY-MM-DD", "quantity": 120, "note": "..." } ] }
+//   file                JSON file: { "entries": [ { "date": "YYYY-MM-DD", "quantity": 120, "note": "..." } ] }
 //                       or a CSV file with the columns date,quantity (other columns are ignored)
 //   unit                for your records, e.g. "mile"
 //   kg_co2e_per_unit    a number or { low, central, high }; an entry may give its own
@@ -18,7 +18,7 @@ const range = (v) =>
       ? { low: v.low, central: v.central, high: v.high }
       : null;
 
-/** Rows from a JSON ledger or a CSV file with a header row. */
+/** Rows from a JSON file or a CSV file with a header row. */
 export async function readActivity(file) {
   let text;
   try {
@@ -41,11 +41,12 @@ export async function readActivity(file) {
 
 export default {
   name: "activity",
+  options: ["file", "unit", "kg_co2e_per_unit", "factor_name", "factor_version"],
   async load({ options, resolve, today }) {
-    if (!options.key || !options.ledger) throw new Error('The "activity" source needs "key" and "ledger"');
+    if (!options.key || !options.file) throw new Error('The "activity" source needs "key" and "file"');
     const base = range(options.kg_co2e_per_unit);
     const months = {};
-    for (const e of await readActivity(resolve(options.ledger))) {
+    for (const e of await readActivity(resolve(options.file))) {
       const date = String(e.date ?? "");
       if (!/^\d{4}-\d{2}/.test(date) || date.slice(0, 10) > today) continue;
       const f = range(e.kg_co2e_per_unit) ?? base;

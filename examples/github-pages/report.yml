@@ -1,4 +1,4 @@
-# Publish the report to GitHub Pages from the ledgers committed in this repository.
+# Publish the report to GitHub Pages from the data files committed in this repository.
 # Copy to .github/workflows/report.yml, then in the repository settings set Pages to "GitHub Actions".
 name: Emissions report
 on:

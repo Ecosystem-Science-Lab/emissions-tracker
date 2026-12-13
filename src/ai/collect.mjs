@@ -1,9 +1,9 @@
-// Read AI use from the local files of each coding agent, then write it to a ledger file or
+// Read AI use from the local files of each coding agent, then write it to an AI use file or
 // send it to a collector. The command line wraps these functions (`emissions-tracker collect`
 // and `emissions-tracker push`).
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { mergeCall, toLedgerRow } from "./calls.mjs";
+import { mergeCall, toStoredRow } from "./calls.mjs";
 import { BUILTIN_AGENTS, defaultPaths } from "./agents.mjs";
 import { readJson, readJsonl } from "../util/files.mjs";
 
@@ -31,11 +31,11 @@ export async function gather({ match, since = 0, tools = null, agents = BUILTIN_
 }
 
 /**
- * Add calls to this machine's ledger file, `<dir>/requests/<label>.jsonl`. Safe to run
- * repeatedly: a call already in any ledger file of the directory is not added again.
+ * Add calls to this machine's AI use file, `<dir>/requests/<label>.jsonl`. Safe to run
+ * repeatedly: a call already in any file of the directory is not added again.
  * Returns how many rows are new and the file written.
  */
-export async function writeLedger(found, { dir, label }) {
+export async function writeRecords(found, { dir, label }) {
   const safe = String(label).replace(/[^A-Za-z0-9_.-]/g, "_");
   const reqDir = join(dir, "requests");
   await mkdir(reqDir, { recursive: true });
@@ -57,7 +57,7 @@ export async function writeLedger(found, { dir, label }) {
   // already in this file are refreshed.
   let added = 0;
   for (const [id, c] of found) {
-    const row = toLedgerRow(c);
+    const row = toStoredRow(c);
     if (mine.has(id)) mine.set(id, mergeCall(mine.get(id), row));
     else if (!others.has(id)) {
       mine.set(id, row);
@@ -78,7 +78,7 @@ export async function pushCalls(found, { url, token, stateFile, batchSize = 1000
   const sent = await readJson(stateFile, {});
   const pending = [];
   for (const [id, c] of found) {
-    const row = toLedgerRow(c);
+    const row = toStoredRow(c);
     // Counts only: a shortfall row gets a new collected_at on every run, and resending it
     // with the same counts would change nothing.
     const sig = JSON.stringify([row.input, row.cache_write, row.cache_read, row.output]);

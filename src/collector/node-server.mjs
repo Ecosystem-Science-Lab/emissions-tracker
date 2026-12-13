@@ -3,7 +3,7 @@
 //   EMISSIONS_TRACKER_TOKEN=... emissions-tracker serve --store /var/lib/emissions-tracker --project my-project
 //
 // With `report` set, it also answers GET .../report (HTML) and GET .../report.json with the
-// public report built from the store and the project's ledgers.
+// public report built from the store and the project's data files.
 import { createServer } from "node:http";
 import { createCollector } from "./handler.mjs";
 import { fileStore } from "./store.mjs";

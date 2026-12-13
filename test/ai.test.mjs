@@ -11,7 +11,7 @@ import { collectCalls, unloggedCalls } from "../src/ai/readers/claude-code.mjs";
 import { collectCodex, parseRollout } from "../src/ai/readers/codex.mjs";
 import { collectGemini } from "../src/ai/readers/gemini-cli.mjs";
 import { collectAntigravity, usageLine } from "../src/ai/readers/antigravity.mjs";
-import { gather, pushCalls, writeLedger } from "../src/ai/collect.mjs";
+import { gather, pushCalls, writeRecords } from "../src/ai/collect.mjs";
 import { loadAiFactors } from "../src/ai/factors.mjs";
 import { parseArgs } from "../bin/emissions-tracker.mjs";
 
@@ -23,7 +23,7 @@ const match = /my-project/i;
 
 async function runCollector(projectsDir, dir) {
   const { found } = await gather({ match, tools: ["claude"], paths: { claudeProjects: projectsDir } });
-  const { added, file } = await writeLedger(found, { dir, label: "test" });
+  const { added, file } = await writeRecords(found, { dir, label: "test" });
   const rows = (await readFile(file, "utf8")).trim().split("\n").map((l) => JSON.parse(l));
   return { added, file, rows, summary: summarize(dedupeCalls(rows), factors) };
 }
@@ -75,7 +75,7 @@ test("energy: the summary groups by UTC day and month and applies the grid facto
   assert.ok(s.total.kwh.low < s.total.kwh.central && s.total.kwh.central < s.total.kwh.high);
 });
 
-test("ledger: a second run adds nothing, and no working directory is stored", async () => {
+test("AI use file: a second run adds nothing, and no working directory is stored", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-"));
   const first = await runCollector(projects, dir);
   const second = await runCollector(projects, dir);
@@ -85,7 +85,7 @@ test("ledger: a second run adds nothing, and no working directory is stored", as
   assert.ok(!(await readFile(first.file, "utf8")).includes("/home/dev"));
 });
 
-test("ledger: a shortfall is recomputed on each run, not kept at its largest", async () => {
+test("AI use file: a shortfall is recomputed on each run, not kept at its largest", async () => {
   const work = await mkdtemp(join(tmpdir(), "el-short-"));
   const proj = join(work, "projects");
   await cp(projects, proj, { recursive: true });
@@ -244,7 +244,7 @@ test("Antigravity: the status line records each new response once, for matching 
   assert.deepEqual([...calls.values()].map((c) => [c.tool, c.input, c.cache_read, c.output]), [["antigravity", 63382, 20857, 346]]);
 });
 
-test("push: rows are checked and reduced to ledger fields", () => {
+test("push: rows are checked and reduced to the stored fields", () => {
   const ok = { id: "codex-resp:r1", model: "gpt-5.4", tool: "codex", ts: "2026-12-09T10:00:00.000Z", session: "s", input: 3003, cache_read: 6000, output: 300, keyless: true, cwd: "/home/dev/secret", prompt: "x" };
   const c = cleanPushedCall(ok);
   assert.equal(c.source, "codex-push");

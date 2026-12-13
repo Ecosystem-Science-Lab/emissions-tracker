@@ -1,30 +1,30 @@
-**Choosing and running a collector**
+# Choosing and running a collector
 
-A collector is a web address that receives AI use from several machines and keeps it in one store. You need one only if more than one person or machine records AI use, or if you want counts to arrive as they happen. Travel and other entries never go through a collector: they live in ledger files you edit.
+A collector is a web address that receives AI use from several machines and keeps it in one store. You need one only if more than one person or machine records AI use, or if you want counts to arrive as they happen. Travel and other entries never go through a collector: they are in data files that you edit.
 
-# The Four Setups
+## The Four Setups
 
 | Setup | What you run | Suits |
 |---|---|---|
-| A. No collector | `emissions-tracker collect` on each machine, then commit the ledger file | One person, or a few people who commit to the same repository |
+| A. No collector | `emissions-tracker collect` on each machine, then commit the AI use file | One person, or a few people who commit to the same repository |
 | B. Inside your web app | Add the request handler to an app you already run (Next.js example included) | Teams with a website on a server they control |
 | C. Standalone service | `emissions-tracker serve` behind a TLS proxy | Teams without a web app, or who want the collector apart from it |
 | D. Your own OpenTelemetry Collector | Export to files with the OpenTelemetry Collector, then read them | Organizations that already run OpenTelemetry |
 
-SelvaFlux uses setup B: the handler runs inside its Next.js site, and the public emissions page reads the store and the committed ledgers.
+SelvaFlux uses setup B: the handler runs inside its Next.js site, and the public emissions page reads the store and the committed data files.
 
-# A. No Collector
+## A. No Collector
 
 ```bash
 emissions-tracker collect --match my-project --label my-laptop
-git add data/ai-use && git commit -m "Update AI use ledger"
+git add data/ai-use && git commit -m "Update AI use records"
 ```
 
 Each machine writes its own file, `data/ai-use/requests/<label>.jsonl`, so two people never edit the same file. A request already in any file is not added again. Run it at least monthly: Claude Code and Gemini CLI delete session files after 30 days by default (Codex keeps them).
 
 What this misses: Claude Code does not log every request (for example the small-model requests behind a web search). The collector recovers them from Claude Code's own session totals, but only up to the last total it wrote. Telemetry (setups B to D) records every request.
 
-# B. Inside Your Web App
+## B. Inside Your Web App
 
 The handler takes a standard `Request` and returns a standard `Response`, so it runs in any JavaScript server that uses them: Next.js route handlers, Remix, SvelteKit, Hono, Deno, Bun.
 
@@ -50,7 +50,7 @@ A full Next.js example is in [examples/nextjs/](../examples/nextjs/). Two things
 
 To keep the calls somewhere other than a file (a database, object storage), pass any object with `append(calls)` and `read()` as the store; see `src/collector/store.mjs`. Serverless platforms without a persistent disk need such a store.
 
-# C. Standalone Service
+## C. Standalone Service
 
 ```bash
 export EMISSIONS_TRACKER_TOKEN="$(openssl rand -hex 32)"
@@ -59,9 +59,9 @@ emissions-tracker serve --store /var/lib/emissions-tracker --project my-project 
 
 It listens on 127.0.0.1 by default. Put it behind a proxy with TLS: agents send the token in a header, so never expose the collector over plain HTTP. [examples/deploy/](../examples/deploy/) has a systemd unit, an nginx block, and `setup-server.sh`, which installs both, creates the token and checks that the collector answers.
 
-With `--report` and a project settings file in the working directory, it also serves `GET /report` (HTML) and `GET /report.json` (the public figures) from the store and the ledgers.
+With `--report` and a project settings file in the working directory, it also serves `GET /report` (HTML) and `GET /report.json` (the public figures) from the store and the data files.
 
-# D. Your Own OpenTelemetry Collector
+## D. Your Own OpenTelemetry Collector
 
 Claude Code, Gemini CLI and Codex speak standard OTLP over HTTP. If you already run the OpenTelemetry Collector, add a `file` exporter for logs in the JSON format and point the agents at it. Then convert the files with the library:
 
@@ -70,9 +70,9 @@ import { otlpToCalls } from "emissions-tracker";
 const { calls } = otlpToCalls(JSON.parse(line), { project: "my-project" });
 ```
 
-Write the calls to a ledger directory as JSONL, and the report reads them like any other ledger. Keep the agents on `http/json`: the parser does not read protobuf. Codex and Antigravity still need `emissions-tracker push` or `collect`, because their telemetry carries no stable request ID (see [agents.md](agents.md)).
+Write the calls as JSONL to the `requests` folder of the AI use directory, and the report reads them with the other AI use files. Keep the agents on `http/json`: the parser does not read protobuf. Codex and Antigravity still need `emissions-tracker push` or `collect`, because their telemetry carries no stable request ID (see [agents.md](agents.md)).
 
-# Connecting Machines
+## Connecting Machines
 
 Once a collector answers, each person runs, once per machine:
 
@@ -80,7 +80,7 @@ Once a collector answers, each person runs, once per machine:
 emissions-tracker setup --endpoint https://example.org/ai-use --match my-project
 ```
 
-It checks the token against the collector before it changes anything, sets up each agent it finds, backs up every file first, and keeps the token in `~/.emissions-tracker/config.json` (readable by the owner only). `--tools claude,gemini` limits it; `--remove` takes everything out again. [agents.md](agents.md) lists every setting it writes.
+It checks the token against the collector before it changes anything, sets up each agent it finds, backs up each agent settings file first, and keeps the token in `~/.emissions-tracker/config.json` (readable by the owner only). `--tools claude,gemini` limits it; `--remove` takes everything out again. A backup made while the token was set (a file name ending in `.bak-<time>`) still holds the token, so delete those files after a token change or a removal. [agents.md](agents.md) lists every setting it writes.
 
 Then, in each repository to be counted, once:
 
@@ -95,16 +95,16 @@ To keep every session from a machine instead (for a collector that serves one pe
 
 **Check it.** Start a new session in a tagged repository and send one prompt. The collector logs `[emissions-tracker] telemetry: stored 1, left out 0`. `left out` counts model requests without the tag.
 
-# Cloud Sessions
+## Cloud Sessions
 
-Cloud coding sessions start from a fresh container without the settings `setup` writes. A Stop hook committed in the repository records them instead, by sending to the collector or by writing a ledger file. See [cloud.md](cloud.md).
+Cloud coding sessions start from a fresh container without the settings `setup` writes. A Stop hook committed in the repository records them instead, by sending to the collector or by writing an AI use file. See [cloud.md](cloud.md).
 
-# Collector Reference
+## Collector Reference
 
 | Route | Body | Answer |
 |---|---|---|
 | `POST <base>/v1/logs` | OTLP/HTTP JSON logs | `{"partialSuccess":{}}` |
-| `POST <base>/v1/calls` | `{"calls": [ledger rows]}`, at most 5,000 | `{"received", "accepted", "stored"}` |
+| `POST <base>/v1/calls` | `{"calls": [AI use rows]}`, at most 5,000 | `{"received", "accepted", "stored"}` |
 | `POST <base>/v1/metrics`, `/v1/traces` | anything | `{"partialSuccess":{}}`, nothing kept |
 
 Every POST needs `Authorization: Bearer <token>` and a JSON content type. Status codes: 401 wrong token, 413 body over 4 MB, 415 not JSON (set the exporter protocol to `http/json`), 503 no token or store configured.

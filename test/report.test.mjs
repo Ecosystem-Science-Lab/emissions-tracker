@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,7 +15,7 @@ import { main } from "../bin/emissions-tracker.mjs";
 
 const projectDir = fileURLToPath(new URL("fixtures/project/", import.meta.url));
 const flights = await loadFlightFactors();
-const ledger = JSON.parse(await readFile(join(projectDir, "data", "travel.json"), "utf8"));
+const travel = JSON.parse(await readFile(join(projectDir, "data", "travel.json"), "utf8"));
 const near = (a, b, tol = 1e-9) => assert.ok(Math.abs(a - b) <= tol, `${a} != ${b}`);
 const cents = (n) => Math.round(n * 100) / 100;
 
@@ -34,12 +34,12 @@ test("flights: one leg uses the DESNZ 2026 factors with and without RF, plus WTT
   assert.equal(kg.high, kg.central);
 });
 
-test("flights: legs count in their own month, legs after today are left out, and ledger airports are used", () => {
-  const m = travelByMonth(ledger, flights, "2026-12-13");
+test("flights: legs count in their own month, legs after today are left out, and airports from the travel file are used", () => {
+  const m = travelByMonth(travel, flights, "2026-12-13");
   assert.deepEqual(Object.keys(m).sort(), ["2025-09", "2025-10", "2026-02"]);
-  assert.ok(Object.keys(travelByMonth(ledger, flights, "2026-02-10")).includes("2026-02"), "February counts its first leg by the 10th");
-  assert.ok(Object.keys(travelByMonth(ledger, flights, "2099-01-01")).includes("2026-12"));
-  const s = summarizeTravel(ledger, flights, "2026-12-13");
+  assert.ok(Object.keys(travelByMonth(travel, flights, "2026-02-10")).includes("2026-02"), "February counts its first leg by the 10th");
+  assert.ok(Object.keys(travelByMonth(travel, flights, "2099-01-01")).includes("2026-12"));
+  const s = summarizeTravel(travel, flights, "2026-12-13");
   assert.equal(s.total.flights, 2 + 4);
   assert.deepEqual(s.trips.map((t) => t.countries), [["Brazil"], ["United States", "United Kingdom"]]);
 });
@@ -47,8 +47,8 @@ test("flights: legs count in their own month, legs after today are left out, and
 test("other entries: a direct figure, or a quantity times a factor, by category and month", () => {
   assert.deepEqual(entryKg({ quantity: 4, kg_co2e_per_unit: 12.5 }), { low: 50, central: 50, high: 50 });
   assert.throws(() => entryKg({ category: "x", description: "bad" }), /needs kg_co2e/);
-  const ledgerOther = { entries: [{ date: "2026-02-10", category: "Hotel nights", kg_co2e: 5 }, { date: "2026-02-11", category: "Hotel nights", kg_co2e: 1 }, { date: "2027-01-01", category: "Later", kg_co2e: 9 }] };
-  assert.deepEqual(otherByMonth(ledgerOther, "2026-12-31"), { "Hotel nights": { "2026-02": { low: 6, central: 6, high: 6 } } });
+  const otherEntries = { entries: [{ date: "2026-02-10", category: "Hotel nights", kg_co2e: 5 }, { date: "2026-02-11", category: "Hotel nights", kg_co2e: 1 }, { date: "2027-01-01", category: "Later", kg_co2e: 9 }] };
+  assert.deepEqual(otherByMonth(otherEntries, "2026-12-31"), { "Hotel nights": { "2026-02": { low: 6, central: 6, high: 6 } } });
 });
 
 test("rounding: years add up to the shown total where rounding one by one would not", () => {
@@ -122,4 +122,10 @@ test("command line: report writes JSON and HTML for a project", async () => {
   const printed = [];
   await main(["report", "--config", join(projectDir, "emissions-tracker.json"), "--today", "2026-12-13"], (s) => printed.push(s));
   assert.ok(printed.some((l) => l.startsWith("  Total:")));
+});
+
+test("command line: report stops on an option that a built-in source does not accept", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-opt-"));
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "air-travel", path: "data/travel.json" }] }));
+  await assert.rejects(main(["report", "--config", join(dir, "emissions-tracker.json")], () => {}), /"air-travel" does not accept the option "path"\. It accepts: key, label, file/);
 });

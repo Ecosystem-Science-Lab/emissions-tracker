@@ -2,10 +2,10 @@
   "name": "Example Lab",
   "match": "my-project",
   "sources": [
-    { "module": "ai-use", "ledgerDir": "data/ai-use" },
-    { "module": "air-travel", "ledger": "data/travel.json" },
-    { "module": "entries", "ledger": "data/other.json" },
-    { "module": "activity", "key": "car", "label": "Car travel", "ledger": "data/car.csv", "unit": "mile", "kg_co2e_per_unit": 0.393, "factor_name": "car_epa", "factor_version": "2026-08" },
+    { "module": "ai-use", "dir": "data/ai-use" },
+    { "module": "air-travel", "file": "data/travel.json" },
+    { "module": "entries", "file": "data/other.json" },
+    { "module": "activity", "key": "car", "label": "Car travel", "file": "data/car.csv", "unit": "mile", "kg_co2e_per_unit": 0.393, "factor_name": "car_epa", "factor_version": "2026-08" },
     { "module": "./sources/fixed-monthly.mjs", "key": "office", "label": "Office electricity", "kg_per_month": 12.5, "from": "2026-01", "to": "2026-02" }
   ],
   "agents": ["./agents/fixture-agent.mjs"]

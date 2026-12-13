@@ -52,13 +52,13 @@ test("hook: does nothing outside a cloud session", async () => {
   await assert.rejects(readdir(join(dir, "data")));
 });
 
-test("hook: without a collector, writes the session's ledger file in the repository", async () => {
+test("hook: without a collector, writes the session's AI use file in the repository", async () => {
   const { dir, env } = await cloudProject();
   await hook({ tools: "claude" }, quiet, env, { session_id: "sess-0001-abcd" });
   assert.deepEqual(await readdir(join(dir, "data", "ai-use", "requests")), ["cloud-sess0001abcd.jsonl"]);
 });
 
-test("hook: sends to the collector, and writes the ledger when the collector refuses", async () => {
+test("hook: sends to the collector, and writes the AI use file when the collector refuses", async () => {
   const { root, dir, env } = await cloudProject();
   const storeDir = join(root, "store");
   const lines = [];

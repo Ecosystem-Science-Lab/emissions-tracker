@@ -8,7 +8,7 @@ import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
 import { dedupeCalls } from "../src/ai/calls.mjs";
 import { summarize } from "../src/ai/energy.mjs";
-import { TOOLS, gather, pushCalls, writeLedger } from "../src/ai/collect.mjs";
+import { TOOLS, gather, pushCalls, writeRecords } from "../src/ai/collect.mjs";
 import { loadAgents } from "../src/ai/agents.mjs";
 import { PROXY_TOKEN, cloudHookCommand, cloudLabel, folderPattern, isCloudSession, mergeRepoCloudHook, removeRepoCloudHook } from "../src/ai/cloud.mjs";
 import { loadAiFactors } from "../src/ai/factors.mjs";
@@ -25,9 +25,9 @@ const HELP = `emissions-tracker: record AI use and travel, and report the emissi
 Usage: emissions-tracker <command> [options]
 
 Recording AI use on a machine
-  collect     Read the agents' local files and add the calls to a ledger file.
-                --label <name>    ledger file name (default: this computer's name)
-                --dir <path>      AI ledger directory (default: ledgerDir of the ai-use source)
+  collect     Read the agents' local files and add the calls to an AI use file.
+                --label <name>    file name (default: this computer's name)
+                --dir <path>      AI use directory (default: dir of the ai-use source)
   push        Read the agents' local files and send new calls to the collector.
   setup       Point Claude Code, Gemini CLI, Codex and Antigravity at a collector.
                 --endpoint <url>  the collector's base URL
@@ -44,7 +44,7 @@ Recording AI use on a machine
   hook        Record this cloud session's AI use; run by the Stop hook that tag --cloud adds.
                 Sends to the collector when one is set (--endpoint, EMISSIONS_TRACKER_ENDPOINT,
                 or "collector": { "endpoint" } in emissions-tracker.json), otherwise or on
-                failure writes <ledgerDir>/requests/cloud-<session>.jsonl. Does nothing outside
+                failure writes <dir>/requests/cloud-<session>.jsonl. Does nothing outside
                 a cloud session unless given --always. Never fails the hook.
   statusline  Used by Antigravity as its status line command.
 
@@ -125,17 +125,17 @@ async function collect(opts, say) {
   const { machine, project } = await context(opts);
   const agents = await loadAgents(project.agents, project.baseDir);
   const { found, report } = await gather({ match: matchOf(opts, machine, project), since: sinceOf(opts), tools: toolsOf(opts), agents });
-  await toLedger(found, report, project, opts, say);
+  await saveCalls(found, report, project, opts, say);
 }
 
-async function toLedger(found, report, project, opts, say) {
+async function saveCalls(found, report, project, opts, say) {
   const ai = sourceOptions(project, "ai-use") ?? {};
-  const dir = resolve(opts.dir && opts.dir !== true ? String(opts.dir) : join(project.baseDir, ai.ledgerDir ?? "data/ai-use"));
-  const { added, file } = await writeLedger(found, { dir, label: opts.label ?? hostname() });
+  const dir = resolve(opts.dir && opts.dir !== true ? String(opts.dir) : join(project.baseDir, ai.dir ?? "data/ai-use"));
+  const { added, file } = await writeRecords(found, { dir, label: opts.label ?? hostname() });
   const factors = await loadAiFactors(ai.factors ? resolve(project.baseDir, ai.factors) : null, ai.modelClasses);
   const summary = summarize(dedupeCalls(await readJsonlDir(join(dir, "requests"))), factors);
   printFound(report, say);
-  say(`New in ledger: ${n(added)}. Ledger total: ${n(summary.total.calls)} records, ${n(summary.total.tokens)} tokens.`);
+  say(`New records: ${n(added)}. Total in the AI use directory: ${n(summary.total.calls)} records, ${n(summary.total.tokens)} tokens.`);
   say(`Wrote ${file}`);
   printTotals(summary, say);
 }
@@ -189,11 +189,11 @@ export async function hook(opts, say, env = process.env, input = null) {
       say(`Sent ${n(pushed)} new or changed records to ${url}.`);
       return;
     } catch (err) {
-      say(`Could not send to the collector (${err.message}). Writing the ledger instead.`);
+      say(`Could not send to the collector (${err.message}). Writing the AI use file instead.`);
     }
   }
   const label = opts.label && opts.label !== true ? String(opts.label) : cloudLabel(input.session_id ?? env.CLAUDE_CODE_SESSION_ID);
-  await toLedger(found, report, project, { ...opts, label }, say);
+  await saveCalls(found, report, project, { ...opts, label }, say);
 }
 
 async function ask(question) {

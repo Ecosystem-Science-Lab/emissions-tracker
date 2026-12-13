@@ -4,7 +4,7 @@
 //   $EMISSIONS_TRACKER_HOME/config.json, default ~/.emissions-tracker/config.json
 //   { "endpoint": "https://example.org/ai-use", "token": "...", "match": "my-project", "project": "my-project" }
 //
-// Project settings (optional, committed with the ledgers, no secrets):
+// Project settings (optional, committed with the data files, no secrets):
 //   emissions-tracker.json in the working directory, or the file given with --config.
 //   Paths in it are relative to the file. See docs/configuration.md.
 import { homedir } from "node:os";
@@ -35,7 +35,7 @@ export function endpoints(url) {
  * against `baseDir`, the folder of the settings file.
  *
  *   { "name": "Example Lab", "match": "example-lab", "equivalents": true,
- *     "sources": [ { "module": "ai-use", "ledgerDir": "data/ai-use" }, ... ],
+ *     "sources": [ { "module": "ai-use", "dir": "data/ai-use" }, ... ],
  *     "agents": [ "./agents/my-agent.mjs" ] }
  *
  * Without "sources", the defaults in src/sources/index.mjs apply (AI use, air travel, entries).

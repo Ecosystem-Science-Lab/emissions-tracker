@@ -99,7 +99,7 @@ const MAX_TOKENS = 1e9;
 const str = (v, max) => (typeof v === "string" && v.length > 0 && v.length <= max ? v : null);
 
 /**
- * Check one row sent to the collector's /v1/calls route and keep only the ledger fields.
+ * Check one row sent to the collector's /v1/calls route and keep only the stored fields.
  * Returns null for a row that cannot be counted: no id or model, an unknown tool, or a count
  * that is not a plausible number. Any other field (a working directory, prompt text) is dropped.
  * @param {any} r
@@ -135,8 +135,8 @@ export function cleanPushedCall(r, { tools = KNOWN_TOOLS } = {}) {
   return out;
 }
 
-/** A ledger row: the call without fields that stay on the machine (working directory). */
-export function toLedgerRow(c) {
+/** A stored row: the call without fields that stay on the machine (working directory). */
+export function toStoredRow(c) {
   const row = { ...c, source: c.source || c.tool };
   delete row.cwd;
   return row;

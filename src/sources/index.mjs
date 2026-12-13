@@ -4,6 +4,7 @@
 //
 //   {
 //     name: "car-miles",                       // used in error messages
+//     options: ["file"],                       // optional: the option names it accepts; others are an error
 //     async load(ctx) {                        // ctx: see below
 //       return [{ key, label, months, info?, factors?, details? }];
 //     },
@@ -66,6 +67,12 @@ export async function loadSources(cfg, { today }) {
   for (const spec of specs) {
     const mod = await resolveSource(spec, cfg.baseDir ?? process.cwd());
     const options = typeof spec === "object" && !spec.load ? Object.fromEntries(Object.entries(spec).filter(([k]) => k !== "module")) : {};
+    // A module that lists its option names rejects any other, so a misspelled or renamed option
+    // fails here and is not replaced by a default path without notice.
+    if (Array.isArray(mod.options)) {
+      const unknown = Object.keys(options).filter((k) => !["key", "label", ...mod.options].includes(k));
+      if (unknown.length) throw new Error(`source "${mod.name ?? spec.module}" does not accept the option "${unknown[0]}". It accepts: key, label, ${mod.options.join(", ")}`);
+    }
     const ctx = { options, today, config: cfg, resolve: (p) => (p ? resolvePath(cfg.baseDir ?? process.cwd(), p) : null) };
     for (const line of (await mod.load(ctx)) ?? []) {
       const where = `source "${mod.name ?? spec.module ?? spec}"`;

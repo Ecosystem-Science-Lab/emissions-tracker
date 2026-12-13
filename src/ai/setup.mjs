@@ -7,7 +7,7 @@
 //   Antigravity CLI                    its status line runs `emissions-tracker statusline`,
 //                                      set in ~/.gemini/antigravity-cli/settings.json
 //
-// Every file is backed up before it is changed. Values that already point somewhere else are
+// Every agent settings file is backed up before it is changed. Values that already point somewhere else are
 // left alone unless `force` is set. The merge and remove functions are pure, for testing.
 import { chmod, copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -251,7 +251,7 @@ async function backup(file, log) {
   log(`  backup: ${copy}`);
 }
 
-export async function writeText(file, text, { existed, secret = false, log = () => {} }) {
+export async function writeText(file, text, { existed = false, secret = false, log = () => {} }) {
   await mkdir(dirname(file), { recursive: true });
   if (existed) await backup(file, log);
   await writeFile(file, text, secret ? { mode: 0o600 } : undefined);
@@ -346,9 +346,10 @@ export async function setupMachine(opts) {
     for (const t of tools) log(`${t}: ${await takeDownTool(t, p, urls, o, config)}`);
     if (configExisted) {
       delete config.token;
-      await writeJson(p.config, config, { existed: true, secret: true, log });
+      await writeJson(p.config, config, { secret: true, log });
       log(`token removed from ${p.config}`);
     }
+    log("Backup copies of agent settings files (names ending in .bak-<time>) made while the token was set still hold it. Delete them when you no longer need them.");
     return { tools };
   }
 
@@ -382,7 +383,8 @@ export async function setupMachine(opts) {
   }
   Object.assign(config, { endpoint: urls.base, token, match });
   if (o.project) config.project = o.project;
-  await writeJson(p.config, config, { existed: configExisted, secret: true, log });
+  // This package's own settings file is not backed up: a copy would keep an old token.
+  await writeJson(p.config, config, { secret: true, log });
   log(`settings and token kept in ${p.config}`);
   if (skipped) log("Run again with --force to replace values that point elsewhere (not used for a Codex notify command).");
   log("Start new sessions for the settings to take effect.");

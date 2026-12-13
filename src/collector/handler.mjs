@@ -2,7 +2,7 @@
 //
 // Routes, relative to the collector's base URL:
 //   POST /v1/logs      OTLP/HTTP JSON logs from Claude Code, Gemini CLI and Codex telemetry
-//   POST /v1/calls     ledger rows pushed by `emissions-tracker push` (Codex, Antigravity, cloud sessions)
+//   POST /v1/calls     rows pushed by `emissions-tracker push` (Codex, Antigravity, cloud sessions)
 //   POST /v1/metrics   acknowledged and discarded (Gemini CLI sends them and cannot be told not to)
 //   POST /v1/traces    acknowledged and discarded (same)
 //

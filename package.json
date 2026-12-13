@@ -29,6 +29,7 @@
     "docs",
     "examples",
     "README.md",
+    "INTEGRATE.md",
     "LICENSE"
   ],
   "scripts": {

@@ -8,7 +8,7 @@
 //   push    when a collector endpoint is known, send the calls to it. The token can come from
 //           the cloud environment's network secrets, which the platform's proxy adds to requests
 //           to the collector's host, so no token is stored in the container or the repository.
-//   ledger  otherwise, or when the push fails, write the calls to a ledger file in the
+//   file    otherwise, or when the push fails, write the calls to an AI use file in the
 //           repository (one file per session), for the session to commit.
 //
 // See docs/cloud.md.
@@ -66,7 +66,7 @@ export function removeRepoCloudHook(settings) {
   return out;
 }
 
-/** The ledger label for a cloud session: cloud-<first 12 characters of the session ID>. */
+/** The file label for a cloud session: cloud-<first 12 characters of the session ID>. */
 export function cloudLabel(sessionId) {
   const id = String(sessionId ?? "").replace(/[^A-Za-z0-9]/g, "").slice(0, 12);
   return id ? `cloud-${id}` : "cloud";

@@ -1,24 +1,24 @@
-**What is read, sent, stored and published**
+# What is read, sent, stored and published
 
-# On Each Machine
+## On Each Machine
 
-`collect`, `push` and `statusline` read the agents' session files, which contain prompts, responses and file contents. They take from them only the time, model, tool, session ID, request ID and token counts of each model request, for projects whose path matches the machine's `match` pattern. The working directory is used to apply the pattern and is not written to the ledger or sent.
+`collect`, `push` and `statusline` read the agents' session files, which contain prompts, responses and file contents. They take from them only the time, model, tool, session ID, request ID and token counts of each model request, for projects whose path matches the machine's `match` pattern. The working directory is used to apply the pattern and is not written to the AI use file or sent.
 
-# Sent to the Collector
+## Sent to the Collector
 
 - **Claude Code telemetry** carries the account email and account IDs, the session ID, and the model, token counts and request ID. Prompt text is sent as `<REDACTED>` unless `OTEL_LOG_USER_PROMPTS` is set.
 - **Gemini CLI telemetry** carries the session ID, model, token counts and an install ID. Gemini also sends a `gen_ai.client.inference.operation.details` event that can include the system prompt, with local paths, even with prompt logging off.
-- **Pushed rows** (Codex, Antigravity, and anything sent with `push`) carry only ledger fields. The collector drops any other field.
+- **Pushed rows** (Codex, Antigravity, and anything sent with `push`) carry only the fields that the AI use files store. The collector drops any other field.
 
 The collector reads every event in memory, keeps the model-request events that carry the project tag, and discards everything else without writing it. Send telemetry only to a collector you control, over HTTPS.
 
-# Stored
+## Stored
 
-The ledger files and the collector store hold, per model request: time, model, tool, session ID, request or response ID, and token counts. They hold no prompt, response, file name, account email or path.
+The AI use files and the collector store hold, per model request: time, model, tool, session ID, request or response ID, and token counts. They hold no prompt, response, file name, account email or path.
 
-The travel ledger holds whatever you enter: dates, airports, purposes. Keep it in a private repository if where and when you travel should stay private. The report needs it to build the monthly figures, but publishes none of its details.
+The travel file holds whatever you enter: dates, airports, purposes. Keep it in a private repository if where and when you travel should stay private. The report needs it to build the monthly figures, but publishes none of its details.
 
-# Published
+## Published
 
 `publicReport` (and so `report --json`, `report --html`, and the collector's `/report`) contains only:
 
@@ -29,7 +29,7 @@ The travel ledger holds whatever you enter: dates, airports, purposes. Keep it i
 
 A source module you write decides what goes in its `info`, so check it before you publish. Anything in its `details` stays out ([extending.md](extending.md)).
 
-The built-in sources' public output contains no trip, leg, airport, country, purpose, date within a month, model name, session, request ID or hour. The tests in `test/report.test.mjs` check this against a fixture ledger.
+The built-in sources' public output contains no trip, leg, airport, country, purpose, date within a month, model name, session, request ID or hour. The tests in `test/report.test.mjs` check this against fixture data.
 
 Two limits remain, and you should decide whether they matter for you:
 

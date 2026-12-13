@@ -1,12 +1,12 @@
-**Method: AI use**
+# Method: AI use
 
-The numbers below are those in `factors/ai-energy.json` version 0.2.0 (9 December 2026). The calculation reads that file, so a change there changes every figure, past ones included: the ledgers store tokens, and the conversion happens when a report is built.
+The numbers below are those in `factors/ai-energy.json` version 0.2.0 (9 December 2026). The calculation reads that file, so a change there changes every figure, past ones included: the AI use files store tokens, and the conversion happens when a report is built.
 
-# How Use Is Recorded
+## How Use Is Recorded
 
-Each request to a model reports the number of tokens it processed, in four types: fresh input, cache write, cache read and output. The ledger stores those counts with the time, the model, the tool, a session ID and a request ID. It stores no prompts, responses or file names. [agents.md](agents.md) describes how each agent's counts are read and how each request is counted once.
+Each request to a model reports the number of tokens it processed, in four types: fresh input, cache write, cache read and output. Each stored record holds those counts with the time, the model, the tool, a session ID and a request ID. It holds no prompts, responses or file names. [agents.md](agents.md) describes how each agent's counts are read and how each request is counted once.
 
-# Converting Tokens to Electricity
+## Converting Tokens to Electricity
 
 None of the companies whose models are covered publishes the energy per token of its models. The factors are third-party estimates.
 
@@ -30,35 +30,35 @@ These factors refer to Claude Opus 4.5, the model Couch used most. Every other m
 
 The multipliers are the price ratios of Sonnet 4.5 and Haiku 4.5 to Opus 4.5. Hausfather reports that smaller models use "perhaps 5 to 7 times less energy per token". A model the patterns do not match keeps the reference factors, which errs high. The `match` patterns in the factor file decide the class; add a pattern when a new model family appears. To place a model without editing the factor file, give `modelClasses` on the `ai-use` source ([extending.md](extending.md#other-ai-models)).
 
-# Converting Electricity to Emissions
+## Converting Electricity to Emissions
 
 Electricity is converted at 0.3497 kg CO₂e per kWh, the United States average for 2023 in the EPA's eGRID data (location-based). Providers do not disclose which data center serves a request, so a national average is used. To use another grid factor, copy the factor file, change `grid.kg_co2e_per_kwh`, raise `version`, and set `factors` on the `ai-use` source in `emissions-tracker.json` to your copy ([configuration.md](configuration.md)).
 
 The time of each request is stored, but the estimate does not use the time of day, because hourly grid data applies to a specific location.
 
-# What the Range Covers
+## What the Range Covers
 
 The low, central and high values differ in one assumption: the energy of a cache read, at 1%, 10% and 25% of a fresh input token. Cache reads are most of a coding agent's tokens, so this assumption changes the total more than any other.
 
 The range leaves out the uncertainty in the input and output factors, the model scaling and the grid factor. Hausfather describes his own estimate, which uses the same approach, as uncertain "by a factor of ~2 in either direction".
 
-# What Is Left Out
+## What Is Left Out
 
 - model training
 - manufacture of the computing hardware
 - network transfer
 - the electricity of the user's own computer
-- the web searches and page fetches a model makes (the ledger records how many there are but gives them no energy; the model requests before and after them are converted)
+- the web searches and page fetches a model makes (each record states how many there are, but the calculation gives them no energy; the model requests before and after them are converted)
 - AI use outside the four coding agents
 
 The sources do not state whether the underlying energy estimate includes data-center cooling and idle capacity.
 
-# Changing a Factor
+## Changing a Factor
 
 1. Edit `factors/ai-energy.json` (or your own copy) and raise `version`.
 2. Update this page and the hand calculations in `test/ai.test.mjs`.
 
-# Sources
+## Sources
 
 - Couch, S. (2026). [Electricity use of AI coding agents](https://www.simonpcouch.com/blog/2026-01-20-cc-impact/).
 - Hausfather, Z. (2026). [The real energy use of agentic AI](https://www.theclimatebrink.com/p/the-real-energy-use-of-agentic-ai). The Climate Brink.

@@ -1,6 +1,6 @@
 // Other emissions, entered by hand with their own factor (docs/method-other.md).
 //
-// Ledger: { "entries": [ { "date": "2026-03-14", "category": "Hotel nights", "description": "...",
+// File: { "entries": [ { "date": "2026-03-14", "category": "Hotel nights", "description": "...",
 //                          "quantity": 3, "unit": "room-night", "kg_co2e_per_unit": 10.4, "factor_source": "..." } ] }
 // An entry gives either `kg_co2e` (a number, or { low, central, high }), or `quantity` and
 // `kg_co2e_per_unit` (a number, or { low, central, high }). Each category becomes its own source
@@ -24,9 +24,9 @@ export function entryKg(e) {
 }
 
 /** `{ category: { "YYYY-MM": { low, central, high } } }`, leaving out entries dated after `today`. */
-export function otherByMonth(ledger, today = "9999-12-31") {
+export function otherByMonth(doc, today = "9999-12-31") {
   const out = {};
-  for (const e of ledger?.entries ?? []) {
+  for (const e of doc?.entries ?? []) {
     const date = String(e.date ?? "");
     if (!/^\d{4}-\d{2}/.test(date) || date.slice(0, 10) > today) continue;
     if (!e.category) throw new Error(`An entry dated ${date} has no category`);

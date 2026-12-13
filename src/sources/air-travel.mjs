@@ -1,22 +1,23 @@
-// Source: flights, from a travel ledger (docs/method-travel.md).
+// Source: flights, from a travel file (docs/method-travel.md).
 //
-// Options: ledger (default "data/travel.json"), flightFactors, airports (copies of the factor
+// Options: file (default "data/travel.json"), flightFactors, airports (copies of the factor
 //          files), label, key.
 import { loadFlightFactors, summarizeTravel, travelByMonth } from "../travel/flights.mjs";
 import { readJson } from "../util/files.mjs";
 
 export default {
   name: "air-travel",
+  options: ["file", "flightFactors", "airports"],
   async load({ options, resolve, today }) {
-    const ledger = await readJson(resolve(options.ledger ?? "data/travel.json"), { trips: [] });
+    const travel = await readJson(resolve(options.file ?? "data/travel.json"), { trips: [] });
     const factors = await loadFlightFactors({ flightFactors: resolve(options.flightFactors), airports: resolve(options.airports) });
     return [
       {
         key: options.key ?? "air_travel",
         label: options.label ?? "Air travel",
-        months: travelByMonth(ledger, factors, today),
+        months: travelByMonth(travel, factors, today),
         factors: { flights: factors.version },
-        details: summarizeTravel(ledger, factors, today),
+        details: summarizeTravel(travel, factors, today),
       },
     ];
   },

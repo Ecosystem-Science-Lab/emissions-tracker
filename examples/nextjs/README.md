@@ -1,4 +1,4 @@
-**Collector and report page in a Next.js app**
+# Collector and report page in a Next.js app
 
 1. Add the package: `npm install github:Ecosystem-Science-Lab/emissions-tracker`.
 2. Copy `app/api/ai-use/[...route]/route.ts` and, if you want a page, `app/emissions/page.tsx`.

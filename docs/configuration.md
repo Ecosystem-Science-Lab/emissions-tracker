@@ -1,8 +1,8 @@
-**Settings files and ledger formats**
+# Settings files and data file formats
 
-# Project Settings: emissions-tracker.json
+## Project Settings: emissions-tracker.json
 
-The file is optional. It goes in the folder you run `emissions-tracker` from, or you can name it with `--config`. It holds no secrets; commit it with the ledgers. Paths in it are relative to the file.
+The file is optional. It goes in the folder you run `emissions-tracker` from, or you can name it with `--config`. It holds no secrets; commit it with the data files. Paths in it are relative to the file.
 
 ```json
 {
@@ -10,10 +10,10 @@ The file is optional. It goes in the folder you run `emissions-tracker` from, or
   "match": "example-lab",
   "equivalents": true,
   "sources": [
-    { "module": "ai-use", "ledgerDir": "data/ai-use" },
-    { "module": "air-travel", "ledger": "data/travel.json" },
-    { "module": "entries", "ledger": "data/other.json" },
-    { "module": "activity", "key": "car", "label": "Car travel", "ledger": "data/car.csv",
+    { "module": "ai-use", "dir": "data/ai-use" },
+    { "module": "air-travel", "file": "data/travel.json" },
+    { "module": "entries", "file": "data/other.json" },
+    { "module": "activity", "key": "car", "label": "Car travel", "file": "data/car.csv",
       "unit": "mile", "kg_co2e_per_unit": 0.393, "factor_name": "car_per_mile", "factor_version": "EPA 2026" },
     { "module": "./sources/electricity-bills.mjs", "key": "office_electricity", "bills": "data/electricity.csv", "kg_co2e_per_kwh": 0.3497 }
   ],
@@ -30,38 +30,38 @@ The file is optional. It goes in the folder you run `emissions-tracker` from, or
 | `agents` | none | Extra agent modules for `collect` and `push`, as paths or package names. The built-in agents always run |
 | `collector` | none | `{ "endpoint": "https://example.org/ai-use" }`: where `push` and the cloud hook send calls. Never put the token here ([cloud.md](cloud.md)) |
 
-A missing ledger file counts as empty.
+A missing data file counts as empty.
 
-# Sources
+## Sources
 
-Each entry in `sources` has a `module` and that module's options. `module` is a built-in name, a path starting with `.` (relative to this file), or an installed package name. [extending.md](extending.md) explains how to write your own. Every source can take `key` and `label`, which set the report line's ID and heading.
+Each entry in `sources` has a `module` and that module's options. `module` is a built-in name, a path starting with `.` (relative to this file), or an installed package name. [extending.md](extending.md) explains how to write your own. Every source can take `key` and `label`, which set the report line's ID and heading. A built-in source stops with an error on an option it does not know, so a misspelled option is not ignored.
 
 **`ai-use`**: AI model requests.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `ledgerDir` | `data/ai-use` | `collect` writes `<dir>/requests/<label>.jsonl`; the report reads every file there |
+| `dir` | `data/ai-use` | `collect` writes `<dir>/requests/<label>.jsonl`; the report reads every file there |
 | `liveStore` | none | A collector store directory to read as well (`report --live` sets it for one run) |
 | `factors` | `factors/ai-energy.json` | Your own copy of the AI factor file |
 | `modelClasses` | none | Extra model classes, checked before the factor file's: `[{ "match": "^my-model", "multiplier": 0.3, "class": "small" }]` |
 
-**`air-travel`**: flights. Options: `ledger` (default `data/travel.json`), `flightFactors` and `airports` (your own copies of the factor files).
+**`air-travel`**: flights. Options: `file` (default `data/travel.json`), `flightFactors` and `airports` (your own copies of the factor files).
 
-**`entries`**: entries that carry their own factor, one report line per category. Options: `ledger` (default `data/other.json`), `keyPrefix` (put before each category's key). A category's key is its name in lower case, with `_` in place of spaces and punctuation: "Hotel nights" becomes `hotel_nights`.
+**`entries`**: entries that carry their own factor, one report line per category. Options: `file` (default `data/other.json`), `keyPrefix` (put before each category's key). A category's key is its name in lower case, with `_` in place of spaces and punctuation: "Hotel nights" becomes `hotel_nights`.
 
 **`activity`**: one activity measured in a unit, times a factor per unit. Use it for car miles, train kilometres, fuel, electricity or anything else with a quantity and a factor. List it once per activity.
 
 | Option | Meaning |
 |---|---|
 | `key`, `label` | The report line (`key` is required) |
-| `ledger` | A CSV file with the columns `date,quantity` (other columns are ignored), or a JSON file `{ "entries": [ { "date": "2026-03-02", "quantity": 120 } ] }` |
+| `file` | A CSV file with the columns `date,quantity` (other columns are ignored), or a JSON file `{ "entries": [ { "date": "2026-03-02", "quantity": 120 } ] }` |
 | `unit` | For your records, for example `mile` |
 | `kg_co2e_per_unit` | A number or `{ "low", "central", "high" }`. A JSON entry can give its own |
 | `factor_name`, `factor_version` | Published with the report's factor versions |
 
 When `sources` is left out, the report uses `ai-use`, `air-travel` and `entries` with their default paths.
 
-# Machine Settings: ~/.emissions-tracker/config.json
+## Machine Settings: ~/.emissions-tracker/config.json
 
 `emissions-tracker setup` writes this file. Only the owner can read it, because it holds the collector token.
 
@@ -71,7 +71,7 @@ When `sources` is left out, the report uses `ai-use`, `air-travel` and `entries`
 
 `push` and `statusline` read it. Environment variables override it: `EMISSIONS_TRACKER_ENDPOINT`, `EMISSIONS_TRACKER_TOKEN`. `EMISSIONS_TRACKER_HOME` moves the folder. The folder also holds `pushed.json` (what this machine has sent) and, for Antigravity, `antigravity.jsonl` and `antigravity-state.json`.
 
-# Collector Settings
+## Collector Settings
 
 `emissions-tracker serve` and the handler in your own app read:
 
@@ -81,7 +81,7 @@ When `sources` is left out, the report uses `ai-use`, `air-travel` and `entries`
 | `EMISSIONS_TRACKER_STORE` | Store directory (`serve --store` overrides) |
 | `EMISSIONS_TRACKER_PROJECT` | Tag a telemetry session must carry; comma-separated for several; `*` for all |
 
-# AI Use Ledger: data/ai-use/requests/*.jsonl
+## AI Use Files: data/ai-use/requests/*.jsonl
 
 One JSON object per line, one line per model request. `collect` writes these; you do not edit them.
 
@@ -91,7 +91,7 @@ One JSON object per line, one line per model request. `collect` writes these; yo
 
 Token fields follow one convention for every tool: `input` is fresh input, and `output` includes thinking tokens (`thinking` repeats that part). Optional flags: `unlogged` (a Claude Code shortfall row), `keyless` (a row from a tool whose telemetry has no request ID).
 
-# Travel Ledger: data/travel.json
+## Travel File: data/travel.json
 
 ```json
 {
@@ -119,7 +119,7 @@ Token fields follow one convention for every tool: `input` is fresh input, and `
 - `travellers` multiplies every leg of the trip.
 - Other fields (`purpose`, `flight`, `left_out`) are for your records. The public report never shows them.
 
-# Other Entries: data/other.json
+## Other Entries: data/other.json
 
 ```json
 {
