@@ -186,6 +186,7 @@ export async function checkEndpoint(logsUrl, token, fetchImpl = globalThis.fetch
   try {
     const res = await fetchImpl(logsUrl, {
       method: "POST",
+      redirect: "manual", // a redirect would send the token again, to another path
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body: '{"resourceLogs":[]}',
     });
@@ -196,6 +197,10 @@ export async function checkEndpoint(logsUrl, token, fetchImpl = globalThis.fetch
 }
 
 export const EXPLAIN = {
+  301: "This URL redirects. Give the final address of the collector.",
+  302: "This URL redirects. Give the final address of the collector.",
+  307: "This URL redirects. Give the final address of the collector.",
+  308: "This URL redirects. Give the final address of the collector.",
   401: "The collector rejected the token.",
   403: "The request was blocked before it reached the collector (a firewall or CDN rule).",
   404: "Nothing answers at this URL. Check the base URL and that the collector is deployed.",
@@ -253,24 +258,29 @@ export async function readJsonFile(file) {
 }
 
 /**
- * Copy `file` to a backup name before it changes. Each token in `secrets` is replaced with
- * <removed> in the copy, and the copy is readable by the owner only, so a backup never holds a token.
+ * Copy `file` to a backup name before it changes, readable by the owner only. `text` is what to
+ * write in the copy; without it the copy has the bytes of the file (for files that contain no token).
  */
-async function backup(file, log, secrets) {
+async function backup(file, log, text) {
   const copy = `${file}.bak-${new Date().toISOString().replace(/[:.]/g, "-")}`;
-  let text = await readFile(file, "utf8");
-  for (const s of secrets) {
-    // A token can appear as written or as escaped inside a JSON string.
-    for (const form of new Set([s, JSON.stringify(s).slice(1, -1)])) text = text.split(form).join("<removed>");
-  }
-  await writeFile(copy, text, { mode: 0o600 });
+  await writeFile(copy, text ?? (await readFile(file)), { mode: 0o600 });
   await chmod(copy, 0o600).catch(() => {});
   log(`  backup: ${copy}`);
 }
 
-export async function writeText(file, text, { existed = false, secret = false, secrets = [], log = () => {} }) {
+/** The settings of Claude Code or Gemini CLI as a backup writes them: the token header of our own endpoints is replaced, so the copy has no token. */
+function withoutToken(tool, settings, ours) {
+  const copy = structuredClone(settings);
+  if (tool === "claude" && copy.env && ours.has(copy.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT)) copy.env[HEADERS] = "<removed>";
+  if (tool === "gemini" && copy.telemetry && ours.has(copy.telemetry.otlpEndpoint)) copy.telemetry.otlpHeaders = "<removed>";
+  return copy;
+}
+
+const backupText = (tool, settings, ours) => `${JSON.stringify(withoutToken(tool, settings, ours), null, 2)}\n`;
+
+export async function writeText(file, text, { existed = false, secret = false, backupText: copyText, log = () => {} }) {
   await mkdir(dirname(file), { recursive: true });
-  if (existed) await backup(file, log, secrets.filter(Boolean));
+  if (existed) await backup(file, log, copyText);
   await writeFile(file, text, secret ? { mode: 0o600 } : undefined);
   if (secret) await chmod(file, 0o600).catch(() => {}); // the file holds the token
 }
@@ -289,19 +299,19 @@ async function detect(p) {
 }
 
 async function setUpTool(tool, p, urls, token, opts, config) {
-  const io = { log: opts.log, secrets: opts.secrets };
+  const io = { log: opts.log };
   if (tool === "claude") {
     const { settings, existed } = await readJsonFile(p.claude);
     const { settings: next, conflicts } = mergeSettings(settings, telemetryEnv(urls.logs, token));
     if (conflicts.length && !opts.force) return `skipped: ${p.claude} already sets ${conflicts.join(", ")}`;
-    await writeJson(p.claude, next, { ...io, existed, secret: true });
+    await writeJson(p.claude, next, { ...io, existed, secret: true, backupText: backupText("claude", settings, opts.ours) });
     return `telemetry set in ${p.claude}`;
   }
   if (tool === "gemini") {
     const { settings, existed } = await readJsonFile(p.gemini);
     const { settings: next, conflicts } = mergeGemini(settings, geminiTelemetry(urls.base, token));
     if (conflicts.length && !opts.force) return `skipped: ${p.gemini} already sets ${conflicts.join(", ")}`;
-    await writeJson(p.gemini, next, { ...io, existed, secret: true });
+    await writeJson(p.gemini, next, { ...io, existed, secret: true, backupText: backupText("gemini", settings, opts.ours) });
     return `telemetry set in ${p.gemini}`;
   }
   if (tool === "codex") {
@@ -322,7 +332,7 @@ async function setUpTool(tool, p, urls, token, opts, config) {
 }
 
 async function takeDownTool(tool, p, urls, opts, config) {
-  const io = { log: opts.log, existed: true, secrets: opts.secrets };
+  const io = { log: opts.log, existed: true };
   if (tool === "codex") {
     const { text, existed } = await readText(p.codex);
     const r = removeCodexToml(text);
@@ -333,6 +343,12 @@ async function takeDownTool(tool, p, urls, opts, config) {
   const file = p[tool];
   if (!file || !(await exists(file))) return "nothing to remove";
   const { settings } = await readJsonFile(file);
+  if (!urls && tool !== "antigravity") {
+    // No collector address is saved, so the values cannot be matched to this package. Name what the file sends to.
+    const found = tool === "claude" ? settings.env?.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT : settings.telemetry?.otlpEndpoint;
+    if (!found) return "nothing to remove";
+    return `left alone: ${file} sends telemetry to ${found}, and no collector address is saved. Run setup --remove --endpoint ${found} to remove it`;
+  }
   const r =
     tool === "claude"
       ? removeSettings(settings, urls.logs)
@@ -340,7 +356,7 @@ async function takeDownTool(tool, p, urls, opts, config) {
         ? removeGemini(settings, urls.base)
         : removeAntigravity(settings, config.antigravity_previous_statusline);
   if (!r.removed.length) return "nothing to remove";
-  await writeJson(file, r.settings, { ...io, secret: tool !== "antigravity" });
+  await writeJson(file, r.settings, { ...io, secret: tool !== "antigravity", backupText: tool === "antigravity" ? undefined : backupText(tool, settings, opts.ours) });
   return `removed ${r.removed.join(", ")} from ${file}`;
 }
 
@@ -355,15 +371,29 @@ export async function setupMachine(opts) {
   const o = { force: false, check: true, remove: false, tools: null, ...opts, log };
   const p = agentPaths(o.env ?? process.env);
   const { settings: config, existed: configExisted } = await readJsonFile(p.config);
-  const urls = endpoints(o.endpoint ?? config.endpoint);
-  // Backups of agent settings files must not keep either token (the saved one or the new one).
-  o.secrets = [config.token, o.token].filter((t) => typeof t === "string" && t.trim()).map((t) => t.trim());
+  // `remove` also reads the address that an earlier removal kept, so a second removal still finds the agents' settings.
+  const address = o.endpoint ?? config.endpoint ?? (o.remove ? config.removed_endpoint : undefined);
+  const urls = o.remove && !address ? null : endpoints(address);
+  // Backups of Claude Code and Gemini CLI settings leave out the token header of these addresses.
+  o.ours = new Set();
+  for (const a of [o.endpoint, config.endpoint, config.removed_endpoint]) {
+    try {
+      const u = endpoints(a);
+      o.ours.add(u.logs).add(u.base);
+    } catch {
+      // Not an address that this package could have written.
+    }
+  }
   const found = await detect(p);
   const tools = o.tools ?? Object.keys(found).filter((t) => found[t]);
 
   if (o.remove) {
     for (const t of tools) log(`${t}: ${await takeDownTool(t, p, urls, o, config)}`);
-    if (configExisted) {
+    if (configExisted && o.tools) {
+      log(`token kept in ${p.config}, because the other agents use it. Run setup --remove with no --tools to delete it.`);
+    } else if (configExisted) {
+      // The address is kept as removed_endpoint, which only `setup --remove` reads, so a second removal can still find the settings.
+      if (config.endpoint) config.removed_endpoint = config.endpoint;
       delete config.token;
       delete config.endpoint;
       await writeJson(p.config, config, { secret: true, log });
@@ -401,6 +431,7 @@ export async function setupMachine(opts) {
       log(`${t}: skipped: ${err.message}`);
     }
   }
+  delete config.removed_endpoint;
   Object.assign(config, { endpoint: urls.base, token, match });
   if (o.project) config.project = o.project;
   // This package's own settings file is not backed up: a copy would keep an old token.

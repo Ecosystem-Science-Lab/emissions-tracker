@@ -123,7 +123,7 @@ emissions-tracker collect --label <computer-name>
 
 If the project has a `package.json`, add an npm script for it, for example `"emissions:collect": "emissions-tracker collect"`.
 
-**Done when** the command prints one line for each agent, with its counts of records and files. Delete the test AI use file afterwards unless the person wants to keep it.
+**Done when** `emissions-tracker collect --label test` prints one line for each agent, with its counts of records and files. If it wrote `requests/test.jsonl`, delete that file unless the person wants to keep it.
 
 ### Setup B: Collector Inside the Project's Web App
 

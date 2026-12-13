@@ -12,6 +12,7 @@ import { buildReport, publicReport } from "../src/report/build.mjs";
 import { renderHtml } from "../src/report/html.mjs";
 import { loadProjectConfig } from "../src/config.mjs";
 import { main } from "../bin/emissions-tracker.mjs";
+import { homeEnv, withEnv } from "./helpers.mjs";
 
 const projectDir = fileURLToPath(new URL("fixtures/project/", import.meta.url));
 const flights = await loadFlightFactors();
@@ -149,22 +150,16 @@ test("command line: report stops on a settings file or a travel file that is not
 test("command line: serve --report stops before it starts a server when the settings are wrong", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-serve-"));
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "air-travel", path: "x" }] }));
-  const keys = ["EMISSIONS_TRACKER_TOKEN", "EMISSIONS_TRACKER_HOME", "HOME"];
-  const before = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
-  Object.assign(process.env, { EMISSIONS_TRACKER_TOKEN: "t", EMISSIONS_TRACKER_HOME: join(dir, "home"), HOME: dir });
-  try {
-    await assert.rejects(main(["serve", "--report", "--store", join(dir, "store"), "--project", "*", "--port", "0", "--config", join(dir, "emissions-tracker.json")], () => {}), /does not accept the option "path"/);
-  } finally {
-    for (const k of keys) {
-      if (before[k] === undefined) delete process.env[k];
-      else process.env[k] = before[k];
-    }
-  }
+  await withEnv({ ...homeEnv(join(dir, "home")), EMISSIONS_TRACKER_TOKEN: "t" }, () =>
+    assert.rejects(main(["serve", "--report", "--store", join(dir, "store"), "--project", "*", "--port", "0", "--config", join(dir, "emissions-tracker.json")], () => {}), /does not accept the option "path"/),
+  );
 });
 
 test("command line: collect stops on an option that the AI use source does not accept, before it writes a file", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-opt-"));
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ match: "no-project-has-this-name", sources: [{ module: "ai-use", folder: "private-ai" }] }));
-  await assert.rejects(main(["collect", "--config", join(dir, "emissions-tracker.json")], () => {}), /"ai-use" does not accept the option "folder"\. It accepts: key, label, dir/);
-  assert.deepEqual(await readdir(dir), ["emissions-tracker.json"]);
+  await withEnv(homeEnv(join(dir, "home")), () =>
+    assert.rejects(main(["collect", "--config", join(dir, "emissions-tracker.json")], () => {}), /"ai-use" does not accept the option "folder"\. It accepts: key, label, dir/),
+  );
+  assert.deepEqual(await readdir(dir), ["emissions-tracker.json"], "no file or folder was written");
 });

@@ -77,9 +77,12 @@ export async function writeRecords(found, { dir, label }) {
  * Send calls the collector has not received from this machine yet to its /v1/calls route.
  * `stateFile` remembers what was sent, so a row is sent again only when its counts change.
  * Returns `pushed` (rows the collector accepted) and `rejected` (rows it refused, for example
- * a tool that is not built in and was not named with --tools). When the collector refuses some
- * rows of a batch, it does not say which, so none of the batch is recorded as sent and the next
- * run sends all of it again.
+ * a tool that is not built in and was not named with --tools). The collector's reply must have
+ * an integer `accepted`; any other reply is an error and nothing from that batch is recorded as
+ * sent. When the collector refuses some rows, its `refused` list gives their positions, and only
+ * the other rows are recorded as sent. A reply with no usable `refused` list (an earlier
+ * collector version) records no row of that batch, so the next run sends all of it again.
+ * A redirect is an error: a redirect would send the token again, to another path.
  */
 export async function pushCalls(found, { url, token, stateFile, batchSize = 1000, fetchImpl = globalThis.fetch }) {
   if (!token) throw new Error("No collector token. Run `emissions-tracker setup` first, or set EMISSIONS_TRACKER_TOKEN.");
@@ -98,21 +101,29 @@ export async function pushCalls(found, { url, token, stateFile, batchSize = 1000
     const batch = pending.slice(i, i + batchSize);
     const res = await fetchImpl(url, {
       method: "POST",
+      redirect: "manual",
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body: JSON.stringify({ calls: batch.map(([, , r]) => r) }),
     });
+    if (res.status >= 300 && res.status < 400) {
+      throw new Error(`${url} answered with a redirect (${res.status}) to ${res.headers.get("location") ?? "another address"}. Nothing more was sent. Save the final address with emissions-tracker setup.`);
+    }
     if (!res.ok) throw new Error(`${url} answered ${res.status}. ${pushed} records were sent before this.`);
     const reply = await res.json().catch(() => null);
-    const accepted = typeof reply?.accepted === "number" ? reply.accepted : null;
-    if (accepted !== null && accepted < batch.length) {
-      pushed += accepted;
-      rejected += batch.length - accepted;
-      continue;
+    const accepted = reply?.accepted;
+    if (!Number.isInteger(accepted) || accepted < 0 || accepted > batch.length) {
+      throw new Error(`${url} did not answer as a collector does: its reply has no "accepted" count. ${pushed} records were sent before this.`);
     }
-    for (const [id, sig] of batch) sent[id] = sig;
-    pushed += batch.length;
-    await mkdir(join(stateFile, ".."), { recursive: true });
-    await writeFile(stateFile, JSON.stringify(sent));
+    const refused = reply.refused;
+    const usable = Array.isArray(refused) && refused.length === batch.length - accepted && new Set(refused).size === refused.length && refused.every((k) => Number.isInteger(k) && k >= 0 && k < batch.length);
+    const recorded = accepted === batch.length ? batch : usable ? batch.filter((_, k) => !refused.includes(k)) : [];
+    for (const [id, sig] of recorded) sent[id] = sig;
+    pushed += accepted;
+    rejected += batch.length - accepted;
+    if (recorded.length) {
+      await mkdir(join(stateFile, ".."), { recursive: true });
+      await writeFile(stateFile, JSON.stringify(sent));
+    }
   }
   return { pushed, rejected };
 }
