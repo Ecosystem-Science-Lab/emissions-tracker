@@ -368,7 +368,7 @@ test("setup: an address that differs only in scheme case, host case, a default p
   assert.match(second, /gemini: telemetry set/);
   assert.doesNotMatch(second, /skipped|--force/);
   assert.ok((await both()).includes("tok2") && !(await both()).includes("tok1"));
-  assert.ok((await readFile(claudeFile, "utf8")).includes("https://collector.example.org/ai-use/v1/logs"));
+  assert.equal(JSON.parse(await readFile(claudeFile, "utf8")).env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, "https://collector.example.org/ai-use/v1/logs");
   const removed = await removeAll();
   assert.match(removed, /claude: removed/);
   assert.match(removed, /gemini: removed/);
