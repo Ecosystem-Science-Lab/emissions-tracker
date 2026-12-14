@@ -74,7 +74,7 @@ Write the calls as JSONL to the `requests` folder of the AI use directory, and t
 
 ## Connecting Machines
 
-In setup D, leave `codex` out of `--tools` and use the check in setup D of [INTEGRATE.md](../INTEGRATE.md). If `codex` is selected or found anyway, `setup` sends an empty POST (`{"calls":[]}`) to `<base>/v1/calls` after the token check. When the collector does not answer with `accepted` 0 (an OpenTelemetry Collector answers 404), `setup` skips Codex, prints the reason, leaves `config.toml` unchanged, and still sets up the other agents. Run `emissions-tracker collect --tools codex` in the repository and commit the AI use file, as in setup A. With `--no-check`, setup sends neither request and handles Codex as before.
+In setup D, leave `codex` out of `--tools` and use the check in setup D of [INTEGRATE.md](../INTEGRATE.md). If `codex` is selected or found anyway, `setup` sends an empty POST (`{"calls":[]}`) to `<base>/v1/calls` after the token check. When the collector does not answer with `accepted` 0 (an OpenTelemetry Collector answers 404), `setup` skips Codex, prints the reason, leaves `config.toml` unchanged, and still sets up the other agents. Run `emissions-tracker collect --tools codex` in the repository and commit the AI use file, as in setup A. With `--no-check`, setup sends neither request and writes the Codex hook, unless the Codex file already has another notify command.
 
 Once a collector answers, each person runs, once per machine:
 
