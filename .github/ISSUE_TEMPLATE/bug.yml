@@ -1,0 +1,59 @@
+name: Bug report
+description: Wrong figure, wrong message, or behavior that differs from README.md or the pages in docs/
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before you send this form, replace each real token, collector address, email address, name, file path and travel detail with a placeholder.
+        For a security problem, use the private report on the **Security** tab of this repository.
+  - type: textarea
+    id: command
+    attributes:
+      label: Command and output
+      description: The command that you ran and the full text that it printed.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+      description: The result that you expected. For a figure, give your calculation or the document that the value comes from.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Part of the package
+      options:
+        - AI use on a machine (collect, setup, tag, push)
+        - Cloud sessions (hook)
+        - Collector (serve)
+        - Report
+        - Air travel
+        - Other entries
+        - Documents
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit of the package
+      description: The commit that you installed, for example `681aaaa`. If you do not know it, give the date on which you installed the package.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Node.js version and operating system
+      placeholder: Node 22.11 on macOS 15
+    validations:
+      required: true
+  - type: textarea
+    id: settings
+    attributes:
+      label: Settings file
+      description: The `emissions-tracker.json` of the project, if the problem depends on it. Replace the collector address with a placeholder.
+      render: json

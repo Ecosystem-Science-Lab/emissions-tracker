@@ -2,6 +2,8 @@
 
 Run `npm test` before you send a change. The package has no dependencies. Add one only when there is a strong reason.
 
+Report a security problem in private, as [SECURITY.md](SECURITY.md) describes.
+
 ## New Agent Version
 
 Agents change their session files and telemetry often. When a version stops being counted, or counts differently:
