@@ -6,6 +6,7 @@
 // public report built from the store and the project's data files.
 import { createServer } from "node:http";
 import { createCollector } from "./handler.mjs";
+import { trimSlashes } from "../util/text.mjs";
 import { fileStore } from "./store.mjs";
 import { buildReport, publicReport } from "../report/build.mjs";
 import { renderHtml } from "../report/html.mjs";
@@ -49,7 +50,7 @@ export function startServer({ port = 4318, host = "127.0.0.1", token, storeDir, 
   };
   const server = createServer(async (req, res) => {
     try {
-      const path = (req.url ?? "/").split("?")[0].replace(/\/+$/, "");
+      const path = trimSlashes((req.url ?? "/").split("?")[0]);
       if (req.method === "GET" && path.endsWith("/healthz")) return send(res, new Response("ok\n"));
       if (req.method === "GET" && report && path.endsWith("/report.json")) {
         return send(res, new Response(JSON.stringify(await reportData()), { headers: { "content-type": "application/json" } }));

@@ -10,6 +10,7 @@
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { readJson } from "./util/files.mjs";
+import { trimSlashes } from "./util/text.mjs";
 import { DEFAULT_SOURCES } from "./sources/defaults.mjs";
 
 /** The home folder for `env`: on Windows USERPROFILE, then HOME; elsewhere HOME. Then os.homedir(). */
@@ -30,7 +31,7 @@ export function endpoints(url) {
   const text = String(url || "").trim();
   // The calls and logs paths are added to the end, so a query or fragment would swallow them.
   if (/[?#]/.test(text)) throw new Error(`Not a collector URL: "${url}". A collector URL has no query and no fragment.`);
-  const base = text.replace(/\/+$/, "").replace(/\/v1\/(logs|calls)$/, "");
+  const base = trimSlashes(text).replace(/\/v1\/(logs|calls)$/, "");
   if (!/^https?:\/\/[^/]+/i.test(base)) throw new Error(`Not a collector URL: "${url}". Give the base URL, e.g. https://example.org/ai-use`);
   return { base, logs: `${base}/v1/logs`, calls: `${base}/v1/calls` };
 }
