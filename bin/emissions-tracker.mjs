@@ -236,9 +236,10 @@ async function runHook(opts, say, env, input) {
       // In a cloud session the platform's proxy can add the real token (docs/cloud.md).
       const token = own || PROXY_TOKEN;
       // Claude Code stops the hook 120 seconds after it starts. The send stops after `seconds`, and
-      // in any case 80 seconds after this process started (reading the session files also takes
-      // time), so the hook still has time to write the AI use file.
-      const ms = Math.min(seconds * 1000, SEND_END_MS - (Date.now() - performance.timeOrigin));
+      // in any case 80 seconds after this Node process started (reading the session files also
+      // takes time), so the hook still has time to write the AI use file. Time that npx spends
+      // before Node starts is outside this count.
+      const ms = Math.floor(Math.min(seconds * 1000, SEND_END_MS - performance.now()));
       if (ms <= 0) throw Object.assign(new Error("hook ran too long to send"), { name: "TimeoutError" });
       const { pushed, rejected } = await pushCalls(found, { url, token, stateFile: join(machineHome(env), "pushed.json"), signal: AbortSignal.timeout(ms) });
       say(`Sent ${n(pushed)} new or changed records to ${url}.`);
