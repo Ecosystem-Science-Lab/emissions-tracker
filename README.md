@@ -31,7 +31,7 @@ npm install -g github:Ecosystem-Science-Lab/emissions-tracker
 emissions-tracker help
 ```
 
-emissions-tracker is not published on the npm registry. Install it from GitHub, as shown above.
+emissions-tracker is not published on the npm registry. Install it from GitHub, as shown above. That command installs the `main` branch. To install a release, add its tag, for example `npm install -g github:Ecosystem-Science-Lab/emissions-tracker#v0.1.0`. The [releases page](https://github.com/Ecosystem-Science-Lab/emissions-tracker/releases) lists the changes in each release.
 
 You can also clone the repository and run `node bin/emissions-tracker.mjs`. Codex and Antigravity run the command after every turn, so they need a global install or a clone. An `npx` copy does not stay at a fixed path.
 
