@@ -58,7 +58,6 @@ export function callKey(c: Partial<Call>): string | undefined;
 export function dedupeCalls<T extends Partial<Call>>(calls: Iterable<T>): T[];
 export function cleanPushedCall(row: unknown, opts?: { tools?: string[] }): Call | null;
 export function otlpToCalls(body: unknown, opts: { project: string | string[]; attribute?: string; events?: Record<string, (attrs: Record<string, unknown>, record: unknown) => Call | null> | null }): { calls: Call[]; skipped: number };
-/** The forms of a model name that the class patterns are tried against. */
 /** `placed` is false when no pattern matches the model name; the model then takes the frontier class. */
 export function classify(model: string, factors: unknown): { class: ModelClass; placed: boolean; basis: string; pattern?: string };
 /** The estimate for one request. `parts` divides the central kg CO2e into its four terms. */

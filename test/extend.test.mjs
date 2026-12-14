@@ -112,6 +112,7 @@ test("the package exports exactly the documented names, and a program can use th
   assert.deepEqual(Object.keys(pkg).sort(), PUBLIC_NAMES);
 
   const types = await readFile(new URL("../types/index.d.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(types, /^export (?:\{|\*|declare|default)/m, "types/index.d.ts has only function and const value exports");
   const declared = [...types.matchAll(/^export (?:function|const) (\w+)/gm)].map((m) => m[1]).sort();
   assert.deepEqual(declared, PUBLIC_NAMES, "types/index.d.ts declares the same values");
 

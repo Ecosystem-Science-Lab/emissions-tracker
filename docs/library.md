@@ -1,6 +1,6 @@
 # Using the package from your own code
 
-Everything the command line does is available as functions. The package is plain JavaScript modules with no dependencies, and it needs Node 20 or later. TypeScript declarations are in `types/`.
+The functions below give the command line's collection, telemetry and report steps to your own code. The package is plain JavaScript modules with no dependencies, and it needs Node 20 or later. TypeScript declarations are in `types/`.
 
 ```js
 import {
