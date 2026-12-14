@@ -155,9 +155,10 @@ test("command line: the region of the AI use source changes the electricity part
   assert.deepEqual(a.kwh, b.kwh);
   // Both requests are in the frontier class (gpt-5.4 by the dataset's "gpt-5" pattern):
   // weighted tokens 17,448,541.95 (Opus) and 5,081,137.8 (gpt-5.4), divided by 1.339, at 0.87767 kWh per million.
-  near(a.kwh.central, 14.767, 0.0005);
-  near(a.kg_co2e_parts.electricity, a.kwh.central * 0.4832, 0.001);
-  near(b.kg_co2e_parts.electricity, a.kwh.central * 0.0384, 0.001);
+  // The published kWh has the decimals that the page shows (one decimal from 10 kWh), so electricity is checked against 14.767.
+  assert.equal(a.kwh.central, 14.8);
+  near(a.kg_co2e_parts.electricity, 14.767 * 0.4832, 0.001);
+  near(b.kg_co2e_parts.electricity, 14.767 * 0.0384, 0.001);
   for (const part of ["hardware", "construction", "training"]) assert.equal(a.kg_co2e_parts[part], b.kg_co2e_parts[part]);
   // Training: 213,207,643 tokens at 0.0128445 kg per million.
   near(a.kg_co2e_parts.training, 2.739, 0.0005);
@@ -224,7 +225,7 @@ test("command line: the first example of the dataset's README gives the result o
   // Electricity: 3,734.13 x 0.235694 kWh = 880.11 kWh, at 0.0384 kg per kWh. Hardware: x 0.00334385. Construction: x 0.00150451.
   // Training: 12,000 million tokens x 0.00293425.
   const parts = pub.info.ai_use.kg_co2e_parts;
-  near(pub.info.ai_use.kwh.central, 880.112, 0.001);
+  assert.equal(pub.info.ai_use.kwh.central, 880);
   near(parts.electricity, 33.796, 0.001);
   near(parts.hardware, 12.486, 0.001);
   near(parts.construction, 5.618, 0.001);
@@ -509,4 +510,55 @@ test("command line: an airport or cabin named like an Object.prototype member is
   await assert.rejects(run({ from: "constructor" }), /Unknown airport constructor/);
   await assert.rejects(run({ to: "toString" }), /Unknown airport toString/);
   await assert.rejects(run({ cabin: "toString" }), /Unknown cabin "toString"/);
+});
+
+/** Write one Claude Code log line with this many output tokens into a temporary home, and run `collect` and `report` on it. */
+async function kwhRun(output) {
+  const dir = await mkdtemp(join(tmpdir(), "el-kwh-"));
+  const env = homeEnv(join(dir, "home"));
+  const proj = join(env.CLAUDE_CONFIG_DIR, "projects", "-home-dev-code-my-project");
+  await mkdir(proj, { recursive: true });
+  const usage = { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: output };
+  const line = { type: "assistant", requestId: "req_1", timestamp: "2026-03-01T10:00:00.000Z", sessionId: "s1", cwd: "/home/dev/code/my-project", message: { id: "m1", model: "claude-opus-5-5", role: "assistant", usage } };
+  await writeFile(join(proj, "s1.jsonl"), JSON.stringify(line) + "\n");
+  const config = join(dir, "emissions-tracker.json");
+  await writeFile(config, JSON.stringify({ match: "my-project", sources: [{ module: "ai-use" }] }));
+  const collect = await cli(["collect", "--config", config, "--tools", "claude", "--label", "a"], { env, cwd: dir });
+  await cli(["report", "--config", config, "--today", "2026-12-13", "--json", join(dir, "r.json"), "--html", join(dir, "r.html")], { env, cwd: dir });
+  const pub = JSON.parse(await readFile(join(dir, "r.json"), "utf8"));
+  const html = await readFile(join(dir, "r.html"), "utf8");
+  const page = html.match(/tokens and (.*?) kWh of data center electricity \(range (.*?) to (.*?)\)/);
+  return { collect: collect.out.find((l) => l.startsWith("Electricity, kWh")), page: `${page[1]} (${page[2]} to ${page[3]})`, json: pub.info.ai_use.kwh };
+}
+
+test("kWh: collect, the report page and the JSON print the same digits, chosen from the rounded value", async () => {
+  const cases = [
+    [152488281, "100 (33 to 165)", { low: 33, central: 100, high: 165 }],
+    [15255572, "10.0 (3.3 to 16.5)", { low: 3.3, central: 10, high: 16.5 }],
+    [500, "0.00033 (0.00011 to 0.00054)", { low: 0.00011, central: 0.00033, high: 0.00054 }],
+  ];
+  for (const [output, text, json] of cases) {
+    const r = await kwhRun(output);
+    assert.equal(r.collect, `Electricity, kWh: ${text}`, `collect, ${output} tokens`);
+    assert.equal(r.page, text, `page, ${output} tokens`);
+    assert.deepEqual(r.json, json, `JSON, ${output} tokens`);
+  }
+});
+
+test("report: a total that rounds up to 10 kg shows its years with one decimal", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-round-"));
+  const entry = (date, kg) => ({ date, category: "Hotel", kg_co2e: kg });
+  await writeFile(join(dir, "other.json"), JSON.stringify({ entries: [entry("2025-03-01", 4.331), entry("2026-03-01", 5.665)] }));
+  const config = join(dir, "emissions-tracker.json");
+  await writeFile(config, JSON.stringify({ sources: [{ module: "entries", file: "other.json" }] }));
+  const env = homeEnv(join(dir, "home"));
+  const args = ["report", "--config", config, "--today", "2026-12-13"];
+  const { out } = await cli(args, { env, cwd: dir });
+  await cli([...args, "--json", join(dir, "r.json")], { env, cwd: dir });
+  const text = out.join("\n");
+  assert.match(text, /Total: 10\.0 kg CO2e/);
+  assert.match(text, /2025: 4\.3 kg CO2e/);
+  assert.match(text, /2026: 5\.7 kg CO2e/);
+  const pub = JSON.parse(await readFile(join(dir, "r.json"), "utf8"));
+  assert.deepEqual(pub.years.map((y) => y.total), [4.3, 5.7]);
 });

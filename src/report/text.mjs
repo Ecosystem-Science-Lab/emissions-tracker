@@ -2,11 +2,20 @@
 // published figures all take their digits from this module, so one rule exists in one place.
 // This module imports nothing from series.mjs (series.mjs imports it).
 
+const tier = (v, kind) =>
+  kind === "kwh" ? (v === 0 ? 3 : v < 0.01 ? Math.min(20, 1 - Math.floor(Math.log10(v))) : v < 10 ? 3 : v < 100 ? 1 : 0) : v < 10 ? 2 : v < 100 ? 1 : 0;
+
 /**
- * Decimal places shown for a value of this size. For `kg`: two below 10, one below 100, none from 100.
- * For `kwh`: three below 10, one below 100, none from 100.
+ * Decimal places shown for a value. The places come from the size of the value after rounding, so 99.95 kWh
+ * (which rounds to 100) has none, and 9.996 kg (which rounds to 10.0) has one.
+ * For `kg`: two below 10, one below 100, none from 100.
+ * For `kwh`: three below 10, one below 100, none from 100. Below 0.01 the figure has two significant figures,
+ * so a small request does not show as 0.000. A value of 0 has three.
  */
-export const digitsFor = (value, kind = "kg") => (kind === "kwh" ? (value < 10 ? 3 : value < 100 ? 1 : 0) : value < 10 ? 2 : value < 100 ? 1 : 0);
+export const digitsFor = (value, kind = "kg") => {
+  const v = Math.abs(value);
+  return tier(Number(v.toFixed(tier(v, kind))), kind);
+};
 
 /** `value` with thousands separators and a fixed number of decimal places (default: `digitsFor(value, kind)`). */
 export const formatNumber = (value, kind = "kg", { digits = digitsFor(value, kind) } = {}) =>
