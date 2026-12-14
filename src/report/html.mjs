@@ -1,12 +1,11 @@
 // A self-contained HTML page from the public report (publicReport in build.mjs). It uses only
 // the shown, rounded figures, so it can be published as it is. Restyle it through the CSS
 // variables at the top of the page, or build your own page from the JSON.
-import { isAiInfo, kwhDigits } from "./series.mjs";
+import { digitsFor, formatNumber, isAiInfo } from "./text.mjs";
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const fmt = (n, d) => n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
-const places = (n) => (n < 10 ? 2 : n < 100 ? 1 : 0);
-const kg = (n, d = places(n)) => (n === 0 ? "0" : fmt(n, d));
+const fmt = (n, digits) => formatNumber(n, "kg", { digits });
+const kg = (n, digits) => (n === 0 ? "0" : fmt(n, digits));
 const monthName = (ym) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 const PART_NAMES = { electricity: "data center electricity", training: "model training", hardware: "the manufacture of the servers", construction: "the construction of the data centers" };
 
@@ -58,18 +57,18 @@ export function renderHtml(pub, { title = null, intro = null } = {}) {
   const t = pub.totals;
   const legend = pub.sources.map((s) => `<span class="key"><i style="background:${colors[s]}"></i>${esc(pub.labels[s])}</span>`).join("");
   const sourceRows = pub.sources
-    .map((s) => `<tr><th scope="row">${esc(pub.labels[s])}</th><td>${kg(t[s].shown)}</td><td>${t[s].low === t[s].high ? "" : `${kg(t[s].low, places(t[s].shown))} to ${kg(t[s].high, places(t[s].shown))}`}</td></tr>`)
+    .map((s) => `<tr><th scope="row">${esc(pub.labels[s])}</th><td>${kg(t[s].shown)}</td><td>${t[s].low === t[s].high ? "" : `${kg(t[s].low, digitsFor(t[s].shown))} to ${kg(t[s].high, digitsFor(t[s].shown))}`}</td></tr>`)
     .join("");
   const head = pub.sources.map((s) => `<th scope="col">${esc(pub.labels[s])}</th>`).join("");
   const yearRows = pub.years
-    .map((y) => `<tr><th scope="row">${y.year}</th>${pub.sources.map((s) => `<td>${kg(y.values[s], y.digits[s])}</td>`).join("")}<td>${kg(y.total)}</td><td>${kg(y.low, places(y.total))} to ${kg(y.high, places(y.total))}</td></tr>`)
+    .map((y) => `<tr><th scope="row">${y.year}</th>${pub.sources.map((s) => `<td>${kg(y.values[s], y.digits[s])}</td>`).join("")}<td>${kg(y.total)}</td><td>${kg(y.low, digitsFor(y.total))} to ${kg(y.high, digitsFor(y.total))}</td></tr>`)
     .join("");
   const monthRows = pub.months
     .filter((m) => m.total > 0)
     .map((m) => `<tr><th scope="row">${monthName(m.month)}</th>${pub.sources.map((s) => `<td>${kg(m.values[s], m.digits[s])}</td>`).join("")}<td>${kg(m.total)}</td></tr>`)
     .join("");
   const ai = Object.values(pub.info ?? {}).find(isAiInfo) ?? null;
-  const kd = ai ? kwhDigits(ai.kwh.central) : 0;
+  const kd = ai ? digitsFor(ai.kwh.central, "kwh") : 0;
   const factorText = Object.entries(pub.factors ?? {}).map(([k, v]) => `${esc(k)} ${esc(v)}`).join(", ");
   return `<!DOCTYPE html>
 <html lang="en">

@@ -10,6 +10,7 @@
 // Public figures (info): requests, tokens, kWh, the four parts in kg CO2e and as whole percents
 // (kg_co2e_share_percent, from the unrounded parts), the grid with its year, and the number of
 // requests whose model no pattern matches, the undated_model_requests count, and the records_without_model count.
+// Notes (kept private, printed by `report`): undated_requests, records_without_model and unplaced_models.
 import { join } from "node:path";
 import { dedupeCalls } from "../ai/calls.mjs";
 import { summarize } from "../ai/energy.mjs";
@@ -32,6 +33,23 @@ function sharePercent(parts) {
   if (!(total > 0)) return undefined;
   const shares = roundToSum(keys.map((k) => (parts[k] / total) * 100), 0, 100);
   return Object.fromEntries(keys.map((k, i) => [k, shares[i]]));
+}
+
+/** The note for models that no class pattern matches, or null when every model has a class. */
+export function unplacedModelsNote(summary) {
+  const models = summary?.unplaced_models ?? [];
+  if (!models.length) return null;
+  return { code: "unplaced_models", count: models.length, text: `No model class matches: ${models.join(", ")}. The report uses the frontier class for these models. To give a model another class, add modelClasses to the ai-use source (docs/extending.md).` };
+}
+
+/** The notes of the AI use line: what the report leaves out, and the models that have no class. */
+function aiNotes({ undated, modelless, summary }) {
+  const notes = [];
+  if (undated > 0) notes.push({ code: "undated_requests", count: undated, text: `The report leaves out ${undated} AI ${undated === 1 ? "request that has" : "requests that have"} no valid time.` });
+  if (modelless > 0) notes.push({ code: "records_without_model", count: modelless, text: `The report leaves out ${modelless} AI ${modelless === 1 ? "record that has" : "records that have"} no model name.` });
+  const unplaced = unplacedModelsNote(summary);
+  if (unplaced) notes.push(unplaced);
+  return notes;
 }
 
 /** A time is valid when it is text that starts with a real calendar day YYYY-MM-DD and that Date.parse reads. */
@@ -69,6 +87,7 @@ export default {
         },
         factors: { ai_energy: s.factors_version },
         details: { summary: s, live_records: live },
+        notes: aiNotes({ undated: unique.length - dated.length, modelless, summary: s }),
       },
     ];
   },
