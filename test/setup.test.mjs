@@ -12,7 +12,7 @@ import {
 } from "../src/ai/setup.mjs";
 import { defaultPaths } from "../src/ai/agents.mjs";
 import { endpoints } from "../src/config.mjs";
-import { homeEnv, withEnv } from "./helpers.mjs";
+import { cli as runCli, homeEnv, withEnv } from "./helpers.mjs";
 
 const cli = fileURLToPath(new URL("../bin/emissions-tracker.mjs", import.meta.url));
 
@@ -255,4 +255,44 @@ test("setup: a folder in place of the settings file makes setup skip that agent 
   await setupMachine({ endpoint: urls.base, token: "tok", match: "x", tools: ["claude"], env, fetchImpl, log: (l) => logs.push(l) });
   assert.match(logs.join("\n"), /claude: skipped: EISDIR/);
   assert.ok((await stat(claudeFile)).isDirectory(), "the folder is still there");
+});
+
+const fix = ". Correct the file, then run the command again.";
+const comment = '{\n  // mine\n  "env": {}\n}';
+
+test("tag: a repository settings file that is not valid JSON gives advice that fits tag, and nothing is written", async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-tagadvice-"));
+  const env = homeEnv(home);
+  const repo = join(home, "repo");
+  const repoFile = join(repo, ".claude", "settings.json");
+  await mkdir(join(repo, ".claude"), { recursive: true });
+  await writeFile(repoFile, comment);
+  await assert.rejects(runCli(["tag", "--project", "lab"], { env, cwd: repo }), (err) => err.message === `${repoFile} is not valid JSON (line 2, column 3)${fix}`);
+  assert.equal(await readFile(repoFile, "utf8"), comment);
+  await assert.rejects(stat(join(repo, ".gemini", ".env")), { code: "ENOENT" });
+});
+
+test("setup --remove: a machine config.json that is not an object gives advice that fits that file", async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-machadvice-"));
+  const env = homeEnv(home);
+  const machineFile = join(env.EMISSIONS_TRACKER_HOME, "config.json");
+  await mkdir(env.EMISSIONS_TRACKER_HOME, { recursive: true });
+  await writeFile(machineFile, "[]");
+  await assert.rejects(runCli(["setup", "--remove"], { env, cwd: home }), (err) => err.message === `${machineFile} does not hold a JSON object${fix}`);
+});
+
+test("setup: --force is advised after a conflict, and not after a file that cannot be read", async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-forceadvice-"));
+  const env = homeEnv(home);
+  const claudeFile = join(env.CLAUDE_CONFIG_DIR, "settings.json");
+  await mkdir(env.CLAUDE_CONFIG_DIR, { recursive: true });
+  const set = ["setup", "--endpoint", urls.base, "--token", "tok", "--match", "x", "--no-check", "--tools", "claude"];
+  await writeFile(claudeFile, comment);
+  const unreadable = (await runCli(set, { env, cwd: home })).out.join("\n");
+  assert.match(unreadable, /claude: skipped: .* is not valid JSON/);
+  assert.doesNotMatch(unreadable, /--force/);
+  await writeFile(claudeFile, JSON.stringify({ env: { OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: "https://other.example.org/v1/logs" } }));
+  const conflict = (await runCli(set, { env, cwd: home })).out.join("\n");
+  assert.match(conflict, /claude: skipped: .* already sets OTEL_EXPORTER_OTLP_LOGS_ENDPOINT/);
+  assert.match(conflict, /Run again with --force/);
 });
