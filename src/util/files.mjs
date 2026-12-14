@@ -156,9 +156,17 @@ export async function readJson(p, fallback, { strict = false } = {}) {
     const at = jsonErrorAt(text);
     let where = "";
     if (at !== null) {
-      const before = text.slice(0, at);
-      const line = before.split("\n").length;
-      where = ` (line ${line}, column ${at - before.lastIndexOf("\n")})`;
+      let line = 1;
+      let start = 0;
+      for (let j = 0; j < at; j++) {
+        const c = text[j];
+        // A line break is "\r\n", a lone "\r", or "\n".
+        if (c === "\n" || (c === "\r" && text[j + 1] !== "\n")) {
+          line++;
+          start = j + 1;
+        }
+      }
+      where = ` (line ${line}, column ${at - start + 1})`;
     }
     throw new Error(`${p} is not valid JSON${where}`);
   }

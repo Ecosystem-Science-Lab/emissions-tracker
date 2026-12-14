@@ -405,12 +405,16 @@ test("command line: report gives the line and column of each JSON syntax error i
     ["leading zero", '{ "trips": [01] }', 1, 14],
     ["misspelled literal", '{ "trips": [tru] }', 1, 16],
     ["text after the value", '{ "trips": [] } x', 1, 17],
+    ["lone CR line breaks", '{\r  "trips": [],\r}', 3, 1],
+    ["bad unicode escape", '{ "trips": [], "note": "a\\u12G4" }', 1, 30],
+    ["exponent with no digits", '{ "trips": [1e] }', 1, 15],
+    ["raw tab in a string", '{ "trips": [], "note": "a\tb" }', 1, 26],
     ["very deep nesting", "[".repeat(100000), 1, 100001],
   ];
   for (const [name, text, line, column] of cases) {
     await writeFile(join(dir, "travel.json"), text);
     const err = await main(["report", "--config", join(dir, "emissions-tracker.json")], () => {}).then(() => null, (e) => e);
-    assert.match(err?.message ?? "", new RegExp(`travel\\.json is not valid JSON \\(line ${line}, column ${column}\\)$`), name);
+    assert.equal(err?.message, `${join(dir, "travel.json")} is not valid JSON (line ${line}, column ${column})`, name);
     assert.doesNotMatch(err.message, /sk-FAKE|trips/, name);
   }
 });
