@@ -11,7 +11,7 @@ A collector is a web service that receives AI use records from several machines 
 | C. Standalone service | `emissions-tracker serve` behind a TLS proxy | Teams without a web app, or who want the collector apart from it |
 | D. Your own OpenTelemetry Collector | Export to files with the OpenTelemetry Collector, then read them | Organizations that already run OpenTelemetry |
 
-SelvaFlux, the site that this package was written for, uses the layout of setup B with its own earlier version of the code: a collector route inside its Next.js site, and a public emissions page that reads the store and the committed data files.
+SelvaFlux uses setup B: the handler runs inside its Next.js site, and the public emissions page reads the store and the committed data files.
 
 ## A. No Collector
 
