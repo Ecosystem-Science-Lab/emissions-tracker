@@ -223,6 +223,7 @@ const exists = async (p) => {
 /** Text after the reader's own message when a JSON file cannot be read. */
 const AGENT_ADVICE = ", so setup did not change it. Make the change manually (docs/agents.md).";
 const FILE_ADVICE = ". Correct the file, then run the command again.";
+const REMOVE_ADVICE = ". Correct the file, then run the same command again.";
 
 /** `advice` is the text that follows the reader's message when the file is not valid JSON. */
 export async function readJsonFile(file, advice = FILE_ADVICE) {
@@ -258,7 +259,7 @@ export async function writeText(file, text, { existed = false, secret = false, b
 
 /** Agent settings in JSON. A file that is not a JSON object stops the change to that file. */
 const JSON_FILE = {
-  read: (file) => readJsonFile(file, AGENT_ADVICE),
+  read: (file, advice = AGENT_ADVICE) => readJsonFile(file, advice),
   text: (value) => `${JSON.stringify(value, null, 2)}\n`,
   present: exists, // removal checks this first
 };
@@ -399,7 +400,7 @@ async function setUp(entry, file, ctx, log) {
 async function takeDown(entry, file, ctx, log) {
   const nothing = { message: "nothing to remove" };
   if (!entry || !(await entry.format.present(file))) return nothing;
-  const { settings, existed } = await entry.format.read(file);
+  const { settings, existed } = await entry.format.read(file, REMOVE_ADVICE);
   if (!existed) return nothing;
   if (!ctx.urls && entry.address) {
     // No collector address is saved, so the values cannot be matched to this package. Name what the file sends to.
@@ -414,19 +415,19 @@ async function takeDown(entry, file, ctx, log) {
 }
 
 /**
- * Run `step` for each agent in `tools`. A failed setup step skips that agent. With `stopOnError`, a failed
- * removal step stops the command.
+ * Run `step` for each agent in `tools`. A failed step skips that agent, and the loop continues with the next agent.
+ * A skipped result names the file that failed (or the agent, when it has no file).
  */
-async function forEachAgent(tools, env, step, ctx, log, stopOnError) {
+async function forEachAgent(tools, env, step, ctx, log) {
   const results = [];
   for (const t of tools) {
     const entry = Object.hasOwn(AGENT_SETTINGS, t) ? AGENT_SETTINGS[t] : null;
+    const file = entry && entry.file(entry.dir(env));
     let r;
     try {
-      r = await step(entry, entry && entry.file(entry.dir(env)), ctx, log);
+      r = await step(entry, file, ctx, log);
     } catch (err) {
-      if (stopOnError) throw err;
-      r = { message: `skipped: ${err.message}`, skipped: true };
+      r = { message: `skipped: ${err.message}`, skipped: true, failed: file ?? t };
     }
     log(`${t}: ${r.message}`);
     results.push(r);
@@ -453,8 +454,13 @@ export async function setupMachine(opts) {
   const ctx = { urls, token: String(o.token ?? "").trim(), force: o.force, config };
 
   if (o.remove) {
-    await forEachAgent(tools, env, takeDown, ctx, log, true);
-    if (configExisted && o.tools) {
+    const results = await forEachAgent(tools, env, takeDown, ctx, log);
+    const failedResults = results.filter((r) => r.skipped);
+    const failed = failedResults.map((r) => r.failed);
+    if (failed.length && configExisted) {
+      // A file that was not changed can still send telemetry and hold the token, and a Codex hook can still need the token for push.
+      log(`${configFile} was not changed, because removal failed for ${failed.join(", ")}.`);
+    } else if (configExisted && o.tools) {
       log(`token kept in ${configFile}, because the other agents use it. Run setup --remove with no --tools to delete it.`);
     } else if (configExisted) {
       // The address is kept as removed_endpoint, which only `setup --remove` reads, so a second removal can still find the settings.
@@ -468,6 +474,7 @@ export async function setupMachine(opts) {
       if (hadToken) log(`token removed from ${configFile}`);
     }
     log("Backup copies that an earlier version made of agent settings files (names ending in .bak-<time>) can contain the token. Delete them when you no longer need them.");
+    if (failed.length) throw new Error(`setup --remove could not change ${failed.join(", ")}. Correct each file, then run the same command again.`);
     return { tools };
   }
 
@@ -488,7 +495,7 @@ export async function setupMachine(opts) {
   }
 
   if (!tools.length) log("No Claude Code, Codex, Gemini CLI or Antigravity settings folder found.");
-  const results = await forEachAgent(tools, env, setUp, ctx, log, false);
+  const results = await forEachAgent(tools, env, setUp, ctx, log);
   const skipped = results.some((r) => r.skipped);
   delete config.removed_endpoint;
   Object.assign(config, { endpoint: urls.base, token, match });
