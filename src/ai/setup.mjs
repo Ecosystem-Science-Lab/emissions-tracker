@@ -103,10 +103,20 @@ function notifyLine(lines) {
   return -1;
 }
 
-/** True when a notify line is an array that names this package and runs its `push`. A comment after the array does not count. */
+/**
+ * True when a notify line runs this package's `push`: the command is `emissions-tracker` or a path that ends in
+ * `emissions-tracker.mjs`, as the first element or the second (after `node`), and the next element is `push`. A comment after the array does not count.
+ */
 const ownNotify = (line) => {
-  const array = line.match(/^\s*notify\s*=\s*\[(.*?)\]\s*(#.*)?$/)?.[1] ?? "";
-  return array.includes(MARK) && array.includes('"push"');
+  const array = line.match(/^\s*notify\s*=\s*\[(.*?)\]\s*(#.*)?$/)?.[1];
+  if (array === undefined) return false;
+  let list;
+  try {
+    list = JSON.parse(`[${array}]`);
+  } catch {
+    return false;
+  }
+  return list.some((item, k) => k <= 1 && list[k + 1] === "push" && typeof item === "string" && (item === MARK || /[/\\]emissions-tracker\.mjs$/.test(item)));
 };
 
 /** Add or replace the notify command. JSON string escapes are valid TOML basic strings. */
@@ -204,7 +214,8 @@ export async function checkEndpoint(logsUrl, token, fetchImpl = globalThis.fetch
 
 /**
  * Send an empty batch to /v1/calls, which the Codex hook uses through `push`. Gives null when the collector
- * accepts it, and otherwise the reason that setup leaves the Codex hook out. The token and the reply are never shown.
+ * accepts it, and otherwise the reason that setup leaves the Codex hook out. `unusable` is true when the answer
+ * shows that `push` cannot send to this address (404, 405, or a 2xx reply that is not from a collector). The token and the reply are never shown.
  */
 export async function checkCallsEndpoint(callsUrl, token, fetchImpl = globalThis.fetch) {
   let res;
@@ -217,7 +228,7 @@ export async function checkCallsEndpoint(callsUrl, token, fetchImpl = globalThis
       signal: AbortSignal.timeout(15000),
     });
   } catch {
-    return "No response from /v1/calls. Run setup again when the collector is available.";
+    return { reason: "No response from /v1/calls. Run setup again when the collector is available." };
   }
   const status = res.status;
   if (status >= 200 && status < 300) {
@@ -225,7 +236,7 @@ export async function checkCallsEndpoint(callsUrl, token, fetchImpl = globalThis
     try {
       text = await res.text();
     } catch {
-      return "No response from /v1/calls. Run setup again when the collector is available.";
+      return { reason: "No response from /v1/calls. Run setup again when the collector is available." };
     }
     let reply = null;
     try {
@@ -234,13 +245,13 @@ export async function checkCallsEndpoint(callsUrl, token, fetchImpl = globalThis
       // A reply that is not JSON does not confirm anything.
     }
     if (reply?.accepted === 0) return null;
-    return "The reply from /v1/calls does not show that the collector takes records. Check the collector address and run setup again.";
+    return { reason: "The reply from /v1/calls does not show that the collector takes records. Check the collector address and run setup again.", unusable: true };
   }
   const head = `POST /v1/calls returned ${status}.`;
-  if (status === 404 || status === 405) return `${head} Run \`emissions-tracker collect --tools codex\` in the repository and commit the AI use file.`;
-  if (status === 401 || status === 403) return `${head} Check access to this route and run setup again.`;
-  if (status >= 300 && status < 400) return `${head} Give the final address of the collector and run setup again.`;
-  return `${head} Run setup again later.`;
+  if (status === 404 || status === 405) return { reason: `${head} Run \`emissions-tracker collect --tools codex\` in the repository and commit the AI use file.`, unusable: true };
+  if (status === 401 || status === 403) return { reason: `${head} Check access to this route and run setup again.` };
+  if (status >= 300 && status < 400) return { reason: `${head} Give the final address of the collector and run setup again.` };
+  return { reason: `${head} Run setup again later.` };
 }
 
 export const EXPLAIN = {
@@ -360,12 +371,13 @@ const AGENT_SETTINGS = {
     format: TEXT_FILE,
     setUp(settings, file, { codexSkip }) {
       if (codexSkip) {
-        // The file stays as it is. An earlier hook of this package can still run and fail, so say how to remove it.
+        // The file stays as it is. Only when push cannot send to this address, say how to remove an earlier hook.
         const lines = settings.split("\n");
         const at = notifyLine(lines);
         const earlier = at >= 0 && ownNotify(lines[at]);
-        const advice = earlier ? ` The existing emissions-tracker hook was left unchanged. To remove it, run \`emissions-tracker setup --remove --tools codex\`.` : "";
-        return { skip: `${codexSkip}${advice}` };
+        const remove = codexSkip.unusable ? " To remove it, run `emissions-tracker setup --remove --tools codex`." : "";
+        const advice = earlier ? ` The existing emissions-tracker hook was left unchanged.${remove}` : "";
+        return { skip: `${codexSkip.reason}${advice}` };
       }
       const { text: next, conflicts } = mergeCodexToml(settings, codexNotify());
       if (conflicts.length) return { skip: `${file} already has a notify command; add \`${BIN} push --quiet --recent 48\` to it manually` };

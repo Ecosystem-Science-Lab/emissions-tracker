@@ -515,6 +515,7 @@ test("setup: an earlier Codex hook stays as it is, with advice to remove it; ano
   const h = await homeWithAgents();
   const good = await stand({ calls: collectorReply });
   const bad = await stand({ calls: (req, res) => res.writeHead(404).end() });
+  const down = await stand({ calls: (req, res) => res.writeHead(503).end() });
   try {
     assert.equal((await runSetup(["--endpoint", good.base, "--tools", "codex"], h.env)).code, 0);
     const before = await readFile(h.toml, "utf8");
@@ -525,6 +526,12 @@ test("setup: an earlier Codex hook stays as it is, with advice to remove it; ano
     assert.equal(await readFile(h.toml, "utf8"), before);
     assert.deepEqual(await names(h.env.CODEX_HOME), files, "no backup was made");
     assert.ok(!out.includes(TOKEN));
+
+    // When the answer does not show that push is impossible (503), the earlier hook may still work: no removal command.
+    const busy = await runSetup(["--endpoint", down.base, "--tools", "codex"], h.env);
+    assert.match(busy.out, /codex: skipped: POST \/v1\/calls returned 503\..* The existing emissions-tracker hook was left unchanged\./);
+    assert.doesNotMatch(busy.out, /--remove|To remove it/);
+    assert.equal(await readFile(h.toml, "utf8"), before);
 
     const own = 'notify = ["my-script"]\n';
     await writeFile(h.toml, own);
@@ -543,6 +550,7 @@ test("setup: an earlier Codex hook stays as it is, with advice to remove it; ano
   } finally {
     await good.close();
     await bad.close();
+    await down.close();
   }
 });
 
@@ -586,7 +594,7 @@ test("setup: a notify command is ours only when its array names emissions-tracke
   const h = await homeWithAgents();
   const set = () => runSetup(["--endpoint", "http://127.0.0.1:9", "--tools", "codex", "--no-check"], h.env);
   const remove = () => runSetup(["--remove", "--tools", "codex"], h.env);
-  for (const line of ['notify = ["my-script"] # replaces emissions-tracker', 'notify = ["my-script"] # see [emissions-tracker]', 'notify = ["/home/me/emissions-tracker-wrapper.sh"]']) {
+  for (const line of ['notify = ["my-script"] # replaces emissions-tracker', 'notify = ["my-script"] # see [emissions-tracker]', 'notify = ["/home/me/emissions-tracker-wrapper.sh"]', 'notify = ["/home/u/bin/emissions-tracker-wrapper.sh", "push"]', 'notify = ["my-notify", "--tag", "emissions-tracker", "push"] # mine']) {
     const text = `${line}\n`;
     await writeFile(h.toml, text);
     const kept = await set();
