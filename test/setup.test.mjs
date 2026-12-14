@@ -586,7 +586,7 @@ test("setup: a notify command is ours only when its array names emissions-tracke
   const h = await homeWithAgents();
   const set = () => runSetup(["--endpoint", "http://127.0.0.1:9", "--tools", "codex", "--no-check"], h.env);
   const remove = () => runSetup(["--remove", "--tools", "codex"], h.env);
-  for (const line of ['notify = ["my-script"] # replaces emissions-tracker', 'notify = ["my-script"] # see [emissions-tracker]']) {
+  for (const line of ['notify = ["my-script"] # replaces emissions-tracker', 'notify = ["my-script"] # see [emissions-tracker]', 'notify = ["/home/me/emissions-tracker-wrapper.sh"]']) {
     const text = `${line}\n`;
     await writeFile(h.toml, text);
     const kept = await set();
