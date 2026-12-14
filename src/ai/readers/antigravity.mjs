@@ -101,7 +101,7 @@ export function runStatusline({ input, env = process.env, stdout = process.stdou
   if (previous) {
     try {
       const shell = process.platform === "win32" ? ["cmd", ["/c", previous]] : ["sh", ["-c", previous]];
-      stdout.write(execFileSync(shell[0], shell[1], { input, timeout: 4000, encoding: "utf8" }));
+      stdout.write(execFileSync(shell[0], shell[1], { input, env, timeout: 4000, encoding: "utf8" }));
       return;
     } catch {
       // Fall through to the default line.

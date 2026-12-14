@@ -143,7 +143,7 @@ test("setupMachine: configures the agents found, keeps tokens out of backups, an
     await setupMachine({ remove: true, env, log: (s) => again.push(s) });
     assert.ok(!again.some((l) => l.includes("token removed")), "no token was left to remove");
     const empty = await mkdtemp(join(tmpdir(), "el-empty-"));
-    await withEnv(homeEnv(empty), () => setupMachine({ remove: true, log: () => {} }));
+    await setupMachine({ remove: true, env: homeEnv(empty), log: () => {} });
 
     // With the machine file gone, --endpoint finds the settings to remove.
     await set("secret-E", ["claude"]);

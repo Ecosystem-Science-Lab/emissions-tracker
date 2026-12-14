@@ -94,7 +94,7 @@ const n = (x) => x.toLocaleString("en-US");
 const count = (x, one, many) => `${n(x)} ${x === 1 ? one : many}`;
 const fixed = (x, d) => x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 
-async function context(opts, cwd = process.cwd(), env = process.env) {
+async function context(opts, { env, cwd }) {
   const machine = await loadMachineConfig(env);
   const project = await loadProjectConfig({ file: opts.config, cwd });
   return { machine, project };
@@ -132,13 +132,13 @@ function unplacedNote(summary, say) {
   if (summary?.unplaced_models?.length) say(`No model class matches: ${summary.unplaced_models.join(", ")}. The report uses the frontier class for these models. To give a model another class, add modelClasses to the ai-use source (docs/extending.md).`);
 }
 
-async function collect(opts, say) {
-  const { machine, project } = await context(opts);
+async function collect(opts, say, io) {
+  const { machine, project } = await context(opts, io);
   aiOptions(project);
   const agents = await loadAgents(project.agents, project.baseDir);
   const match = matchOf(opts, machine, project);
-  const { found, report } = await gather({ match, since: sinceOf(opts), tools: toolsOf(opts), agents });
-  await saveCalls(found, report, project, opts, say, match);
+  const { found, report } = await gather({ match, since: sinceOf(opts), tools: toolsOf(opts), agents, env: io.env });
+  await saveCalls(found, report, project, opts, say, match, io.cwd);
 }
 
 /** The options of the project's ai-use source. A renamed or misspelled option stops the command before it writes a file. */
@@ -148,11 +148,11 @@ function aiOptions(project) {
   return ai;
 }
 
-async function saveCalls(found, report, project, opts, say, match) {
+async function saveCalls(found, report, project, opts, say, match, cwd) {
   const ai = aiOptions(project);
   const named = Boolean(opts.dir && opts.dir !== true);
   // A --dir is relative to the current folder; the source's dir is relative to the settings file, where the report reads it.
-  const dir = named ? resolve(String(opts.dir)) : resolve(project.baseDir, ai.dir ?? "data/ai-use");
+  const dir = named ? resolve(cwd, String(opts.dir)) : resolve(project.baseDir, ai.dir ?? "data/ai-use");
   const { added, file, written } = await writeRecords(found, { dir, label: opts.label ?? hostname() });
   printFound(report, say);
   if (!found.size) say(`No session matched ${match.source}. --match is a regular expression for project folder paths.`);
@@ -170,14 +170,14 @@ async function saveCalls(found, report, project, opts, say, match) {
 
 const notAccepted = (rejected) => `The collector did not accept ${n(rejected)} records. The next run sends them again. One possible cause: a collector accepts a tool that is not built in only with --tools.`;
 
-async function push(opts, say) {
-  const { machine, project } = await context(opts);
-  const address = collectorAddress(opts, process.env, project, machine);
+async function push(opts, say, io) {
+  const { machine, project } = await context(opts, io);
+  const address = collectorAddress(opts, io.env, project, machine);
   if (!address) throw new Error("No collector address. Run `emissions-tracker setup`, or give --endpoint.");
   // The token that setup saved goes only to the endpoint that setup saved (see tokenFor).
-  const { url, token, stateFile } = sendTarget(address, machine, process.env);
+  const { url, token, stateFile } = sendTarget(address, machine, io.env);
   const agents = await loadAgents(project.agents, project.baseDir);
-  const { found, report } = await gather({ match: matchOf(opts, machine, project), since: sinceOf(opts), tools: toolsOf(opts), agents });
+  const { found, report } = await gather({ match: matchOf(opts, machine, project), since: sinceOf(opts), tools: toolsOf(opts), agents, env: io.env });
   const { pushed, rejected } = await pushCalls(found, { url, token, stateFile });
   printFound(report, say);
   say(`Sent ${n(pushed)} new or changed records to ${url}.`);
@@ -185,17 +185,17 @@ async function push(opts, say) {
 }
 
 /** Claude Code passes the hook's input as JSON on standard input. */
-async function hookInput() {
-  if (process.stdin.isTTY) return {};
+async function hookInput(stdin) {
+  if (stdin == null || stdin.isTTY) return {};
   let text = "";
-  process.stdin.setEncoding("utf8");
+  stdin.setEncoding("utf8");
   const read = (async () => {
-    for await (const chunk of process.stdin) text += chunk;
+    for await (const chunk of stdin) text += chunk;
   })();
   let timer;
   await Promise.race([read, new Promise((r) => (timer = setTimeout(r, 2000)))]);
   clearTimeout(timer);
-  process.stdin.destroy();
+  stdin.destroy();
   try {
     return JSON.parse(text);
   } catch {
@@ -204,12 +204,12 @@ async function hookInput() {
 }
 
 /**
- * The `hook` command. `env` and `input` stand in for the process's own in tests. A Stop hook must
- * never fail the turn, so an error is printed and the function returns.
+ * The `hook` command. A Stop hook must never fail the turn, so an error is printed and the
+ * function returns.
  */
-export async function hook(opts, say, env = process.env, input = null) {
+async function hook(opts, say, io) {
   try {
-    await runHook(opts, say, env, input);
+    await runHook(opts, say, io);
   } catch (err) {
     say(`emissions-tracker hook: ${err.message}`);
   }
@@ -218,11 +218,12 @@ export async function hook(opts, say, env = process.env, input = null) {
 /** The send ends at most this long after the hook's process started, well inside Claude Code's 120-second hook timeout. */
 const SEND_END_MS = 80_000;
 
-async function runHook(opts, say, env, input) {
+async function runHook(opts, say, io) {
+  const { env } = io;
   if (!opts.always && !isCloudSession(env)) return;
-  input ??= await hookInput();
-  const dir = env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
-  const { machine, project } = await context(opts, dir, env);
+  const input = await hookInput(io.stdin);
+  const dir = env.CLAUDE_PROJECT_DIR || input.cwd || io.cwd;
+  const { machine, project } = await context(opts, { env, cwd: dir });
   const match = new RegExp(String(opts.match ?? project.match ?? machine.match ?? folderPattern(basename(dir))), "i");
   const agents = await loadAgents(project.agents, project.baseDir);
   const { found, report } = await gather({ match, since: sinceOf(opts), tools: toolsOf(opts), agents, env });
@@ -250,45 +251,51 @@ async function runHook(opts, say, env, input) {
     }
   }
   const label = opts.label && opts.label !== true ? String(opts.label) : cloudLabel(input.session_id ?? env.CLAUDE_CODE_SESSION_ID);
-  await saveCalls(found, report, project, { ...opts, label }, say, match);
+  await saveCalls(found, report, project, { ...opts, label }, say, match, dir);
 }
 
 const CLOSED_INPUT = "No answer was read, because standard input is closed. Give --endpoint and --token, or set EMISSIONS_TRACKER_TOKEN.";
-let reader = null; // one reader for the whole command: piped input can have the answers to several questions
-async function ask(question) {
-  reader ??= (() => {
-    // In a terminal the reader edits the line (arrow keys, backspace); with piped input it only splits lines.
-    const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: Boolean(process.stdin.isTTY && process.stdout.isTTY) });
-    return { rl, lines: rl[Symbol.asyncIterator]() };
-  })();
-  try {
-    reader.rl.setPrompt(question);
-    reader.rl.prompt();
-  } catch (err) {
-    // A terminal can close the reader (Ctrl-D) before this question is shown. The next read then gives
-    // an answer that was already buffered, or reports that input is closed.
-    if (err.code !== "ERR_USE_AFTER_CLOSE") throw err;
+/** One reader for the whole command: piped input can have the answers to several questions. */
+function questioner(io) {
+  let reader = null;
+  async function ask(question) {
+    if (io.stdin == null) throw new Error(CLOSED_INPUT);
+    reader ??= (() => {
+      // In a terminal the reader edits the line (arrow keys, backspace); with piped input it only splits lines.
+      const rl = createInterface({ input: io.stdin, output: io.out, terminal: Boolean(io.stdin.isTTY && io.out.isTTY) });
+      return { rl, lines: rl[Symbol.asyncIterator]() };
+    })();
+    try {
+      reader.rl.setPrompt(question);
+      reader.rl.prompt();
+    } catch (err) {
+      // A terminal can close the reader (Ctrl-D) before this question is shown. The next read then gives
+      // an answer that was already buffered, or reports that input is closed.
+      if (err.code !== "ERR_USE_AFTER_CLOSE") throw err;
+    }
+    const { value, done } = await reader.lines.next();
+    if (done) throw new Error(CLOSED_INPUT);
+    return value.trim();
   }
-  const { value, done } = await reader.lines.next();
-  if (done) throw new Error(CLOSED_INPUT);
-  return value.trim();
+  const close = () => {
+    reader?.rl.close();
+    reader = null;
+  };
+  return { ask, close };
 }
-const closeReader = () => {
-  reader?.rl.close();
-  reader = null;
-};
 
-async function setup(opts, say) {
+async function setup(opts, say, io) {
+  const { ask, close } = questioner(io);
   try {
-    if (isCloudSession() && !opts.remove) say("This is a cloud session: settings written here are lost with the container. See docs/cloud.md for the Stop hook that records cloud sessions.");
-    const machine = await loadMachineConfig();
+    if (isCloudSession(io.env) && !opts.remove) say("This is a cloud session: settings written here are lost with the container. See docs/cloud.md for the Stop hook that records cloud sessions.");
+    const machine = await loadMachineConfig(io.env);
     // A removal asks nothing and needs no address: setupMachine falls back to the saved one, then to the one an earlier removal kept.
     let endpoint = opts.endpoint && opts.endpoint !== true ? String(opts.endpoint) : null;
     if (!opts.remove) {
       endpoint ??= machine.endpoint ?? (await ask("Collector base URL (for example https://example.org/ai-use): "));
       if (!endpoint) throw new Error("Give --endpoint <url>.");
     }
-    let token = opts.token ?? process.env.EMISSIONS_TRACKER_TOKEN ?? null;
+    let token = opts.token ?? io.env.EMISSIONS_TRACKER_TOKEN ?? null;
     if (!opts.remove && !token) token = await ask("Collector token: ");
     await setupMachine({
       endpoint: endpoint ?? undefined,
@@ -300,15 +307,16 @@ async function setup(opts, say) {
       check: !opts["no-check"],
       remove: Boolean(opts.remove),
       log: say,
+      env: io.env,
     });
   } finally {
-    closeReader();
+    close();
   }
 }
 
-async function tag(opts, say) {
+async function tag(opts, say, io) {
   if (opts["remove-cloud"] || opts.cloud) {
-    const root = resolve(opts.dir && opts.dir !== true ? String(opts.dir) : ".");
+    const root = resolve(io.cwd, opts.dir && opts.dir !== true ? String(opts.dir) : ".");
     const claude = join(root, ".claude", "settings.json");
     const { settings } = await readJsonFile(claude);
     const command = opts["hook-command"] && opts["hook-command"] !== true ? String(opts["hook-command"]) : cloudHookCommand();
@@ -317,12 +325,12 @@ async function tag(opts, say) {
     say(opts["remove-cloud"] ? `Removed the cloud Stop hook from ${claude}.` : `Added the cloud Stop hook to ${claude}. Commit it. See docs/cloud.md for sending to a collector.`);
     if (opts["remove-cloud"]) return;
   }
-  const machine = await loadMachineConfig();
+  const machine = await loadMachineConfig(io.env);
   const project = opts.project && opts.project !== true ? String(opts.project) : machine.project;
   // The cloud hook works without the telemetry tag, so --cloud alone does not need one.
   if (opts.cloud && !project) return;
   if (!project || !/^[A-Za-z0-9_.-]+$/.test(project)) throw new Error("Give --project <name> (letters, digits, dot, dash, underscore).");
-  const root = resolve(opts.dir ?? ".");
+  const root = resolve(io.cwd, opts.dir ?? ".");
   const claude = join(root, ".claude", "settings.json");
   const { settings } = await readJsonFile(claude);
   // Repository files are tracked by git, so no backup copy is made.
@@ -335,21 +343,21 @@ async function tag(opts, say) {
   say("If .gitignore excludes .env files, add an exception: !.gemini/.env (it contains no secret).");
 }
 
-async function serve(opts, say) {
-  const token = process.env.EMISSIONS_TRACKER_TOKEN;
-  const storeDir = opts.store ?? process.env.EMISSIONS_TRACKER_STORE;
-  const projectTag = opts.project ?? process.env.EMISSIONS_TRACKER_PROJECT;
+async function serve(opts, say, io) {
+  const token = io.env.EMISSIONS_TRACKER_TOKEN;
+  const storeDir = opts.store ?? io.env.EMISSIONS_TRACKER_STORE;
+  const projectTag = opts.project ?? io.env.EMISSIONS_TRACKER_PROJECT;
   if (!token) throw new Error("Set EMISSIONS_TRACKER_TOKEN (for example: openssl rand -hex 32).");
   if (!storeDir || storeDir === true) throw new Error("Give --store <dir>.");
   if (!projectTag || projectTag === true) throw new Error('Give --project <name>, or --project "*" to keep every session.');
-  const report = opts.report ? withSourceOptions(await loadProjectConfig({ file: opts.config }), "ai-use", { liveStore: resolve(String(storeDir)) }) : null;
+  const report = opts.report ? withSourceOptions(await loadProjectConfig({ file: opts.config, cwd: io.cwd }), "ai-use", { liveStore: resolve(io.cwd, String(storeDir)) }) : null;
   // Build the report once before the server starts, so a wrong settings file stops the command here and not at the first request.
   if (report) await buildReport(report);
   startServer({
-    port: Number(opts.port ?? process.env.PORT ?? 4318),
+    port: Number(opts.port ?? io.env.PORT ?? 4318),
     host: opts.host ?? "127.0.0.1",
     token,
-    storeDir: resolve(String(storeDir)),
+    storeDir: resolve(io.cwd, String(storeDir)),
     project: String(projectTag).split(",").map((p) => p.trim()),
     tools: opts.tools && opts.tools !== true ? String(opts.tools).split(",").map((t) => t.trim()) : [],
     report,
@@ -357,10 +365,10 @@ async function serve(opts, say) {
   });
 }
 
-async function report(opts, say) {
+async function report(opts, say, io) {
   // The report reads only the project settings, so damaged machine settings do not stop it.
-  let project = await loadProjectConfig({ file: opts.config });
-  if (opts.live) project = withSourceOptions(project, "ai-use", { liveStore: resolve(String(opts.live)) });
+  let project = await loadProjectConfig({ file: opts.config, cwd: io.cwd });
+  if (opts.live) project = withSourceOptions(project, "ai-use", { liveStore: resolve(io.cwd, String(opts.live)) });
   if (!project.file && opts.json !== "-" && opts.json !== true) {
     say(`No emissions-tracker.json found in ${project.baseDir}. Using the default paths data/ai-use, data/travel.json and data/other.json in that folder.`);
   }
@@ -368,16 +376,18 @@ async function report(opts, say) {
   const pub = publicReport(r);
   if (opts.json) {
     const text = JSON.stringify(pub, null, 2) + "\n";
-    if (opts.json === "-" || opts.json === true) process.stdout.write(text);
+    if (opts.json === "-" || opts.json === true) io.out.write(text);
     else {
-      await mkdir(dirname(resolve(String(opts.json))), { recursive: true });
-      await writeFile(String(opts.json), text);
+      const file = resolve(io.cwd, String(opts.json));
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, text);
       say(`Wrote ${opts.json}`);
     }
   }
   if (opts.html) {
-    await mkdir(dirname(resolve(String(opts.html))), { recursive: true });
-    await writeFile(String(opts.html), renderHtml(pub));
+    const file = resolve(io.cwd, String(opts.html));
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, renderHtml(pub));
     say(`Wrote ${opts.html}`);
   }
   // The notes go to the screen, so they stay out of JSON on standard output.
@@ -410,27 +420,37 @@ async function report(opts, say) {
   notes();
 }
 
-export async function main(argv, say = console.log) {
+/**
+ * Run a command. `io` holds everything the command takes from the process: `env` (a plain object),
+ * `cwd` (an absolute folder), `stdin` (a readable stream or null), and `out` and `err` (objects with
+ * `write(text)`). Only the entry block below reads the process itself.
+ */
+export async function main(argv, io = {}) {
+  if (!io.cwd) throw new Error("main: io.cwd is required");
+  const discard = { write() {} };
+  io = { env: {}, stdin: null, out: discard, err: discard, ...io };
+  const say = (s) => io.out.write(`${s}\n`);
   const [command, ...rest] = argv;
   const opts = parseArgs(rest);
   const quiet = opts.quiet ? () => {} : say;
   switch (command) {
     case "collect":
-      return collect(opts, quiet);
+      return collect(opts, quiet, io);
     case "push":
-      return push(opts, quiet);
+      return push(opts, quiet, io);
     case "setup":
-      return setup(opts, say);
+      return setup(opts, say, io);
     case "tag":
-      return tag(opts, say);
+      return tag(opts, say, io);
     case "hook":
-      return hook(opts, quiet);
+      return hook(opts, quiet, io);
     case "statusline":
-      return runStatusline();
+      // The status line reads file descriptor 0 itself, at once, so it does not use io.stdin.
+      return runStatusline({ env: io.env, stdout: io.out });
     case "serve":
-      return serve(opts, say);
+      return serve(opts, say, io);
     case "report":
-      return report(opts, say);
+      return report(opts, say, io);
     case undefined:
     case "help":
     case "--help":
@@ -444,8 +464,9 @@ export async function main(argv, say = console.log) {
 // npm installs the command as a link, so compare real paths.
 const invoked = process.argv[1] ? pathToFileURL(realpathSync(resolve(process.argv[1]))).href : null;
 if (invoked === import.meta.url) {
-  main(process.argv.slice(2)).catch((err) => {
-    if (!process.argv.includes("--quiet")) console.error(err.message);
+  const io = { env: process.env, cwd: process.cwd(), stdin: process.stdin, out: process.stdout, err: process.stderr };
+  main(process.argv.slice(2), io).catch((err) => {
+    if (!process.argv.includes("--quiet")) io.err.write(`${err.message}\n`);
     process.exit(1);
   });
 }

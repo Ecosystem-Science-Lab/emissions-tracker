@@ -12,12 +12,14 @@ import { buildReport, publicReport } from "../src/report/build.mjs";
 import { renderHtml } from "../src/report/html.mjs";
 import { loadProjectConfig } from "../src/config.mjs";
 import { main } from "../bin/emissions-tracker.mjs";
-import { homeEnv, withEnv } from "./helpers.mjs";
+import { cli, homeEnv } from "./helpers.mjs";
 
 const projectDir = fileURLToPath(new URL("fixtures/project/", import.meta.url));
 const flights = await loadFlightFactors();
 const travel = JSON.parse(await readFile(join(projectDir, "data", "travel.json"), "utf8"));
 const near = (a, b, tol = 1e-9) => assert.ok(Math.abs(a - b) <= tol, `${a} != ${b}`);
+// Every command gets its own values: a home folder that does not exist, and a start folder.
+const ctx = { env: homeEnv(join(tmpdir(), "et-report-home")), cwd: projectDir };
 const cents = (n) => Math.round(n * 100) / 100;
 
 test("flights: distances are symmetric, and unknown airports and cabins are reported", () => {
@@ -124,14 +126,14 @@ test("command line: report writes JSON and HTML for a project", async () => {
   const out = await mkdtemp(join(tmpdir(), "el-cli-"));
   const lines = [];
   // The folders do not exist yet; the command creates them.
-  await main(["report", "--config", join(projectDir, "emissions-tracker.json"), "--today", "2026-12-13", "--json", join(out, "new", "r.json"), "--html", join(out, "pages", "site", "r.html")], (s) => lines.push(s));
+  lines.push(...(await cli(["report", "--config", join(projectDir, "emissions-tracker.json"), "--today", "2026-12-13", "--json", join(out, "new", "r.json"), "--html", join(out, "pages", "site", "r.html")], ctx)).out);
   const pub = JSON.parse(await readFile(join(out, "new", "r.json"), "utf8"));
   assert.equal(pub.name, "Example Lab");
   const html = await readFile(join(out, "pages", "site", "r.html"), "utf8");
   assert.match(html, /Example Lab: Greenhouse Gas Emissions/);
   assert.match(html, /Car travel/);
   const printed = [];
-  await main(["report", "--config", join(projectDir, "emissions-tracker.json"), "--today", "2026-12-13"], (s) => printed.push(s));
+  printed.push(...(await cli(["report", "--config", join(projectDir, "emissions-tracker.json"), "--today", "2026-12-13"], ctx)).out);
   assert.ok(printed.some((l) => l.startsWith("  Total:")));
 });
 
@@ -139,7 +141,7 @@ test("command line: the region of the AI use source changes the electricity part
   const run = async (source) => {
     const dir = await mkdtemp(join(tmpdir(), "el-region-"));
     await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use", dir: join(projectDir, "data", "ai-use"), ...source }] }));
-    await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--json", join(dir, "r.json"), "--html", join(dir, "r.html")], () => {});
+    await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--json", join(dir, "r.json"), "--html", join(dir, "r.html")], ctx);
     return { pub: JSON.parse(await readFile(join(dir, "r.json"), "utf8")), html: await readFile(join(dir, "r.html"), "utf8"), dir };
   };
   const world = await run({});
@@ -198,7 +200,7 @@ test("command line: the AI sentence gives whole percents that add up to 100", as
   await mkdir(join(dir, "data", "ai-use", "requests"), { recursive: true });
   await writeFile(join(dir, "data", "ai-use", "requests", "a.jsonl"), JSON.stringify({ id: "a", request_id: "q1", ts: "2026-03-01T10:00:00.000Z", model: "claude-opus-5-5", input: 20000, cache_write: 0, cache_read: 200000, output: 2000, tool: "claude-code", source: "claude-code" }) + "\n");
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use" }] }));
-  await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--json", join(dir, "r.json"), "--html", join(dir, "r.html")], () => {});
+  await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--json", join(dir, "r.json"), "--html", join(dir, "r.html")], ctx);
   const pub = JSON.parse(await readFile(join(dir, "r.json"), "utf8"));
   // The shown parts have 3 decimals (0.006, 0.003, 0 and 0), too coarse for percents, so the percents come from the unrounded parts.
   assert.deepEqual(pub.info.ai_use.kg_co2e_parts, { electricity: 0.006, hardware: 0, construction: 0, training: 0.003 });
@@ -214,7 +216,7 @@ test("command line: the first example of the dataset's README gives the result o
   await mkdir(join(dir, "data", "ai-use", "requests"), { recursive: true });
   await writeFile(join(dir, "data", "ai-use", "requests", "a.jsonl"), JSON.stringify({ id: "a", request_id: "q1", ts: "2026-03-01T10:00:00.000Z", model: "gpt-4o", input: 10e9, cache_write: 0, cache_read: 0, output: 2e9, tool: "codex", source: "codex" }) + "\n");
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use", region: "azure:swedencentral" }] }));
-  await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--json", join(dir, "r.json")], () => {});
+  await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--json", join(dir, "r.json")], ctx);
   const pub = JSON.parse(await readFile(join(dir, "r.json"), "utf8"));
   // Effective tokens: (2e9 + 0.30 x 10e9) / 1.339 = 3,734.13 million.
   // Electricity: 3,734.13 x 0.235694 kWh = 880.11 kWh, at 0.0384 kg per kWh. Hardware: x 0.00334385. Construction: x 0.00150451.
@@ -238,7 +240,7 @@ test("command line: report names a model that no class pattern matches, until mo
   const run = async (source) => {
     await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use", ...source }] }));
     const lines = [];
-    await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13"], (s) => lines.push(s));
+    lines.push(...(await cli(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13"], ctx)).out);
     return lines;
   };
   // Frontier class: (500,000 + 0.30 x 1,000,000) / 1.339 effective tokens at 0.4425 kg per million, plus training on 1.5 million tokens.
@@ -251,21 +253,21 @@ test("command line: report names a model that no class pattern matches, until mo
   // The note also appears when the report goes to a file.
   const toFile = [];
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use" }] }));
-  await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--html", join(dir, "r.html")], (s) => toFile.push(s));
+  toFile.push(...(await cli(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--html", join(dir, "r.html")], ctx)).out);
   assert.ok(toFile.some((l) => l.startsWith("No model class matches: my-new-model")), toFile.join("\n"));
 });
 
 test("command line: a request dated after the report date is left out, and one request reads as singular", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-today-"));
   const lines = [];
-  await main(["report", "--config", join(projectDir, "emissions-tracker.json"), "--today", "2026-01-01", "--json", join(dir, "r.json"), "--html", join(dir, "r.html")], (s) => lines.push(s));
+  lines.push(...(await cli(["report", "--config", join(projectDir, "emissions-tracker.json"), "--today", "2026-01-01", "--json", join(dir, "r.json"), "--html", join(dir, "r.html")], ctx)).out);
   const ai = JSON.parse(await readFile(join(dir, "r.json"), "utf8")).info.ai_use;
   // Only the Opus request of 2025-11-10 counts: 2,906 + 42,455,481 + 81,519,057 + 635,073 tokens. The request of 2026-01-10 is later.
   assert.equal(ai.model_requests, 1);
   assert.equal(ai.tokens, 2906 + 42455481 + 81519057 + 635073);
   assert.match(await readFile(join(dir, "r.html"), "utf8"), /AI use was 1 model request, 124,612,517 tokens/);
   const printed = [];
-  await main(["report", "--config", join(projectDir, "emissions-tracker.json"), "--today", "2026-01-01"], (s) => printed.push(s));
+  printed.push(...(await cli(["report", "--config", join(projectDir, "emissions-tracker.json"), "--today", "2026-01-01"], ctx)).out);
   assert.ok(printed.includes("AI use: 1 model request, 124,612,517 tokens."), printed.join("\n"));
 });
 
@@ -276,7 +278,7 @@ test("command line: models named __proto__ and constructor are reported, and do 
   await writeFile(join(dir, "data", "ai-use", "requests", "a.jsonl"), `${row("a", "__proto__")}\n${row("b", "constructor")}\n`);
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use" }] }));
   const lines = [];
-  await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--json", join(dir, "r.json")], (s) => lines.push(s));
+  lines.push(...(await cli(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--json", join(dir, "r.json")], ctx)).out);
   assert.ok(lines.some((l) => l.startsWith("No model class matches: __proto__, constructor.")), lines.join("\n"));
   const text = await readFile(join(dir, "r.json"), "utf8");
   assert.equal(JSON.parse(text).info.ai_use.model_requests, 2);
@@ -291,11 +293,11 @@ test("command line: an ai-use source with another key still gives the unmatched-
   await writeFile(join(dir, "mine.mjs"), 'export default { name: "mine", async load() { return [{ key: "mine", label: "Mine", months: { "2026-01": { low: 1, central: 1, high: 1 } }, info: { model_requests: 12 } }]; } };\n');
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use", key: "ai" }, { module: "./mine.mjs" }] }));
   const lines = [];
-  await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13"], (s) => lines.push(s));
+  lines.push(...(await cli(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13"], ctx)).out);
   assert.ok(lines.includes("AI use: 1 model request, 1,500 tokens."), lines.join("\n"));
   assert.ok(!lines.some((l) => l.includes("12 model")), "the source of the user's is not an AI source");
   assert.ok(lines.some((l) => l.startsWith("No model class matches: my-new-model")), lines.join("\n"));
-  await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--html", join(dir, "r.html")], () => {});
+  await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--html", join(dir, "r.html")], ctx);
   assert.match(await readFile(join(dir, "r.html"), "utf8"), /<h2>AI Use<\/h2>/);
 });
 
@@ -311,7 +313,7 @@ test("command line: a request with no valid time is left out of every AI figure 
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use" }] }));
   const config = join(dir, "emissions-tracker.json");
   const lines = [];
-  await main(["report", "--config", config, "--today", "2026-12-31", "--json", join(dir, "r.json")], (s) => lines.push(s));
+  lines.push(...(await cli(["report", "--config", config, "--today", "2026-12-31", "--json", join(dir, "r.json")], ctx)).out);
   const pub = JSON.parse(await readFile(join(dir, "r.json"), "utf8"));
   const ai = pub.info.ai_use;
   assert.deepEqual([ai.model_requests, ai.tokens, ai.undated_model_requests], [3, 3000000, 6]);
@@ -323,18 +325,18 @@ test("command line: a request with no valid time is left out of every AI figure 
   near(monthTotal("2026-04"), 0.34334, 0.01);
   assert.ok(lines.includes("The report leaves out 6 AI requests that have no valid time."), lines.join("\n"));
   const screen = [];
-  await main(["report", "--config", config, "--today", "2026-12-31"], (s) => screen.push(s));
+  screen.push(...(await cli(["report", "--config", config, "--today", "2026-12-31"], ctx)).out);
   assert.ok(screen.includes("The report leaves out 6 AI requests that have no valid time."), screen.join("\n"));
   // Before every request: nothing is recorded, and the line still appears.
   const early = [];
-  await main(["report", "--config", config, "--today", "2026-01-01"], (s) => early.push(s));
+  early.push(...(await cli(["report", "--config", config, "--today", "2026-01-01"], ctx)).out);
   assert.equal(early[0], "No emissions recorded up to 2026-01-01.");
   assert.ok(early.includes("The report leaves out 6 AI requests that have no valid time."), early.join("\n"));
-  await main(["report", "--config", config, "--today", "2026-01-01", "--html", join(dir, "e.html")], () => {});
+  await main(["report", "--config", config, "--today", "2026-01-01", "--html", join(dir, "e.html")], ctx);
   assert.ok(!(await readFile(join(dir, "e.html"), "utf8")).includes("<h2>AI Use</h2>"));
   // The date of a request is the first 10 characters of its time as written.
   await writeFile(join(dir, "data", "ai-use", "requests", "b.jsonl"), row("h", "2026-05-31T23:30:00-02:00") + "\n");
-  await main(["report", "--config", config, "--today", "2026-12-31", "--json", join(dir, "r2.json")], () => {});
+  await main(["report", "--config", config, "--today", "2026-12-31", "--json", join(dir, "r2.json")], ctx);
   const withMay = JSON.parse(await readFile(join(dir, "r2.json"), "utf8"));
   assert.ok(withMay.months.some((m) => m.month === "2026-05" && m.total > 0), "the request of 2026-05-31 is in May");
   assert.ok(!withMay.months.some((m) => m.month === "2026-06" && m.total > 0));
@@ -351,43 +353,43 @@ test("command line: a record with no model is left out of every AI figure and co
   const config = join(dir, "emissions-tracker.json");
   const line = "The report leaves out 3 AI records that have no model name.";
   const lines = [];
-  await main(["report", "--config", config, "--today", "2026-12-31", "--json", join(dir, "r.json")], (s) => lines.push(s));
+  lines.push(...(await cli(["report", "--config", config, "--today", "2026-12-31", "--json", join(dir, "r.json")], ctx)).out);
   const ai = JSON.parse(await readFile(join(dir, "r.json"), "utf8")).info.ai_use;
   assert.deepEqual([ai.model_requests, ai.records_without_model, ai.undated_model_requests], [2, 3, 0]);
   assert.ok(lines.includes(line), lines.join("\n"));
   const screen = [];
-  await main(["report", "--config", config, "--today", "2026-12-31"], (s) => screen.push(s));
+  screen.push(...(await cli(["report", "--config", config, "--today", "2026-12-31"], ctx)).out);
   assert.ok(screen.includes(line), screen.join("\n"));
   // The live store of a collector is the second input.
   await mkdir(join(dir, "live"), { recursive: true });
   await writeFile(join(dir, "live", "events.jsonl"), row("f") + "\n");
   await writeFile(config, JSON.stringify({ sources: [{ module: "ai-use", liveStore: "live" }] }));
   const withLive = [];
-  await main(["report", "--config", config, "--today", "2026-12-31"], (s) => withLive.push(s));
+  withLive.push(...(await cli(["report", "--config", config, "--today", "2026-12-31"], ctx)).out);
   assert.ok(withLive.includes("The report leaves out 4 AI records that have no model name."), withLive.join("\n"));
 });
 
 test("command line: report stops on an option that a built-in source does not accept", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-opt-"));
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "air-travel", path: "data/travel.json" }] }));
-  await assert.rejects(main(["report", "--config", join(dir, "emissions-tracker.json")], () => {}), /"air-travel" does not accept the option "path"\. It accepts: key, label, file/);
+  await assert.rejects(main(["report", "--config", join(dir, "emissions-tracker.json")], ctx), /"air-travel" does not accept the option "path"\. It accepts: key, label, file/);
 });
 
 test("command line: report stops on an option named load, which a module object would use", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-opt-"));
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use", load: true, folder: "x" }] }));
-  await assert.rejects(main(["report", "--config", join(dir, "emissions-tracker.json")], () => {}), /does not accept the option "load"/);
+  await assert.rejects(main(["report", "--config", join(dir, "emissions-tracker.json")], ctx), /does not accept the option "load"/);
 });
 
 test("command line: report stops on a settings, travel, activity or flight factors file that is not valid JSON, and quotes no text of the file", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-json-"));
   await writeFile(join(dir, "emissions-tracker.json"), '{ "name": "Lab", }');
-  await assert.rejects(main(["report", "--config", join(dir, "emissions-tracker.json")], () => {}), /emissions-tracker\.json is not valid JSON/);
+  await assert.rejects(main(["report", "--config", join(dir, "emissions-tracker.json")], ctx), /emissions-tracker\.json is not valid JSON/);
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "air-travel", file: "travel.json" }] }));
   await writeFile(join(dir, "travel.json"), '{ "trips": [ { "legs": ] }');
-  await assert.rejects(main(["report", "--config", join(dir, "emissions-tracker.json")], () => {}), /travel\.json is not valid JSON/);
+  await assert.rejects(main(["report", "--config", join(dir, "emissions-tracker.json")], ctx), /travel\.json is not valid JSON/);
   const quoted = async (re) => {
-    const err = await main(["report", "--config", join(dir, "emissions-tracker.json")], () => {}).then(() => null, (e) => e);
+    const err = await main(["report", "--config", join(dir, "emissions-tracker.json")], ctx).then(() => null, (e) => e);
     assert.match(err?.message ?? "", re);
     assert.doesNotMatch(err.message, /sk-FAKE/);
   };
@@ -426,7 +428,7 @@ test("command line: report gives the line and column of each JSON syntax error i
   ];
   for (const [name, text, line, column] of cases) {
     await writeFile(join(dir, "travel.json"), text);
-    const err = await main(["report", "--config", join(dir, "emissions-tracker.json")], () => {}).then(() => null, (e) => e);
+    const err = await main(["report", "--config", join(dir, "emissions-tracker.json")], ctx).then(() => null, (e) => e);
     assert.equal(err?.message, `${join(dir, "travel.json")} is not valid JSON (line ${line}, column ${column})`, name);
     assert.doesNotMatch(err.message, /sk-FAKE|trips/, name);
   }
@@ -435,16 +437,13 @@ test("command line: report gives the line and column of each JSON syntax error i
 test("command line: serve --report stops before it starts a server when the settings are wrong", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-serve-"));
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "air-travel", path: "x" }] }));
-  await withEnv({ ...homeEnv(join(dir, "home")), EMISSIONS_TRACKER_TOKEN: "t" }, () =>
-    assert.rejects(main(["serve", "--report", "--store", join(dir, "store"), "--project", "*", "--port", "0", "--config", join(dir, "emissions-tracker.json")], () => {}), /does not accept the option "path"/),
-  );
+  const env = { ...homeEnv(join(dir, "home")), EMISSIONS_TRACKER_TOKEN: "t" };
+  await assert.rejects(main(["serve", "--report", "--store", join(dir, "store"), "--project", "*", "--port", "0", "--config", join(dir, "emissions-tracker.json")], { env, cwd: dir }), /does not accept the option "path"/);
 });
 
 test("command line: collect stops on an option that the AI use source does not accept, before it writes a file", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-opt-"));
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ match: "no-project-has-this-name", sources: [{ module: "ai-use", folder: "private-ai" }] }));
-  await withEnv(homeEnv(join(dir, "home")), () =>
-    assert.rejects(main(["collect", "--config", join(dir, "emissions-tracker.json")], () => {}), /"ai-use" does not accept the option "folder"\. It accepts: key, label, dir/),
-  );
+  await assert.rejects(main(["collect", "--config", join(dir, "emissions-tracker.json")], { env: homeEnv(join(dir, "home")), cwd: dir }), /"ai-use" does not accept the option "folder"\. It accepts: key, label, dir/);
   assert.deepEqual(await readdir(dir), ["emissions-tracker.json"], "no file or folder was written");
 });
