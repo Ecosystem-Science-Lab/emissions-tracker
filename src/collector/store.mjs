@@ -46,8 +46,13 @@ export function fileStore(dir) {
         fresh.push(JSON.stringify(c));
       }
       if (fresh.length) {
-        await mkdir(dir, { recursive: true });
-        await appendFile(file, fresh.join("\n") + "\n");
+        try {
+          await mkdir(dir, { recursive: true });
+          await appendFile(file, fresh.join("\n") + "\n");
+        } catch (err) {
+          known = null; // the cache now holds rows that were not written, so rebuild it from the file
+          throw err;
+        }
       }
       known.stamp = await stampOf();
       return fresh.length;
