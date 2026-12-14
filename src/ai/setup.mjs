@@ -300,12 +300,14 @@ export const EXPLAIN = {
   503: "The collector is running, but it has no token or no store. Set both in its settings (docs/collector.md).",
 };
 
+/** True when `p` is there, false when it is not (ENOENT, ENOTDIR). Other errors, such as EACCES, are thrown. */
 const exists = async (p) => {
   try {
     await stat(p);
     return true;
-  } catch {
-    return false;
+  } catch (err) {
+    if (err.code === "ENOENT" || err.code === "ENOTDIR") return false;
+    throw err;
   }
 };
 
@@ -374,7 +376,7 @@ const skipConflict = (file, conflicts) => ({ skip: `${file} already sets ${confl
  * - address(settings): the collector address the file sends to. Only agents that send to an address have it.
  * - setUp(settings, file, ctx): { skip, conflict } or { next, note, done }.
  * - remove(settings, ctx): { next, removed }. removedText(file, removed): the log text.
- * `ctx` is { urls, token, force, config }, where `config` is the machine settings object.
+ * `ctx` is { urls, token, force, config, checkErrors }, where `config` is the machine settings object.
  */
 const AGENT_SETTINGS = {
   claude: {
@@ -475,12 +477,17 @@ function backupText(entry, settings) {
   return entry.format.text(copy);
 }
 
-/** The agent names whose settings folder is on this machine, in table order. */
-async function detect(env) {
+/** The agent names whose settings folder is on this machine, in table order. A check that fails is saved in `errors`. */
+async function detect(env, errors) {
   const names = [];
   for (const [name, entry] of Object.entries(AGENT_SETTINGS)) {
     const dir = entry.dir(env);
-    if (await entry.found(dir, entry.file(dir))) names.push(name);
+    // A folder that cannot be checked counts as found. The step for that agent throws the saved error, so nothing is written and the other agents continue.
+    const found = await entry.found(dir, entry.file(dir)).catch((err) => {
+      errors.set(name, err);
+      return true;
+    });
+    if (found) names.push(name);
   }
   return names;
 }
@@ -527,6 +534,7 @@ async function forEachAgent(tools, env, step, ctx, log) {
     const file = entry && entry.file(entry.dir(env));
     let r;
     try {
+      if (ctx.checkErrors?.has(t)) throw ctx.checkErrors.get(t);
       r = await step(entry, file, ctx, log, t);
     } catch (err) {
       r = { message: `skipped: ${err.message}`, skipped: true, failed: file ?? t };
@@ -573,8 +581,9 @@ export async function setupMachine(opts) {
       if (!verbatim) throw err;
     }
   }
-  const tools = o.tools ?? (await detect(env));
-  const ctx = { urls, verbatim, token: String(o.token ?? "").trim(), force: o.force, config };
+  const checkErrors = new Map();
+  const tools = o.tools ?? (await detect(env, checkErrors));
+  const ctx = { checkErrors, urls, verbatim, token: String(o.token ?? "").trim(), force: o.force, config };
 
   if (o.remove) {
     const results = await forEachAgent(tools, env, takeDown, ctx, log);
