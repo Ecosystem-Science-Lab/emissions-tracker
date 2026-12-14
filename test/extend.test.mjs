@@ -66,7 +66,7 @@ test("custom agents: loaded by path and gathered alongside the built-in ones", a
   const { found, report } = await gather({ match: /my-project/, agents, paths, tools: ["fixture"] });
   assert.deepEqual([...found.keys()], ["fixture:1"]);
   assert.equal(found.get("fixture:1").tool, "fixture-tool");
-  assert.deepEqual(report, { "fixture-tool": { files: 1, records: 1 } });
+  assert.deepEqual({ ...report }, { "fixture-tool": { files: 1, records: 1 } });
   await assert.rejects(loadAgents([{ id: "x", collect: () => ({}) }]), /not an agent module/);
 });
 

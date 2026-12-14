@@ -4,8 +4,11 @@
 import { otherByMonth } from "../other.mjs";
 import { readJson } from "../util/files.mjs";
 
-/** A report key from a category name: "Hotel nights" -> "hotel_nights". */
-export const keyOf = (category) => String(category).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 50) || "other";
+/** A report key from a category name: "Hotel nights" -> "hotel_nights". A name of an Object.prototype member gets a final "_". */
+export const keyOf = (category) => {
+  const key = String(category).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 50) || "other";
+  return key in Object.prototype ? `${key}_` : key;
+};
 
 export default {
   name: "entries",
