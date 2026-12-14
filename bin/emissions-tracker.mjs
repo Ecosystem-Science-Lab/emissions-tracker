@@ -251,7 +251,7 @@ async function runHook(opts, say, io) {
     }
   }
   const label = opts.label && opts.label !== true ? String(opts.label) : cloudLabel(input.session_id ?? env.CLAUDE_CODE_SESSION_ID);
-  await saveCalls(found, report, project, { ...opts, label }, say, match, dir);
+  await saveCalls(found, report, project, { ...opts, label }, say, match, io.cwd);
 }
 
 const CLOSED_INPUT = "No answer was read, because standard input is closed. Give --endpoint and --token, or set EMISSIONS_TRACKER_TOKEN.";
