@@ -160,12 +160,13 @@ test("hook: a collector that sends its headers and then stops is stopped too", {
   assert.deepEqual(await readdir(join(dir, "data", "ai-use", "requests")), ["cloud-sess0005abcd.jsonl"]);
 });
 
-test("hook: a --send-timeout outside 1 to 100 seconds is printed, and nothing is sent", async () => {
+test("hook: a --send-timeout outside 1 to 80 seconds is printed, nothing is sent, and the AI use file is written", async () => {
   const { dir, env } = await cloudProject();
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ collector: { endpoint: "http://127.0.0.1:9/ai-use" } }));
   const lines = [];
-  await hook({ tools: "claude", "send-timeout": "81" }, (s) => lines.push(s), env, {});
-  assert.match(lines.join("\n"), /--send-timeout must be/);
+  await hook({ tools: "claude", "send-timeout": "81" }, (s) => lines.push(s), env, { session_id: "sess-0006-abcd" });
+  assert.match(lines.join("\n"), /Could not send to the collector \(--send-timeout must be/);
+  assert.deepEqual(await readdir(join(dir, "data", "ai-use", "requests")), ["cloud-sess0006abcd.jsonl"]);
 });
 
 /** A local server that records the Authorization header of each request and answers 200 with the reply of a collector. */

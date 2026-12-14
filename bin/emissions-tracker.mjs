@@ -230,9 +230,9 @@ async function runHook(opts, say, env, input) {
   const { found, report } = await gather({ match, since: sinceOf(opts), tools: toolsOf(opts), agents, env });
   const endpoint = collectorAddress(opts, env, project, machine);
   if (endpoint) {
-    const seconds = Number(opts["send-timeout"] ?? 60);
-    if (!(seconds >= 1 && seconds <= 80)) throw new Error("--send-timeout must be a number of seconds from 1 to 80.");
     try {
+      const seconds = Number(opts["send-timeout"] ?? 60);
+      if (!(seconds >= 1 && seconds <= 80)) throw new Error("--send-timeout must be a number of seconds from 1 to 80.");
       const { base, calls: url } = endpoints(String(endpoint));
       const { token: own, withheld, saved } = tokenFor(base, machine, env);
       if (withheld) say(withheldNotice(base, saved));
