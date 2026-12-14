@@ -223,10 +223,10 @@ export async function checkCallsEndpoint(callsUrl, token, fetchImpl = globalThis
       // A reply that is not JSON does not confirm anything.
     }
     if (reply?.accepted === 0) return null;
-    return "The reply from /v1/calls does not show that the collector takes records. Run setup again, or add --no-check to install the hook without this check.";
+    return "The reply from /v1/calls does not show that the collector takes records. Check the collector address and run setup again.";
   }
   const head = `POST /v1/calls returned ${status}.`;
-  if (status === 404 || status === 405) return `${head} Run \`${MARK} collect --tools codex\` in the repository and commit the AI use file.`;
+  if (status === 404 || status === 405) return `${head} Run \`emissions-tracker collect --tools codex\` in the repository and commit the AI use file.`;
   if (status === 401 || status === 403) return `${head} Check access to this route and run setup again.`;
   if (status >= 300 && status < 400) return `${head} Give the final address of the collector and run setup again.`;
   return `${head} Run setup again later.`;

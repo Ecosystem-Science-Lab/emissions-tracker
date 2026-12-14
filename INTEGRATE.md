@@ -192,7 +192,7 @@ This command changes files in the person's home directory, so give it to each pe
 emissions-tracker setup --endpoint https://<their-host>/<collector-path> --match my-project
 ```
 
-In setup D, add `--tools` with only the agents that the person uses from `claude`, `gemini` and `antigravity`, for example `--tools claude,antigravity`. Leave out `codex`: its hook runs `push`, which the OpenTelemetry Collector cannot receive. If `codex` is selected anyway, `setup` finds that `/v1/calls` does not answer, skips Codex, and prints the reason. A person who uses only Codex does not run `setup`. Antigravity needs `setup`, because its status line writes the records that `collect` reads.
+In setup D, add `--tools` with only the agents that the person uses from `claude`, `gemini` and `antigravity`, for example `--tools claude,antigravity`. Leave out `codex`: its hook runs `push`, which the OpenTelemetry Collector cannot receive. If `codex` is selected anyway, `setup` skips Codex, because the Collector answers 404 on `/v1/calls`, and prints the reason. A person who uses only Codex does not run `setup`. Antigravity needs `setup`, because its status line writes the records that `collect` reads.
 
 **Done when** the person reports that the command passed its token check (in setup D, a person who uses only Codex skips this part), and that the request of one prompt in a new session in the tagged repository was recorded:
 
