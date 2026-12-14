@@ -648,9 +648,8 @@ async function allText(h) {
 
 test("setup: a slash before the suffix gives one saved base, and a repeat or a removal finds every value", async () => {
   const cases = [
-    ["/ai//v1/logs", "/ai"],
-    ["/ai///v1/calls/", "/ai"],
-    ["/ai//v1/logs///", "/ai"],
+    ["/ai///", "/ai"],
+    ["/ai/v1/logs/", "/ai"],
     ["/ai//", "/ai"],
     ["/ai/", "/ai"],
     ["/ai/v1/logs", "/ai"],
@@ -709,6 +708,7 @@ test("setup: an address that is not a collector address stops with exit 1 and th
   const suffix = "Not a collector URL. Give the base URL with at most one /v1/logs or /v1/calls suffix.";
   const valid = "Not a collector URL. Give a valid HTTP or HTTPS base URL, for example https://example.org/ai-use.";
   const query = "Not a collector URL. A collector URL has no query and no fragment.";
+  const slash = "Not a collector URL. Remove the slash before /v1/logs or /v1/calls, or give the base URL, for example https://example.org/ai-use.";
   const h = await homeWithAgents();
   const server = await stand({ calls: collectorReply });
   const settings = await runSetupWith("tok-start", ["--endpoint", `${server.base}/ok`, "--tools", "claude,gemini", "--no-check"], h.env);
@@ -718,7 +718,11 @@ test("setup: an address that is not a collector address stops with exit 1 and th
   const listing = async () => Promise.all(dirs.map(names));
   const filesBefore = await listing();
   try {
+    // The fourth value is true when `--remove --endpoint` refuses the address too: an earlier version refused it, so no setting of it can exist.
     const table = [
+      [`${server.base}/ai//v1/logs`, slash],
+      [`${server.base}/ai///v1/calls/`, slash],
+      [`${server.base}/ai//v1/logs///`, slash],
       [`${server.base}/ai/v1/logs/v1/logs`, suffix],
       [`${server.base}/ai/v1/calls/v1/calls`, suffix],
       [`${server.base}/ai/v1/logs/v1/calls`, suffix],
@@ -728,14 +732,14 @@ test("setup: an address that is not a collector address stops with exit 1 and th
       ["http://127.0.0.1:99999/x", valid],
       ["http://127.0.0.1:80x/x", valid],
       [`${server.base}/a /v1/logs`, valid],
-      ["ftp://host/x", valid],
-      ["not a url", valid],
-      [`${server.base}/ai?x=1`, query],
-      [`${server.base}/ai#top`, query],
-      [`${server.base}/ai?`, query],
+      ["ftp://host/x", valid, true],
+      ["not a url", valid, true],
+      [`${server.base}/ai?x=1`, query, true],
+      [`${server.base}/ai#top`, query, true],
+      [`${server.base}/ai?`, query, true],
     ];
-    for (const [address, message] of table) {
-      for (const extra of [[], ["--no-check"], ["--no-check", "--force"], ["--remove"]]) {
+    for (const [address, message, alsoOnRemove] of table) {
+      for (const extra of [[], ["--no-check"], ["--no-check", "--force"], ...(alsoOnRemove ? [["--remove"]] : [])]) {
         const r = await runSetupWith("tok-new", ["--endpoint", address, "--tools", "claude,gemini", ...extra], h.env);
         const label = `${address} ${extra.join(" ")}`;
         assert.equal(r.code, 1, `${label}: ${r.out}`);
@@ -771,16 +775,107 @@ test("setup --remove: an install made by the earlier version is removed from the
   }
 });
 
-test("setup: Codex is checked at the same /v1/calls path that the hook sends to", async () => {
+test("setup: Codex is checked at the same /v1/calls path that push sends to with the saved address", async () => {
   const h = await homeWithAgents();
-  const server = await stand({ calls: collectorReply });
+  const server = await stand({
+    calls: (req, res) => {
+      const n = JSON.parse(server.seen.at(-1).body).calls.length;
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ received: n, accepted: n, stored: n, refused: [] }));
+    },
+  });
   try {
-    const r = await runSetupWith("tok-c", ["--endpoint", `${server.base}/p//v1/logs`, "--tools", "codex"], h.env);
+    const r = await runSetupWith("tok-c", ["--endpoint", `${server.base}/p//`, "--tools", "codex"], h.env);
     assert.equal(r.code, 0, r.out);
     assert.deepEqual(server.seen.map((q) => q.path), ["/p/v1/logs", "/p/v1/calls"]);
     assert.equal(JSON.parse(await readFile(join(h.env.EMISSIONS_TRACKER_HOME, "config.json"), "utf8")).endpoint, `${server.base}/p`);
     assert.match(await readFile(h.toml, "utf8"), /notify = \[.*"push"/);
+    // push with the saved address and the saved token
+    const proj = await mkdtemp(join(tmpdir(), "el-proj-"));
+    await writeFile(join(proj, "emissions-tracker.json"), "{}");
+    server.seen.length = 0;
+    const fixtures = fileURLToPath(new URL("fixtures/ai/", import.meta.url));
+    const p = await runIn(proj, ["push", "--match", "my-project", "--tools", "claude"], { ...h.env, CLAUDE_CONFIG_DIR: fixtures });
+    assert.equal(p.code, 0, p.out);
+    assert.ok(server.seen.length > 0);
+    assert.ok(server.seen.every((q) => q.path === "/p/v1/calls" && q.auth === "Bearer tok-c"), JSON.stringify(server.seen.map((q) => [q.path, q.auth])));
   } finally {
     await server.close();
   }
+});
+
+const runIn = (cwd, args, env) =>
+  new Promise((resolve) => {
+    const child = spawn(process.execPath, [cli, ...args], { cwd, env: { PATH: process.env.PATH, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    child.stdout.on("data", (c) => (out += c));
+    child.stderr.on("data", (c) => (out += c));
+    child.on("close", (code) => resolve({ code, out }));
+  });
+
+/** Write the files that the earlier version made for a saved address `saved`, Claude Code value `claude` and Gemini CLI value `gemini`. */
+async function earlierInstall(h, { saved, claude, gemini, token = "tok-old" }) {
+  await mkdir(h.env.EMISSIONS_TRACKER_HOME, { recursive: true });
+  if (saved !== null) await writeFile(join(h.env.EMISSIONS_TRACKER_HOME, "config.json"), JSON.stringify({ endpoint: saved, token, match: "x" }));
+  await writeFile(h.claude, JSON.stringify({ env: { OTEL_LOGS_EXPORTER: "otlp", OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: claude, OTEL_EXPORTER_OTLP_HEADERS: `Authorization=Bearer ${token}`, KEEP: "1" } }));
+  await writeFile(join(h.home, ".gemini", "settings.json"), JSON.stringify({ telemetry: { enabled: true, otlpEndpoint: gemini, otlpHeaders: { Authorization: `Bearer ${token}` } } }));
+}
+
+test("setup --remove --endpoint: an address that an earlier version wrote is removed, with and without saved settings, and another service stays", async () => {
+  for (const [given, claude, gemini] of [
+    ["/p//v1/logs", "/p//v1/logs", "/p/"],
+    ["/ai/v1/logs/v1/logs", "/ai/v1/logs/v1/logs", "/ai/v1/logs"],
+  ]) {
+    for (const withConfig of [true, false]) {
+      const h = await homeWithAgents();
+      const label = `${given} ${withConfig}`;
+      const base = "http://127.0.0.1:9";
+      await earlierInstall(h, { saved: withConfig ? base + gemini : null, claude: base + claude, gemini: base + gemini });
+      const r = await runSetupWith("unused", ["--remove", "--endpoint", base + given], h.env);
+      assert.equal(r.code, 0, `${label}: ${r.out}`);
+      assert.match(r.out, /claude: removed/, label);
+      assert.ok(!(await allText(h)).includes("tok-old"), `${label}: a token is left`);
+      if (!withConfig) assert.ok(await gone(join(h.env.EMISSIONS_TRACKER_HOME, "config.json")));
+    }
+  }
+  // A Claude setting for another service at the single-slash path is not ours when the address has the double slash.
+  const h = await homeWithAgents();
+  await earlierInstall(h, { saved: null, claude: "http://127.0.0.1:9/p/v1/logs", gemini: "http://127.0.0.1:9/other" });
+  const before = await readFile(h.claude, "utf8");
+  const r = await runSetupWith("unused", ["--remove", "--endpoint", "http://127.0.0.1:9/p//v1/logs"], h.env);
+  assert.equal(r.code, 0, r.out);
+  assert.equal(await readFile(h.claude, "utf8"), before);
+  assert.deepEqual(await names(h.env.CLAUDE_CONFIG_DIR), ["settings.json"], "no backup");
+});
+
+test("setup: an old setting for the same collector is replaced by the new setup without a conflict, and then removed with the new token", async () => {
+  const h = await homeWithAgents();
+  const base = "http://127.0.0.1:9";
+  await earlierInstall(h, { saved: `${base}/p/`, claude: `${base}/p//v1/logs`, gemini: `${base}/p/` });
+  const r = await runSetupWith("tok-new", ["--endpoint", `${base}/p`, "--tools", "claude,gemini", "--no-check"], h.env);
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(r.out, /another collector|--force|conflict/);
+  assert.deepEqual(await savedAddresses(h), { saved: `${base}/p`, claude: `${base}/p/v1/logs`, gemini: `${base}/p` });
+  const text = await allText(h);
+  assert.ok(text.includes("tok-new") && !text.includes("tok-old"), "the old token is in an agent file");
+  // The old token is in a backup copy only if the backup holds it: backups hide it.
+  for (const dir of [h.env.CLAUDE_CONFIG_DIR, join(h.home, ".gemini")]) {
+    for (const f of await names(dir)) if (f.includes(".bak-")) assert.ok(!(await readFile(join(dir, f), "utf8")).includes("tok-old"), f);
+  }
+  const removed = await runSetupWith("unused", ["--remove"], h.env);
+  assert.equal(removed.code, 0, removed.out);
+  assert.ok(!(await allText(h)).includes("tok-new"));
+});
+
+test("setup --remove: a saved address with a query is refused as before, and no agent file changes", async () => {
+  const h = await homeWithAgents();
+  const base = "http://127.0.0.1:9";
+  await earlierInstall(h, { saved: `${base}/p?key=sample`, claude: `${base}/p?key=sample/v1/logs`, gemini: `${base}/p?key=sample` });
+  const before = await allText(h);
+  const claudeDir = await names(h.env.CLAUDE_CONFIG_DIR);
+  const r = await runSetupWith("unused", ["--remove"], h.env);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /Not a collector URL\. A collector URL has no query and no fragment\./);
+  assert.equal(await allText(h), before);
+  assert.deepEqual(await names(h.env.CLAUDE_CONFIG_DIR), claudeDir, "no backup");
+  assert.ok(!r.out.includes("sample"), "the message repeats the address");
 });

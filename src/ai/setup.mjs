@@ -14,6 +14,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { endpoints, homeDir, machineConfigFile, sameAddress } from "../config.mjs";
 import { readJson, readTextIfExists } from "../util/files.mjs";
+import { trimSlashes } from "../util/text.mjs";
 
 const HEADERS = "OTEL_EXPORTER_OTLP_HEADERS";
 /** Every command this package installs contains this text, so it can recognize its own. */
@@ -51,6 +52,23 @@ export function removeSettings(settings, logsUrl) {
   if (!Object.keys(env).length) delete next.env;
   return { settings: next, removed };
 }
+
+/**
+ * The base address that an earlier version of `endpoints()` made from `text`, or null when that version refused the text.
+ * Earlier versions removed only the final slashes and one suffix, so a slash before the suffix stayed in the base.
+ */
+export function earlierBase(text) {
+  const t = String(text ?? "").trim();
+  if (/[?#]/.test(t)) return null;
+  const base = trimSlashes(t).replace(/\/v1\/(logs|calls)$/, "");
+  return /^https?:\/\/[^/]+/i.test(base) ? base : null;
+}
+
+/** The base and Claude Code logs address that an earlier version wrote for `text`, or null. */
+const earlierMatch = (text) => {
+  const base = typeof text === "string" ? earlierBase(text) : null;
+  return base === null ? null : { base, logs: `${base}/v1/logs` };
+};
 
 /** Apply `remove(settings, address)` for each address in turn. The first match removes the values, so the others find nothing. */
 function removeAll(addresses, remove, settings) {
@@ -365,8 +383,10 @@ const AGENT_SETTINGS = {
       if (copy.env && typeof copy.env === "object" && HEADERS in copy.env) copy.env[HEADERS] = "<removed>";
     },
     address: (s) => s.env?.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT,
-    setUp(settings, file, { urls, token, force }) {
-      const { settings: next, conflicts } = mergeSettings(settings, telemetryEnv(urls.logs, token));
+    setUp(settings, file, { urls, token, force, legacy }) {
+      // Values that an earlier setup wrote for this same collector, in the spelling of that version, are replaced and cause no conflict.
+      const start = legacy ? removeSettings(settings, legacy.logs).settings : settings;
+      const { settings: next, conflicts } = mergeSettings(start, telemetryEnv(urls.logs, token));
       if (conflicts.length && !force) return skipConflict(file, conflicts);
       const note = conflicts.includes(HEADERS) ? `the earlier value of ${HEADERS} is not in the backup copy` : undefined;
       return { next, note, done: `telemetry set in ${file}` };
@@ -411,8 +431,9 @@ const AGENT_SETTINGS = {
       if (copy.telemetry && typeof copy.telemetry === "object" && "otlpHeaders" in copy.telemetry) copy.telemetry.otlpHeaders = "<removed>";
     },
     address: (s) => s.telemetry?.otlpEndpoint,
-    setUp(settings, file, { urls, token, force }) {
-      const { settings: next, conflicts } = mergeGemini(settings, geminiTelemetry(urls.base, token));
+    setUp(settings, file, { urls, token, force, legacy }) {
+      const start = legacy ? removeGemini(settings, legacy.base).settings : settings;
+      const { settings: next, conflicts } = mergeGemini(start, geminiTelemetry(urls.base, token));
       if (conflicts.length && !force) return skipConflict(file, conflicts);
       const note =
         settings.telemetry?.otlpHeaders && !sameAddress(settings.telemetry.otlpEndpoint, urls.base)
@@ -526,9 +547,10 @@ export async function setupMachine(opts) {
   const { settings: config, existed: configExisted } = await readJsonFile(configFile);
   // `remove` also reads the address that an earlier removal kept, so a second removal still finds the agents' settings.
   const address = o.endpoint ?? config.endpoint ?? (o.remove ? config.removed_endpoint : undefined);
-  // `setup --remove` with no --endpoint also matches the saved text as it is. An earlier version saved and wrote addresses that it did not reduce the same way.
-  const savedText = o.remove && o.endpoint == null ? [config.endpoint, config.removed_endpoint].find((v) => typeof v === "string" && v) : undefined;
-  const verbatim = savedText === undefined ? null : { base: savedText, logs: `${savedText}/v1/logs` };
+  // `setup --remove` also matches the address as an earlier version wrote it: from --endpoint, or with no --endpoint from the saved text as saved.
+  const savedText = [config.endpoint, config.removed_endpoint].find((v) => typeof v === "string" && v);
+  const fromSaved = earlierBase(savedText) !== null ? { base: savedText, logs: `${savedText}/v1/logs` } : null;
+  const verbatim = o.remove ? (o.endpoint != null ? earlierMatch(o.endpoint) : fromSaved) : null;
   let urls = null;
   if (!(o.remove && !address)) {
     try {
@@ -537,8 +559,10 @@ export async function setupMachine(opts) {
       if (!verbatim) throw err;
     }
   }
+  // `setup` replaces the values that an earlier setup wrote for this same collector, in the spelling of that version.
+  const legacy = !o.remove && fromSaved && sameAddress(earlierBase(savedText), urls.base) ? fromSaved : null;
   const tools = o.tools ?? (await detect(env));
-  const ctx = { urls, verbatim, token: String(o.token ?? "").trim(), force: o.force, config };
+  const ctx = { urls, verbatim, legacy, token: String(o.token ?? "").trim(), force: o.force, config };
 
   if (o.remove) {
     const results = await forEachAgent(tools, env, takeDown, ctx, log);

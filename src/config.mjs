@@ -49,13 +49,17 @@ function parseCollector(url) {
   return { raw, base };
 }
 
+const SLASH_BEFORE_SUFFIX = "Not a collector URL. Remove the slash before /v1/logs or /v1/calls, or give the base URL, for example https://example.org/ai-use.";
+
 /**
  * The collector URLs for a base URL. The base is the address under which the collector answers
  * /v1/logs, /v1/calls, /v1/metrics and /v1/traces. A URL that already ends in /v1/logs or
- * /v1/calls is accepted and reduced to its base. Reading the base again gives the same base.
+ * /v1/calls is accepted and reduced to its base. Reading the base again gives the same base. A slash before that suffix is refused.
  */
 export function endpoints(url) {
-  const { base } = parseCollector(url);
+  const { raw, base } = parseCollector(url);
+  // A slash left before the removed suffix names a path that setup would write in two spellings. Earlier versions did that, so it is refused here, and push still sends to it.
+  if (raw !== base) throw new Error(SLASH_BEFORE_SUFFIX);
   return { base, logs: `${base}/v1/logs`, calls: `${base}/v1/calls` };
 }
 
