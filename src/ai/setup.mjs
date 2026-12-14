@@ -70,6 +70,9 @@ const earlierMatch = (text) => {
   return base === null ? null : { base, logs: `${base}/v1/logs` };
 };
 
+/** `text` as one word for a POSIX shell: plain text stays as it is, and anything else goes in single quotes. */
+const shellQuote = (text) => (/^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replace(/'/g, "'\\''")}'`);
+
 /** Apply `remove(settings, address)` for each address in turn. The first match removes the values, so the others find nothing. */
 function removeAll(addresses, remove, settings) {
   let current = settings;
@@ -503,7 +506,7 @@ async function takeDown(entry, file, ctx, log) {
     // No collector address is saved, so the values cannot be matched to this package. Name what the file sends to.
     const found = entry.address(settings);
     if (!found) return nothing;
-    return { message: `left alone: ${file} sends telemetry to ${found}, and no collector address is saved. Run setup --remove --endpoint ${entry.endpointFor?.(found) ?? found} to remove it` };
+    return { message: `left alone: ${file} sends telemetry to ${found}, and no collector address is saved. Run setup --remove --endpoint ${shellQuote(entry.endpointFor?.(found) ?? found)} to remove it` };
   }
   const r = entry.remove(settings, ctx);
   if (!r.removed.length) return nothing;
@@ -551,14 +554,6 @@ export async function setupMachine(opts) {
   const savedText = [config.endpoint, o.remove ? config.removed_endpoint : undefined].find((v) => typeof v === "string" && v);
   const fromSaved = earlierBase(savedText) !== null ? { base: savedText, logs: `${savedText}/v1/logs` } : null;
   const verbatim = o.remove ? (o.endpoint != null ? earlierMatch(o.endpoint) : fromSaved) : null;
-  let urls = null;
-  if (!(o.remove && !address)) {
-    try {
-      urls = endpoints(address);
-    } catch (err) {
-      if (!verbatim) throw err;
-    }
-  }
   if (!o.remove && typeof config.endpoint === "string" && config.endpoint && earlierBase(config.endpoint) !== null) {
     let current = null;
     try {
@@ -567,6 +562,14 @@ export async function setupMachine(opts) {
       // The saved text is not an address that setup writes now.
     }
     if (current !== config.endpoint) throw new Error("An earlier version saved the collector address in a form that setup no longer writes. Run `emissions-tracker setup --remove` first, then run setup again. Nothing was changed.");
+  }
+  let urls = null;
+  if (!(o.remove && !address)) {
+    try {
+      urls = endpoints(address);
+    } catch (err) {
+      if (!verbatim) throw err;
+    }
   }
   const tools = o.tools ?? (await detect(env));
   const ctx = { urls, verbatim, token: String(o.token ?? "").trim(), force: o.force, config };

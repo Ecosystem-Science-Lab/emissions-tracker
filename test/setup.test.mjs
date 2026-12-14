@@ -646,7 +646,8 @@ async function allText(h) {
   return (await Promise.all(files.map((f) => readFile(f, "utf8").catch(() => "")))).join("\n");
 }
 
-test("setup: a slash before the suffix gives one saved base, and a repeat or a removal finds every value", async () => {
+test("setup: a base with final slashes or a single suffix gives one saved base, and a repeat or a removal finds every value", async () => {
+  // A slash before a suffix is refused (see the refusal test), so these inputs have none.
   const cases = [
     ["/ai///", "/ai"],
     ["/ai/v1/logs/", "/ai"],
@@ -871,6 +872,14 @@ test("setup: an address saved by an earlier version stops setup, and a removal t
     assert.ok(!r.out.includes(BASE), "the message names an address");
     assert.equal(await snapshot(h), before, `${args}: a file changed`);
   }
+  // A saved address that cannot be parsed gives the same instruction, not the URL error.
+  const bad = await homeWithAgents();
+  await earlierInstall(bad, { saved: "http://[bad", claude: "http://[bad/v1/logs", gemini: "http://[bad" });
+  const badBefore = await snapshot(bad);
+  const stopped = await runSetupWith("tok-new", ["--no-check"], bad.env);
+  assert.equal(stopped.code, 1, stopped.out);
+  assert.ok(stopped.out.includes(STOP), stopped.out);
+  assert.equal(await snapshot(bad), badBefore);
   const removed = await runSetupWith("unused", ["--remove"], h.env);
   assert.equal(removed.code, 0, removed.out);
   assert.ok(!(await allText(h)).includes("tok-old"));
@@ -908,7 +917,7 @@ test("setup: an address that a removal kept is not read as ours, so a value of a
 });
 
 test("setup --remove with no saved address: the printed command takes out exactly the value that it names", async () => {
-  const printed = (out, agent) => out.match(new RegExp(`${agent}: left alone: .* Run setup --remove --endpoint (\\S+) to remove it`))?.[1];
+  const printed = (out, agent) => out.match(new RegExp(`${agent}: left alone: .* Run setup --remove --endpoint (.+) to remove it`))?.[1];
   // Gemini CLI has an address from a doubled suffix, and Claude Code has another service at the same text.
   let h = await homeWithAgents();
   await earlierInstall(h, { saved: null, claude: `${BASE}/p/v1/logs`, gemini: `${BASE}/p/v1/logs`, token: "tok-g" });
@@ -918,7 +927,7 @@ test("setup --remove with no saved address: the printed command takes out exactl
   assert.equal(r.code, 0, r.out);
   const command = printed(r.out, "gemini");
   assert.ok(command, r.out);
-  r = await runSetupWith("unused", ["--remove", "--endpoint", command], h.env);
+  r = await runPrinted(command, h.env);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /gemini: removed/);
   assert.ok(!(await allText(h)).includes("tok-g"));
@@ -930,11 +939,35 @@ test("setup --remove with no saved address: the printed command takes out exactl
   for (const agent of ["claude", "gemini"]) {
     const cmd = printed(r.out, agent);
     assert.ok(cmd, `${agent}: ${r.out}`);
-    const run = await runSetupWith("unused", ["--remove", "--endpoint", cmd], h.env);
+    const run = await runPrinted(cmd, h.env);
     assert.equal(run.code, 0, run.out);
   }
   assert.ok(!(await allText(h)).includes("tok-old"));
+  // An address with a space: the printed command goes through a shell as one word.
+  h = await homeWithAgents();
+  await earlierInstall(h, { saved: null, claude: `${BASE}/p/v1/logs`, gemini: `${BASE}/p extra`, token: "tok-g" });
+  await writeFile(h.claude, JSON.stringify({ env: { OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: `${BASE}/p/v1/logs`, OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Bearer tok-c" } }));
+  const claudeBefore2 = await readFile(h.claude, "utf8");
+  r = await runSetupWith("unused", ["--remove"], h.env);
+  const spaced = printed(r.out, "gemini");
+  assert.ok(spaced, r.out);
+  const run = await runPrinted(spaced, h.env);
+  assert.equal(run.code, 0, run.out);
+  assert.match(run.out, /gemini: removed/);
+  assert.ok(!(await allText(h)).includes("tok-g"), "the Gemini token is left");
+  assert.equal(await readFile(h.claude, "utf8"), claudeBefore2, "the other service changed");
 });
+
+/** Run the text after `setup --remove --endpoint` as a POSIX shell does, with the CLI in front. */
+const runPrinted = (argText, env) =>
+  new Promise((resolve) => {
+    const line = `"$NODE" "$CLI" setup --remove --endpoint ${argText}`;
+    const child = spawn("sh", ["-c", line], { env: { PATH: process.env.PATH, NODE: process.execPath, CLI: cli, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    child.stdout.on("data", (c) => (out += c));
+    child.stderr.on("data", (c) => (out += c));
+    child.on("close", (code) => resolve({ code, out }));
+  });
 
 test("setup --remove: a saved address with a query is refused as before, and no agent file changes", async () => {
   const h = await homeWithAgents();
