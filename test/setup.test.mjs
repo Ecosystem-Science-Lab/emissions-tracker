@@ -76,7 +76,7 @@ test("repository tag: project= is set, other attributes are kept", () => {
   assert.equal(mergeRepoGeminiEnv("OTEL_RESOURCE_ATTRIBUTES=team=x\n", "lab"), "OTEL_RESOURCE_ATTRIBUTES=project=lab,team=x\n");
 });
 
-test("setupMachine and defaultPaths: a caller's own HOME decides where files go, not the process home", async () => {
+test("setupMachine and defaultPaths use the caller's HOME", async () => {
   const procHome = await mkdtemp(join(tmpdir(), "el-proc-"));
   const callerHome = await mkdtemp(join(tmpdir(), "el-caller-"));
   // The process home is a temporary folder too, so a failure of this test cannot write to the real home.

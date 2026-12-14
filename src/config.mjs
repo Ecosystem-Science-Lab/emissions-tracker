@@ -12,8 +12,8 @@ import { dirname, join, resolve } from "node:path";
 import { readJson } from "./util/files.mjs";
 import { DEFAULT_SOURCES } from "./sources/defaults.mjs";
 
-/** The home folder for `env`: USERPROFILE on Windows, HOME elsewhere, as os.homedir() reads them. */
-export const homeDir = (env = process.env) => (process.platform === "win32" ? env.USERPROFILE : env.HOME) || homedir();
+/** The home folder for `env`: on Windows USERPROFILE, then HOME; elsewhere HOME. Then os.homedir(). */
+export const homeDir = (env = process.env) => (process.platform === "win32" ? env.USERPROFILE || env.HOME : env.HOME) || homedir();
 
 export const machineHome = (env = process.env) => resolve(env.EMISSIONS_TRACKER_HOME || join(homeDir(env), ".emissions-tracker"));
 
