@@ -99,8 +99,7 @@ test("setupMachine and defaultPaths use the caller's HOME", async () => {
 test("setupMachine: configures the agents found, keeps tokens out of backups, and removes cleanly", async () => {
   const home = await mkdtemp(join(tmpdir(), "el-home-"));
   const env = homeEnv(home);
-  // os.homedir() reads HOME, so the whole test runs with HOME in the temporary folder.
-  await withEnv(env, async () => {
+  {
     const claudeFile = join(env.CLAUDE_CONFIG_DIR, "settings.json");
     const configFile = join(env.EMISSIONS_TRACKER_HOME, "config.json");
     await mkdir(env.CLAUDE_CONFIG_DIR, { recursive: true });
@@ -173,7 +172,7 @@ test("setupMachine: configures the agents found, keeps tokens out of backups, an
     assert.ok(files.filter((f) => f.includes(".bak-")).length >= 5, "the settings files were backed up");
     assert.ok(!files.some((f) => f.includes("config.json.bak-")), "the package's own settings file is not backed up");
     for (const f of files) assert.ok(!/secret-[A-I]|secret\\u002d/.test(await readFile(f, "utf8")), `${f} contains a token`);
-  });
+  }
 });
 
 test("setup with standard input closed fails with a message and does not exit 0", async () => {
@@ -194,4 +193,15 @@ test("setup reads both answers from piped input", async () => {
   assert.equal(status, 0);
   const config = JSON.parse(await readFile(join(home, ".emissions-tracker", "config.json"), "utf8"));
   assert.deepEqual(config, { endpoint: "http://127.0.0.1:9/x", token: "secret-piped", match: "x" });
+});
+
+test("hook: a closed output pipe does not make the hook fail", async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-epipe-"));
+  const dir = join(home, "project");
+  await mkdir(dir);
+  const env = { PATH: process.env.PATH, ...homeEnv(home), CLAUDE_PROJECT_DIR: dir };
+  const child = spawn(process.execPath, [cli, "hook", "--always", "--match", "no-project-has-this-name"], { env, cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
+  child.stdout.destroy();
+  const status = await new Promise((done) => child.once("close", done));
+  assert.equal(status, 0);
 });
