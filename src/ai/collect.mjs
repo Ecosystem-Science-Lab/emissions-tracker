@@ -86,8 +86,9 @@ export async function writeRecords(found, { dir, label }) {
  * the other rows are recorded as sent. A reply with no usable `refused` list (an earlier
  * collector version) records no row of that batch, so the next run sends all of it again.
  * A redirect is an error: a redirect would send the token again, to another path.
+ * `signal` stops the send, including the read of a reply, when it aborts.
  */
-export async function pushCalls(found, { url, token, stateFile, batchSize = 1000, fetchImpl = globalThis.fetch }) {
+export async function pushCalls(found, { url, token, stateFile, batchSize = 1000, fetchImpl = globalThis.fetch, signal }) {
   if (!token) throw new Error("No collector token. Run `emissions-tracker setup` first, or set EMISSIONS_TRACKER_TOKEN.");
   const sent = await readJson(stateFile, {});
   const pending = [];
@@ -105,6 +106,7 @@ export async function pushCalls(found, { url, token, stateFile, batchSize = 1000
     const res = await fetchImpl(url, {
       method: "POST",
       redirect: "manual",
+      signal,
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body: JSON.stringify({ calls: batch.map(([, , r]) => r) }),
     });

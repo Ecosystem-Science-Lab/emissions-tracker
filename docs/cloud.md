@@ -50,7 +50,7 @@ The hook runs after the agent's last reply of a turn, so the hook writes the cou
 
 If the cloud environment limits network access, its allowed hosts must include the collector's host. On Claude Code on the web, saving a network secret for a host also allows that host.
 
-When a send fails (no token, a wrong token, or the collector is down), the hook writes the AI use file instead, so the calls are kept either way. The report counts a request once even when it is in both that file and the collector's store.
+When a send fails (no token, a wrong token, or the collector is down), the hook writes the AI use file instead, so the calls are kept either way. A send that has no answer after 60 seconds also counts as failed, so the hook still has time to write the file before Claude Code stops it at 120 seconds. `--send-timeout <seconds>` changes the 60. The report counts a request once even when it is in both that file and the collector's store.
 
 ## Telemetry in Cloud Sessions
 

@@ -123,6 +123,32 @@ test("hook: sends to the collector, and writes the AI use file when the collecto
   }
 });
 
+test("hook: a collector that never answers is stopped after --send-timeout, and the AI use file is written", async () => {
+  const { dir, env } = await cloudProject();
+  const silent = createServer(() => {}); // takes each request and never answers
+  await new Promise((r) => silent.listen(0, "127.0.0.1", r));
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ collector: { endpoint: `http://127.0.0.1:${silent.address().port}/ai-use` } }));
+  const lines = [];
+  const start = Date.now();
+  try {
+    await hook({ tools: "claude", "send-timeout": "1" }, (s) => lines.push(s), env, { session_id: "sess-0004-abcd" });
+  } finally {
+    silent.closeAllConnections();
+    await new Promise((r) => silent.close(r));
+  }
+  assert.ok(Date.now() - start < 10_000);
+  assert.match(lines.join("\n"), /no answer within 1 seconds/);
+  assert.deepEqual(await readdir(join(dir, "data", "ai-use", "requests")), ["cloud-sess0004abcd.jsonl"]);
+});
+
+test("hook: a --send-timeout outside 1 to 100 seconds is printed, and nothing is sent", async () => {
+  const { dir, env } = await cloudProject();
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ collector: { endpoint: "http://127.0.0.1:9/ai-use" } }));
+  const lines = [];
+  await hook({ tools: "claude", "send-timeout": "500" }, (s) => lines.push(s), env, {});
+  assert.match(lines.join("\n"), /--send-timeout must be/);
+});
+
 /** A local server that records the Authorization header of each request and answers 200 with the reply of a collector. */
 async function recordingServer() {
   const seen = [];

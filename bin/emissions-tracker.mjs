@@ -48,6 +48,8 @@ Recording AI use on a machine
                 or "collector": { "endpoint" } in emissions-tracker.json), otherwise or on
                 failure writes <dir>/requests/cloud-<session>.jsonl. Does nothing outside
                 a cloud session unless given --always. Never fails the hook.
+                --send-timeout <seconds>   stop a send that has no answer after this time
+                                  and write the file instead (default 60, at most 100)
   statusline  Used by Antigravity as its status line command.
 
   collect and push accept:
@@ -222,18 +224,23 @@ async function runHook(opts, say, env, input) {
   const { found, report } = await gather({ match, since: sinceOf(opts), tools: toolsOf(opts), agents, env });
   const endpoint = opts.endpoint ?? env.EMISSIONS_TRACKER_ENDPOINT ?? project.collector?.endpoint ?? machine.endpoint;
   if (endpoint && endpoint !== true) {
+    const seconds = Number(opts["send-timeout"] ?? 60);
+    if (!(seconds >= 1 && seconds <= 100)) throw new Error("--send-timeout must be a number of seconds from 1 to 100.");
     try {
       const { base, calls: url } = endpoints(String(endpoint));
       const { token: own, withheld, saved } = tokenFor(base, machine, env);
       if (withheld) say(withheldNotice(base, saved));
       // In a cloud session the platform's proxy can add the real token (docs/cloud.md).
       const token = own || PROXY_TOKEN;
-      const { pushed, rejected } = await pushCalls(found, { url, token, stateFile: join(machineHome(env), "pushed.json") });
+      // Claude Code stops the hook after its 120-second timeout. A send that has no answer by this
+      // time limit is stopped, so the hook still has time to write the AI use file.
+      const { pushed, rejected } = await pushCalls(found, { url, token, stateFile: join(machineHome(env), "pushed.json"), signal: AbortSignal.timeout(seconds * 1000) });
       say(`Sent ${n(pushed)} new or changed records to ${url}.`);
       if (rejected) say(notAccepted(rejected));
       return;
     } catch (err) {
-      say(`Could not send to the collector (${err.message}). Writing the AI use file instead.`);
+      const why = err.name === "TimeoutError" ? `no answer within ${seconds} seconds` : err.message;
+      say(`Could not send to the collector (${why}). Writing the AI use file instead.`);
     }
   }
   const label = opts.label && opts.label !== true ? String(opts.label) : cloudLabel(input.session_id ?? env.CLAUDE_CODE_SESSION_ID);
