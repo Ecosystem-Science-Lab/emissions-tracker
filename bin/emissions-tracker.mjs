@@ -464,6 +464,9 @@ export async function main(argv, io = {}) {
 // npm installs the command as a link, so compare real paths.
 const invoked = process.argv[1] ? pathToFileURL(realpathSync(resolve(process.argv[1]))).href : null;
 if (invoked === import.meta.url) {
+  // console.log ignored write errors. A closed pipe must not stop the command either (a hook must exit 0).
+  process.stdout.on("error", () => {});
+  process.stderr.on("error", () => {});
   const io = { env: process.env, cwd: process.cwd(), stdin: process.stdin, out: process.stdout, err: process.stderr };
   main(process.argv.slice(2), io).catch((err) => {
     if (!process.argv.includes("--quiet")) io.err.write(`${err.message}\n`);
