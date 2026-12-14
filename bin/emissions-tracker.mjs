@@ -269,9 +269,9 @@ async function ask(question) {
     reader.rl.setPrompt(question);
     reader.rl.prompt();
   } catch (err) {
-    // A terminal can close the reader (Ctrl-D) right after the previous answer, before this question is shown.
-    if (err.code === "ERR_USE_AFTER_CLOSE") throw new Error(CLOSED_INPUT);
-    throw err;
+    // A terminal can close the reader (Ctrl-D) before this question is shown. The next read then gives
+    // an answer that was already buffered, or reports that input is closed.
+    if (err.code !== "ERR_USE_AFTER_CLOSE") throw err;
   }
   const { value, done } = await reader.lines.next();
   if (done) throw new Error(CLOSED_INPUT);
