@@ -417,6 +417,7 @@ test("push and hook: a repeated suffix is refused before any request, and the ho
   const withToken = { ...env, EMISSIONS_TRACKER_TOKEN: "mine" };
   try {
     for (const bad of [`${server.base}/p/v1/logs/v1/logs`, `${server.base}/p//v1/calls//v1/logs`, "http://[bad"]) {
+      await rm(join(dir, "data"), { recursive: true, force: true }); // each run has to write the file itself
       await assert.rejects(cli(["push", "--endpoint", bad, "--match", "my-project", "--tools", "claude"], { env: withToken, cwd: dir }), /^Error: Not a collector URL\./);
       const lines = [];
       await hook({ tools: "claude", endpoint: bad }, (s) => lines.push(s), withToken, { session_id: "sess-0001-abcd" });

@@ -383,10 +383,8 @@ const AGENT_SETTINGS = {
       if (copy.env && typeof copy.env === "object" && HEADERS in copy.env) copy.env[HEADERS] = "<removed>";
     },
     address: (s) => s.env?.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT,
-    setUp(settings, file, { urls, token, force, legacy }) {
-      // An address that an earlier setup wrote for this same collector, in the spelling of that version, is read as the new spelling. Other values still conflict.
-      const start = legacy && sameAddress(settings.env?.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, legacy.logs) ? { ...settings, env: { ...settings.env, OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: urls.logs } } : settings;
-      const { settings: next, conflicts } = mergeSettings(start, telemetryEnv(urls.logs, token));
+    setUp(settings, file, { urls, token, force }) {
+      const { settings: next, conflicts } = mergeSettings(settings, telemetryEnv(urls.logs, token));
       if (conflicts.length && !force) return skipConflict(file, conflicts);
       const note = conflicts.includes(HEADERS) ? `the earlier value of ${HEADERS} is not in the backup copy` : undefined;
       return { next, note, done: `telemetry set in ${file}` };
@@ -431,12 +429,13 @@ const AGENT_SETTINGS = {
       if (copy.telemetry && typeof copy.telemetry === "object" && "otlpHeaders" in copy.telemetry) copy.telemetry.otlpHeaders = "<removed>";
     },
     address: (s) => s.telemetry?.otlpEndpoint,
-    setUp(settings, file, { urls, token, force, legacy }) {
-      const start = legacy && sameAddress(settings.telemetry?.otlpEndpoint, legacy.base) ? { ...settings, telemetry: { ...settings.telemetry, otlpEndpoint: urls.base } } : settings;
-      const { settings: next, conflicts } = mergeGemini(start, geminiTelemetry(urls.base, token));
+    // Gemini CLI saves the base. The command gives that base back when it is read as an address of an earlier version.
+    endpointFor: (found) => `${found}/v1/logs`,
+    setUp(settings, file, { urls, token, force }) {
+      const { settings: next, conflicts } = mergeGemini(settings, geminiTelemetry(urls.base, token));
       if (conflicts.length && !force) return skipConflict(file, conflicts);
       const note =
-        start.telemetry?.otlpHeaders && !sameAddress(start.telemetry.otlpEndpoint, urls.base)
+        settings.telemetry?.otlpHeaders && !sameAddress(settings.telemetry.otlpEndpoint, urls.base)
           ? "the earlier value of telemetry.otlpHeaders is not in the backup copy"
           : undefined;
       return { next, note, done: `telemetry set in ${file}` };
@@ -504,7 +503,7 @@ async function takeDown(entry, file, ctx, log) {
     // No collector address is saved, so the values cannot be matched to this package. Name what the file sends to.
     const found = entry.address(settings);
     if (!found) return nothing;
-    return { message: `left alone: ${file} sends telemetry to ${found}, and no collector address is saved. Run setup --remove --endpoint ${found} to remove it` };
+    return { message: `left alone: ${file} sends telemetry to ${found}, and no collector address is saved. Run setup --remove --endpoint ${entry.endpointFor?.(found) ?? found} to remove it` };
   }
   const r = entry.remove(settings, ctx);
   if (!r.removed.length) return nothing;
@@ -548,7 +547,8 @@ export async function setupMachine(opts) {
   // `remove` also reads the address that an earlier removal kept, so a second removal still finds the agents' settings.
   const address = o.endpoint ?? config.endpoint ?? (o.remove ? config.removed_endpoint : undefined);
   // `setup --remove` also matches the address as an earlier version wrote it: from --endpoint, or with no --endpoint from the saved text as saved.
-  const savedText = [config.endpoint, config.removed_endpoint].find((v) => typeof v === "string" && v);
+  // Only removal reads removed_endpoint. Setup reads config.endpoint alone, so an address that a removal kept never makes a value of another service look like ours.
+  const savedText = [config.endpoint, o.remove ? config.removed_endpoint : undefined].find((v) => typeof v === "string" && v);
   const fromSaved = earlierBase(savedText) !== null ? { base: savedText, logs: `${savedText}/v1/logs` } : null;
   const verbatim = o.remove ? (o.endpoint != null ? earlierMatch(o.endpoint) : fromSaved) : null;
   let urls = null;
@@ -559,10 +559,17 @@ export async function setupMachine(opts) {
       if (!verbatim) throw err;
     }
   }
-  // `setup` replaces the values that an earlier setup wrote for this same collector, in the spelling of that version.
-  const legacy = !o.remove && fromSaved && sameAddress(earlierBase(savedText), urls.base) && !sameAddress(fromSaved.logs, urls.logs) ? fromSaved : null;
+  if (!o.remove && typeof config.endpoint === "string" && config.endpoint && earlierBase(config.endpoint) !== null) {
+    let current = null;
+    try {
+      current = endpoints(config.endpoint).base;
+    } catch {
+      // The saved text is not an address that setup writes now.
+    }
+    if (current !== config.endpoint) throw new Error("An earlier version saved the collector address in a form that setup no longer writes. Run `emissions-tracker setup --remove` first, then run setup again. Nothing was changed.");
+  }
   const tools = o.tools ?? (await detect(env));
-  const ctx = { urls, verbatim, legacy, token: String(o.token ?? "").trim(), force: o.force, config };
+  const ctx = { urls, verbatim, token: String(o.token ?? "").trim(), force: o.force, config };
 
   if (o.remove) {
     const results = await forEachAgent(tools, env, takeDown, ctx, log);
