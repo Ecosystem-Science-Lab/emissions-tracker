@@ -53,6 +53,25 @@ export function collectorAddress(opts, env, project, machine) {
   return null;
 }
 
+/**
+ * True when two collector addresses name the same URL: the scheme and host case, a default port, a final slash and
+ * surrounding white space do not matter. Path case, a query and a /v1/logs suffix do. A value that is not a string,
+ * is missing, or does not parse as a URL is the same only as an identical text. It never throws.
+ */
+export function sameAddress(a, b) {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  if (a === b) return true;
+  const href = (s) => {
+    try {
+      return new URL(trimSlashes(s.trim())).href;
+    } catch {
+      return null;
+    }
+  };
+  const x = href(a);
+  return x !== null && x === href(b);
+}
+
 /** The URL that a send requests, in the form `fetch` uses. The scheme and host case, a default port and a final slash do not change it. */
 const target = (base) => new URL(`${base}/v1/calls`).href;
 

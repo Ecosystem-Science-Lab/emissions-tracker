@@ -349,3 +349,60 @@ test("setup --remove: a settings file with comments does not stop the removal fr
   assert.doesNotMatch(await readFile(claudeFile, "utf8"), /OTEL_EXPORTER_OTLP_LOGS_ENDPOINT/);
   assert.deepEqual(JSON.parse(await readFile(configFile, "utf8")), { match: "x", removed_endpoint: urls.base });
 });
+
+test("setup: an address that differs only in scheme case, host case, a default port or a final slash is the same collector", async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-sameaddr-"));
+  const env = homeEnv(home);
+  const claudeFile = join(env.CLAUDE_CONFIG_DIR, "settings.json");
+  const geminiFile = join(home, ".gemini", "settings.json");
+  for (const d of [env.CLAUDE_CONFIG_DIR, join(home, ".gemini")]) await mkdir(d, { recursive: true });
+  const run = async (endpoint, token, ...more) =>
+    (await runCli(["setup", "--endpoint", endpoint, "--token", token, "--match", "x", "--no-check", "--tools", "claude,gemini", ...more], { env, cwd: home })).out.join("\n");
+  const removeAll = async () => (await runCli(["setup", "--remove"], { env, cwd: home })).out.join("\n");
+  const both = async () => (await readFile(claudeFile, "utf8")) + (await readFile(geminiFile, "utf8"));
+
+  // A second setup with the lower-case address updates both files, and --remove then takes out both tokens.
+  await run("HTTPS://Collector.Example.org:443/ai-use/", "tok1");
+  const second = await run("https://collector.example.org/ai-use", "tok2");
+  assert.match(second, /claude: telemetry set/);
+  assert.match(second, /gemini: telemetry set/);
+  assert.doesNotMatch(second, /skipped|--force/);
+  assert.ok((await both()).includes("tok2") && !(await both()).includes("tok1"));
+  assert.equal(JSON.parse(await readFile(claudeFile, "utf8")).env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, "https://collector.example.org/ai-use/v1/logs");
+  const removed = await removeAll();
+  assert.match(removed, /claude: removed/);
+  assert.match(removed, /gemini: removed/);
+  assert.doesNotMatch(await both(), /tok1|tok2|OTEL_EXPORTER_OTLP_HEADERS|otlpHeaders/);
+
+  // The case in the issue: files with another spelling, written by hand, and a saved lower-case address.
+  const handWritten = async (logs, base) => {
+    await writeFile(claudeFile, JSON.stringify({ env: { OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: logs, OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Bearer tok3" } }));
+    await writeFile(geminiFile, JSON.stringify({ telemetry: { otlpEndpoint: base, otlpHeaders: { Authorization: "Bearer tok3" } } }));
+  };
+  for (const [saved, logs, base] of [
+    ["http://collector.example.org/ai-use", "HTTP://COLLECTOR.example.org/ai-use/v1/logs", "HTTP://COLLECTOR.example.org/ai-use"],
+    ["https://collector.example.org/ai-use", "https://collector.example.org:443/ai-use/v1/logs", "https://collector.example.org:443/ai-use"],
+    ["https://collector.example.org/ai-use", "https://collector.example.org/ai-use/v1/logs/", "https://collector.example.org/ai-use/"],
+  ]) {
+    await run(saved, "tok4", "--tools", "codex");
+    await handWritten(logs, base);
+    const out = await removeAll();
+    assert.match(out, /claude: removed/, out);
+    assert.match(out, /gemini: removed/, out);
+    assert.doesNotMatch(await both(), /tok3|tok4|OTEL_EXPORTER_OTLP_HEADERS|otlpHeaders/);
+  }
+
+  // A different path case, scheme, host or non-default port is another collector: setup skips it and --remove leaves it.
+  for (const other of ["https://collector.example.org/AI-use", "http://collector.example.org/ai-use", "https://other.example.org/ai-use", "https://collector.example.org:8443/ai-use"]) {
+    await run("https://collector.example.org/ai-use", "tok5", "--tools", "codex");
+    await handWritten(`${other}/v1/logs`, other);
+    const skipped = await run("https://collector.example.org/ai-use", "tok6");
+    assert.match(skipped, /claude: skipped: .* already sets OTEL_EXPORTER_OTLP_LOGS_ENDPOINT/, other);
+    assert.match(skipped, /gemini: skipped/, other);
+    const before = await both();
+    const out = await removeAll();
+    assert.doesNotMatch(out, /claude: removed|gemini: removed/, other);
+    assert.equal(await both(), before, other);
+    assert.ok(before.includes("tok3") && !before.includes("tok6"), other);
+  }
+});
