@@ -71,7 +71,7 @@ const pub = publicReport(await buildReport(cfg));
 import { createCollector } from "emissions-tracker/collector";
 
 const store = {
-  async append(calls) { /* insert, skipping a call already stored with the same content; return the number written */ },
+  async append(calls) { /* insert, skipping a call already stored with the same content except collected_at; return the number written */ },
   async read() { /* return every stored call */ },
 };
 const collector = createCollector({ token: process.env.EMISSIONS_TRACKER_TOKEN, store, project: "my-project" });
