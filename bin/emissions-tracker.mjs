@@ -69,7 +69,7 @@ Collecting and reporting
                 The token comes from EMISSIONS_TRACKER_TOKEN.
   report      Print totals, or write them as a page or JSON.
                 --html <file>     write a self-contained HTML page
-                --json <file>     write the public report as JSON ("-" for standard output)
+                --json <file>     write the public report as JSON ("-" for standard output; other messages then go to standard error)
                 --live <dir>      also read a collector store directory
                 --today <date>    count entries up to this date (YYYY-MM-DD)
 
@@ -360,11 +360,14 @@ async function serve(opts, say, io) {
 }
 
 async function report(opts, say, io) {
+  // When standard output holds JSON, every other line goes to standard error so that the JSON stays valid.
+  const toStdout = opts.json === "-" || opts.json === true;
+  const tell = toStdout ? (s) => io.err.write(`${s}\n`) : say;
   // The report reads only the project settings, so damaged machine settings do not stop it.
   let project = await loadProjectConfig({ file: opts.config, cwd: io.cwd });
   if (opts.live) project = withSourceOptions(project, "ai-use", { liveStore: resolve(io.cwd, String(opts.live)) });
-  if (!project.file && opts.json !== "-" && opts.json !== true) {
-    say(`No emissions-tracker.json found in ${project.baseDir}. Using the default paths data/ai-use, data/travel.json and data/other.json in that folder.`);
+  if (!project.file) {
+    tell(`No emissions-tracker.json found in ${project.baseDir}. Using the default paths data/ai-use, data/travel.json and data/other.json in that folder.`);
   }
   const r = await buildReport(project, opts.today ? { today: String(opts.today) } : {});
   const pub = publicReport(r);
@@ -375,21 +378,17 @@ async function report(opts, say, io) {
       const file = resolve(io.cwd, String(opts.json));
       await mkdir(dirname(file), { recursive: true });
       await writeFile(file, text);
-      say(`Wrote ${opts.json}`);
+      tell(`Wrote ${opts.json}`);
     }
   }
   if (opts.html) {
     const file = resolve(io.cwd, String(opts.html));
     await mkdir(dirname(file), { recursive: true });
     await writeFile(file, renderHtml(pub));
-    say(`Wrote ${opts.html}`);
+    tell(`Wrote ${opts.html}`);
   }
-  // The notes go to the screen, so they stay out of JSON on standard output.
-  const notes = () => noteLines(r.notes ?? []).forEach(say);
-  if (opts.json === "-" || opts.json === true) return;
-  if (opts.json || opts.html) return notes();
-  for (const line of reportText(pub)) say(line);
-  notes();
+  if (!opts.json && !opts.html) for (const line of reportText(pub)) say(line);
+  noteLines(r.notes ?? []).forEach(tell);
 }
 
 /**

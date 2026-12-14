@@ -57,7 +57,7 @@ Rules the loader checks:
 - `notes`, when given, is a list of objects that each have a string `code` and a string `text`. The loader does not check `count` or `file`.
 - A module can list the option names it accepts as `options: ["survey"]`. The loader then stops on any other option, which catches a misspelled name. The built-in sources do this.
 
-**Notes.** The loader cannot check the wording of a note, so write each `text` as one full sentence that names the thing and states the number. `report` prints it. `count` (a number) and `file` (a path) are optional.
+**Notes.** The loader cannot check the wording of a note, so write each `text` as one full sentence that names the thing and states the number. `report` prints it. With `--json -`, notes go to standard error, so standard output holds only the JSON. `count` (a number) and `file` (a path) are optional.
 
 **Published fields.** The public report contains `months` (rounded, see [method-other.md](method-other.md)), `label`, `info` and `factors`. `details` and `notes` stay in `buildReport` output for your own use, and `report` prints each note. Put nothing in `info` that you would not publish. The command line and the report page treat an `info` as AI use when it has `model_requests` above 0, a number `tokens`, and numbers `kwh.low`, `kwh.central` and `kwh.high`; an `info` of your own with `model_requests` and no `tokens` or `kwh` is not shown as AI use.
 
