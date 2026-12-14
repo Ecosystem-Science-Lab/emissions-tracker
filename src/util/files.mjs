@@ -26,6 +26,16 @@ export async function readText(p) {
   }
 }
 
+/** The text of a file, or null when the file does not exist. Other read errors are thrown. */
+export async function readTextIfExists(p) {
+  try {
+    return await readFile(p, "utf8");
+  } catch (err) {
+    if (err.code === "ENOENT") return null;
+    throw err;
+  }
+}
+
 const WHITESPACE = " \t\n\r";
 const DIGITS = "0123456789";
 const HEX = "0123456789abcdefABCDEF";
@@ -140,19 +150,29 @@ function jsonErrorAt(text) {
 }
 
 /**
- * Parsed JSON, or `fallback` when the file is missing or cannot be read. With `strict`, a file
- * that exists and is not valid JSON is an error that names the file, so a typo in a settings or
- * data file stops the command and does not count as an empty file. The error has no text of the
- * file, because the parser's own message quotes part of it and the file can hold a token. It
- * gives the line and column of the first error.
+ * Parsed JSON from a file. Options:
+ * - `missing`: the value to return when the file does not exist, or "error" to throw the system error.
+ * - `invalid`: "error" throws for a file that is not valid JSON; "fallback" returns the `missing` value.
+ * - `shape`: "object" makes a file of only whitespace give {} and a value that is not a plain object an error.
+ * A file that exists and cannot be read (no permission, a folder) always throws the system error.
+ * The errors that this function makes (code INVALID_JSON) have no text of the file, because the
+ * parser's own message quotes part of it and the file can hold a token. The error for invalid
+ * JSON gives the line and column of the first error.
  */
-export async function readJson(p, fallback, { strict = false } = {}) {
-  const text = await readText(p);
-  if (text === null) return fallback;
+export async function readJson(p, { missing = "error", invalid = "error", shape = null } = {}) {
+  let text;
   try {
-    return JSON.parse(text);
+    text = await readFile(p, "utf8");
+  } catch (err) {
+    if (err.code === "ENOENT" && missing !== "error") return missing;
+    throw err;
+  }
+  if (shape === "object" && !text.trim()) return {};
+  let value;
+  try {
+    value = JSON.parse(text);
   } catch {
-    if (!strict) return fallback;
+    if (invalid === "fallback") return missing === "error" ? undefined : missing;
     const at = jsonErrorAt(text);
     let where = "";
     if (at !== null) {
@@ -168,8 +188,12 @@ export async function readJson(p, fallback, { strict = false } = {}) {
       }
       where = ` (line ${line}, column ${at - start + 1})`;
     }
-    throw new Error(`${p} is not valid JSON${where}`);
+    throw Object.assign(new Error(`${p} is not valid JSON${where}`), { code: "INVALID_JSON" });
   }
+  if (shape === "object" && (!value || typeof value !== "object" || Array.isArray(value))) {
+    throw Object.assign(new Error(`${p} does not hold a JSON object`), { code: "INVALID_JSON" });
+  }
+  return value;
 }
 
 /** One object per line of a JSONL file. Lines that do not parse (one still being written) are skipped. */

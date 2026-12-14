@@ -23,7 +23,7 @@ const range = (v) =>
 /** Rows from a JSON file or a CSV file with a header row. */
 export async function readActivity(file) {
   if (!file.toLowerCase().endsWith(".csv")) {
-    const doc = await readJson(file, [], { strict: true });
+    const doc = await readJson(file, { missing: [] });
     return Array.isArray(doc) ? doc : (doc.entries ?? []);
   }
   let text;

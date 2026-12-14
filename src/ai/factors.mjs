@@ -1,17 +1,10 @@
 // The AI factors: class energies and token weights (factors/ai-energy.json), the model name
 // patterns (factors/ai-model-classes.json) and the grid intensities (factors/grid-intensity.json).
-import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { CLASSES, compilePatterns } from "./classes.mjs";
-import { readJson as readJsonFile } from "../util/files.mjs";
+import { readJson } from "../util/files.mjs";
 
 const shipped = (name) => fileURLToPath(new URL(`../../factors/${name}`, import.meta.url));
-
-/** A JSON file. A file that is missing stops with the system error; a file that is not valid JSON stops with an error that names it. */
-async function readJson(file) {
-  await readFile(file); // throws the system error (ENOENT and others) for a file that cannot be read
-  return readJsonFile(file, undefined, { strict: true });
-}
 
 /**
  * The grid for a region: a grid ID of factors/grid-intensity.json ("WORLD", "EU27", a three-letter

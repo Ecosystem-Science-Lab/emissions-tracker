@@ -13,7 +13,7 @@ import { loadAgents } from "../src/ai/agents.mjs";
 import { PROXY_TOKEN, cloudHookCommand, cloudLabel, folderPattern, isCloudSession, mergeRepoCloudHook, removeRepoCloudHook } from "../src/ai/cloud.mjs";
 import { loadAiFactors } from "../src/ai/factors.mjs";
 import { runStatusline } from "../src/ai/readers/antigravity.mjs";
-import { mergeRepoClaude, mergeRepoGeminiEnv, readJsonFile, readText, setupMachine, writeText } from "../src/ai/setup.mjs";
+import { mergeRepoClaude, mergeRepoGeminiEnv, readJsonFile, setupMachine, writeText } from "../src/ai/setup.mjs";
 import { collectorAddress, loadMachineConfig, loadProjectConfig, sendTarget, sourceOptions, withSourceOptions } from "../src/config.mjs";
 import { buildReport, publicReport } from "../src/report/build.mjs";
 import { renderHtml } from "../src/report/html.mjs";
@@ -21,7 +21,7 @@ import { count, digitsFor, formatNumber, n, noteLines, reportText } from "../src
 import { startServer } from "../src/collector/node-server.mjs";
 import { BUILTIN_SOURCES, checkOptions } from "../src/sources/index.mjs";
 import { unplacedModelsNote } from "../src/sources/ai-use.mjs";
-import { readJsonlDir } from "../src/util/files.mjs";
+import { readJsonlDir, readTextIfExists } from "../src/util/files.mjs";
 
 const HELP = `emissions-tracker: record AI use and travel, and report the emissions.
 
@@ -330,7 +330,7 @@ async function tag(opts, say, io) {
   // Repository files are tracked by git, so no backup copy is made.
   await writeText(claude, `${JSON.stringify(mergeRepoClaude(settings, project), null, 2)}\n`, { existed: false });
   const gemini = join(root, ".gemini", ".env");
-  const { text } = await readText(gemini);
+  const text = (await readTextIfExists(gemini)) ?? "";
   await writeText(gemini, mergeRepoGeminiEnv(text, project), { existed: false });
   say(`Tagged ${root} as project=${project} in .claude/settings.json and .gemini/.env. Commit both files.`);
   say("Gemini CLI reads .gemini/.env only in a folder you trust (/permissions in Gemini CLI).");

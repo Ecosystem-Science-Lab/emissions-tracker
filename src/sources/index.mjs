@@ -52,7 +52,7 @@ export async function resolveSource(spec, baseDir) {
   if (spec && typeof spec === "object" && typeof spec.load === "function") return spec;
   const name = typeof spec === "string" ? spec : spec?.module;
   if (!name) throw new Error(`A source entry has no "module": ${JSON.stringify(spec)}`);
-  if (BUILTIN_SOURCES[name]) return BUILTIN_SOURCES[name];
+  if (Object.hasOwn(BUILTIN_SOURCES, name)) return BUILTIN_SOURCES[name];
   const target = name.startsWith(".") || isAbsolute(name) ? pathToFileURL(resolvePath(baseDir, name)).href : name;
   const imported = await import(target);
   return checkSource(imported.default ?? imported, name);
@@ -84,6 +84,7 @@ export async function loadSources(cfg, { today }) {
     for (const line of (await mod.load(ctx)) ?? []) {
       const where = `source "${mod.name ?? spec.module ?? spec}"`;
       if (!KEY.test(String(line.key))) throw new Error(`${where} returned an invalid key "${line.key}". A key has 1 to 60 letters, digits, hyphens or underscores.`);
+      if (line.key === "__proto__") throw new Error(`${where} returned the key "__proto__", which is a reserved name`);
       if (seen.has(line.key)) throw new Error(`${where} returned the key "${line.key}", which another source already uses`);
       for (const [m, r] of Object.entries(line.months ?? {})) {
         if (!/^\d{4}-\d{2}$/.test(m) || ![r?.low, r?.central, r?.high].every(Number.isFinite)) throw new Error(`${where}, key "${line.key}": month "${m}" must be YYYY-MM and must have numbers for low, central and high`);

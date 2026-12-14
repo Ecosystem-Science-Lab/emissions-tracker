@@ -24,9 +24,12 @@ export function entryKg(e) {
   throw new Error(`Entry "${e.description ?? e.category ?? "?"}" needs kg_co2e, or quantity and kg_co2e_per_unit`);
 }
 
-/** `{ category: { "YYYY-MM": { low, central, high } } }`, leaving out entries dated after `today`. */
+/**
+ * `{ category: { "YYYY-MM": { low, central, high } } }`, leaving out entries dated after `today`.
+ * The objects have no prototype, so any category name is a plain key.
+ */
 export function otherByMonth(doc, today = "9999-12-31") {
-  const out = {};
+  const out = Object.create(null);
   for (const e of doc?.entries ?? []) {
     const date = String(e.date ?? "");
     const day = dayOf(date);
@@ -34,7 +37,7 @@ export function otherByMonth(doc, today = "9999-12-31") {
     if (!m || (day ? day > today : m > today.slice(0, 7))) continue;
     if (!e.category) throw new Error(`An entry dated ${date} has no category`);
     const kg = entryKg(e);
-    const months = (out[e.category] ??= {});
+    const months = (out[e.category] ??= Object.create(null));
     const prev = months[m] ?? { low: 0, central: 0, high: 0 };
     months[m] = { low: prev.low + kg.low, central: prev.central + kg.central, high: prev.high + kg.high };
   }

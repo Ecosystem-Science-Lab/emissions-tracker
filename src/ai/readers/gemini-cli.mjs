@@ -12,13 +12,13 @@
 //    so they count less than telemetry does. Recordings are deleted after 30 days by default.
 import { readdir, stat } from "node:fs/promises";
 import { basename, join, relative, sep } from "node:path";
-import { readText, walkFiles } from "../../util/files.mjs";
+import { readJson, readText, walkFiles } from "../../util/files.mjs";
 
 /** Project folder for each directory under ~/.gemini/tmp, where Gemini CLI recorded one. */
 async function projectRoots(geminiDir) {
   const roots = new Map();
   try {
-    const reg = JSON.parse((await readText(join(geminiDir, "projects.json"))) ?? "{}");
+    const reg = await readJson(join(geminiDir, "projects.json"), { missing: {}, invalid: "fallback" });
     for (const [path, slug] of Object.entries(reg.projects ?? {})) roots.set(String(slug), path);
   } catch {
     // An unreadable registry leaves the .project_root files and folder names to go on.

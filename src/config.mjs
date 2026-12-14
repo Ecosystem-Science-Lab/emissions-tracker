@@ -10,6 +10,7 @@
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { readJson } from "./util/files.mjs";
+import { trimSlashes } from "./util/text.mjs";
 import { DEFAULT_SOURCES } from "./sources/defaults.mjs";
 
 /** The home folder for `env`: on Windows USERPROFILE, then HOME; elsewhere HOME. Then os.homedir(). */
@@ -19,7 +20,7 @@ export const machineHome = (env = process.env) => resolve(env.EMISSIONS_TRACKER_
 
 export const machineConfigFile = (env = process.env) => join(machineHome(env), "config.json");
 
-export const loadMachineConfig = async (env = process.env) => readJson(machineConfigFile(env), {}, { strict: true });
+export const loadMachineConfig = async (env = process.env) => readJson(machineConfigFile(env), { missing: {} });
 
 /**
  * The collector URLs for a base URL. The base is the address under which the collector answers
@@ -30,7 +31,7 @@ export function endpoints(url) {
   const text = String(url || "").trim();
   // The calls and logs paths are added to the end, so a query or fragment would swallow them.
   if (/[?#]/.test(text)) throw new Error(`Not a collector URL: "${url}". A collector URL has no query and no fragment.`);
-  const base = text.replace(/\/+$/, "").replace(/\/v1\/(logs|calls)$/, "");
+  const base = trimSlashes(text).replace(/\/v1\/(logs|calls)$/, "");
   if (!/^https?:\/\/[^/]+/i.test(base)) throw new Error(`Not a collector URL: "${url}". Give the base URL, e.g. https://example.org/ai-use`);
   return { base, logs: `${base}/v1/logs`, calls: `${base}/v1/calls` };
 }
@@ -50,6 +51,25 @@ export function collectorAddress(opts, env, project, machine) {
     return value;
   }
   return null;
+}
+
+/**
+ * True when two collector addresses name the same URL: the scheme and host case, a default port, a final slash and
+ * surrounding white space do not matter. Path case, a query and a /v1/logs suffix do. A value that is not a string,
+ * is missing, or does not parse as a URL is the same only as an identical text. It never throws.
+ */
+export function sameAddress(a, b) {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  if (a === b) return true;
+  const href = (s) => {
+    try {
+      return new URL(trimSlashes(s.trim())).href;
+    } catch {
+      return null;
+    }
+  };
+  const x = href(a);
+  return x !== null && x === href(b);
 }
 
 /** The URL that a send requests, in the form `fetch` uses. The scheme and host case, a default port and a final slash do not change it. */
@@ -104,7 +124,7 @@ export function sendTarget(address, machine, env, { fallback = null } = {}) {
  */
 export async function loadProjectConfig({ file = null, cwd = process.cwd() } = {}) {
   const path = resolve(cwd, file || "emissions-tracker.json");
-  const found = await readJson(path, null, { strict: true });
+  const found = await readJson(path, { missing: null });
   if (file && !found) throw new Error(`Cannot read the project settings file ${path}`);
   const cfg = { name: null, match: null, equivalents: true, sources: null, agents: [], ...(found ?? {}) };
   if (cfg.sources !== null && !Array.isArray(cfg.sources)) throw new Error(`"sources" in ${path} must be a list`);

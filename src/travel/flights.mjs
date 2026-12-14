@@ -4,7 +4,6 @@
 //           "airports": { "XXX": { "name", "country", "lat", "lon" } } }
 // A leg gives two IATA codes, or `distance_km` for a route the airport table cannot measure.
 // `airports` in the file is optional and adds to or replaces entries of factors/airports.json.
-import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dayOf } from "../util/dates.mjs";
 import { readJson } from "../util/files.mjs";
@@ -18,8 +17,7 @@ const plus = (a, b) => ({ low: a.low + b.low, central: a.central + b.central, hi
 export async function loadFlightFactors({ flightFactors = null, airports = null } = {}) {
   const read = async (p, name) => {
     const file = p ?? fileURLToPath(new URL(name, FACTORS_DIR));
-    await readFile(file); // throws the system error (ENOENT and others) for a file that cannot be read
-    return readJson(file, undefined, { strict: true });
+    return readJson(file);
   };
   const f = await read(flightFactors, "flights-desnz-2026.json");
   const a = await read(airports, "airports.json");
@@ -32,8 +30,8 @@ const withOwnAirports = (factors, travel) =>
 
 /** Great circle distance in km between two airports. */
 export function greatCircleKm(from, to, factors) {
-  const a = factors.airports[from];
-  const b = factors.airports[to];
+  const a = Object.hasOwn(factors.airports, from) ? factors.airports[from] : undefined;
+  const b = Object.hasOwn(factors.airports, to) ? factors.airports[to] : undefined;
   if (!a || !b) throw new Error(`Unknown airport ${!a ? from : to}: add it under "airports" in the travel file, or give the leg a distance_km`);
   const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lon - a.lon) / 2) ** 2;
   return 2 * factors.earth_radius_km * Math.asin(Math.sqrt(h));
@@ -41,7 +39,8 @@ export function greatCircleKm(from, to, factors) {
 
 /** Passenger-km and kg CO2e (low, central, high) for one leg. */
 export function legKg(leg, travellers, factors) {
-  const f = factors.classes[leg.cabin || "economy"];
+  const cabin = leg.cabin || "economy";
+  const f = Object.hasOwn(factors.classes, cabin) ? factors.classes[cabin] : undefined;
   if (!f) throw new Error(`Unknown cabin "${leg.cabin}". Use one of: ${Object.keys(factors.classes).join(", ")}`);
   const km = Number.isFinite(leg.distance_km) ? leg.distance_km : greatCircleKm(leg.from, leg.to, factors);
   const pkm = km * travellers;

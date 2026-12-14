@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,7 +12,7 @@ import {
 } from "../src/ai/setup.mjs";
 import { defaultPaths } from "../src/ai/agents.mjs";
 import { endpoints } from "../src/config.mjs";
-import { homeEnv, withEnv } from "./helpers.mjs";
+import { cli as runCli, homeEnv, withEnv } from "./helpers.mjs";
 
 const cli = fileURLToPath(new URL("../bin/emissions-tracker.mjs", import.meta.url));
 
@@ -202,4 +202,207 @@ test("hook: a closed output pipe does not make the hook fail", async () => {
   child.stdout.destroy();
   const status = await new Promise((done) => child.once("close", done));
   assert.equal(status, 0);
+});
+
+test("setup: a settings file that is not a plain JSON object is left as it is, with a message that names the line", async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-badjson-"));
+  const env = homeEnv(home);
+  const claudeFile = join(env.CLAUDE_CONFIG_DIR, "settings.json");
+  await mkdir(env.CLAUDE_CONFIG_DIR, { recursive: true });
+  const fetchImpl = async () => new Response('{"partialSuccess":{}}', { status: 200 });
+  // Setup skips an agent whose file it cannot change and says why in its log.
+  const set = async () => {
+    const logs = [];
+    await setupMachine({ endpoint: urls.base, token: "tok", match: "x", tools: ["claude"], env, fetchImpl, log: (l) => logs.push(l) });
+    return logs.find((l) => l.startsWith("claude: skipped: "))?.slice("claude: skipped: ".length);
+  };
+  const advice = "so setup did not change it. Make the change manually (docs/agents.md).";
+  const unchanged = async (text) => {
+    assert.equal(await readFile(claudeFile, "utf8"), text);
+    assert.deepEqual(await readdir(env.CLAUDE_CONFIG_DIR), ["settings.json"], "no backup copy");
+  };
+  const comment = '{\n  // mine\n  "env": {}\n}';
+  await writeFile(claudeFile, comment);
+  assert.equal(await set(), `${claudeFile} is not valid JSON (line 2, column 3), ${advice}`);
+  await unchanged(comment);
+  await writeFile(claudeFile, "[]");
+  assert.equal(await set(), `${claudeFile} does not hold a JSON object, ${advice}`);
+  await unchanged("[]");
+  await writeFile(claudeFile, "null");
+  assert.equal(await set(), `${claudeFile} does not hold a JSON object, ${advice}`);
+  await unchanged("null");
+});
+
+test("setup: a Claude settings file of only whitespace counts as empty, and a backup is made because the file exists", async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-blankjson-"));
+  const env = homeEnv(home);
+  const claudeFile = join(env.CLAUDE_CONFIG_DIR, "settings.json");
+  await mkdir(env.CLAUDE_CONFIG_DIR, { recursive: true });
+  await writeFile(claudeFile, "\n");
+  const fetchImpl = async () => new Response('{"partialSuccess":{}}', { status: 200 });
+  await setupMachine({ endpoint: urls.base, token: "tok", match: "x", tools: ["claude"], env, fetchImpl, log: () => {} });
+  assert.equal(JSON.parse(await readFile(claudeFile, "utf8")).env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, urls.logs);
+  assert.equal((await readdir(env.CLAUDE_CONFIG_DIR)).filter((n) => n.includes(".bak-")).length, 1);
+});
+
+test("setup: a folder in place of the settings file makes setup skip that agent with the system error, and nothing is overwritten", async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-dirjson-"));
+  const env = homeEnv(home);
+  const claudeFile = join(env.CLAUDE_CONFIG_DIR, "settings.json");
+  await mkdir(claudeFile, { recursive: true }); // a folder where the file belongs
+  const fetchImpl = async () => new Response('{"partialSuccess":{}}', { status: 200 });
+  const logs = [];
+  await setupMachine({ endpoint: urls.base, token: "tok", match: "x", tools: ["claude"], env, fetchImpl, log: (l) => logs.push(l) });
+  assert.match(logs.join("\n"), /claude: skipped: EISDIR/);
+  assert.ok((await stat(claudeFile)).isDirectory(), "the folder is still there");
+});
+
+const fix = ". Correct the file, then run the command again.";
+const comment = '{\n  // mine\n  "env": {}\n}';
+
+test("tag: a repository settings file that is not valid JSON gives advice that fits tag, and nothing is written", async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-tagadvice-"));
+  const env = homeEnv(home);
+  const repo = join(home, "repo");
+  const repoFile = join(repo, ".claude", "settings.json");
+  await mkdir(join(repo, ".claude"), { recursive: true });
+  await writeFile(repoFile, comment);
+  await assert.rejects(runCli(["tag", "--project", "lab"], { env, cwd: repo }), (err) => err.message === `${repoFile} is not valid JSON (line 2, column 3)${fix}`);
+  assert.equal(await readFile(repoFile, "utf8"), comment);
+  await assert.rejects(stat(join(repo, ".gemini", ".env")), { code: "ENOENT" });
+});
+
+test("setup --remove: a machine config.json that is not an object gives advice that fits that file", async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-machadvice-"));
+  const env = homeEnv(home);
+  const machineFile = join(env.EMISSIONS_TRACKER_HOME, "config.json");
+  await mkdir(env.EMISSIONS_TRACKER_HOME, { recursive: true });
+  await writeFile(machineFile, "[]");
+  await assert.rejects(runCli(["setup", "--remove"], { env, cwd: home }), (err) => err.message === `${machineFile} does not hold a JSON object${fix}`);
+});
+
+test("setup: --force is advised after a conflict, and not after a file that cannot be read", async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-forceadvice-"));
+  const env = homeEnv(home);
+  const claudeFile = join(env.CLAUDE_CONFIG_DIR, "settings.json");
+  await mkdir(env.CLAUDE_CONFIG_DIR, { recursive: true });
+  const set = ["setup", "--endpoint", urls.base, "--token", "tok", "--match", "x", "--no-check", "--tools", "claude"];
+  await writeFile(claudeFile, comment);
+  const unreadable = (await runCli(set, { env, cwd: home })).out.join("\n");
+  assert.match(unreadable, /claude: skipped: .* is not valid JSON/);
+  assert.doesNotMatch(unreadable, /--force/);
+  await writeFile(claudeFile, JSON.stringify({ env: { OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: "https://other.example.org/v1/logs" } }));
+  const conflict = (await runCli(set, { env, cwd: home })).out.join("\n");
+  assert.match(conflict, /claude: skipped: .* already sets OTEL_EXPORTER_OTLP_LOGS_ENDPOINT/);
+  assert.match(conflict, /Run again with --force/);
+  // A Codex notify command that is not ours: skipped, and --force would not help.
+  await rm(claudeFile);
+  const codexFile = join(env.CODEX_HOME, "config.toml");
+  await mkdir(env.CODEX_HOME, { recursive: true });
+  await writeFile(codexFile, 'notify = ["other"]\n');
+  const both2 = [...set.slice(0, -1), "claude,codex"];
+  const codexOnly = (await runCli(both2, { env, cwd: home })).out.join("\n");
+  assert.match(codexOnly, /codex: skipped: .* already has a notify command/);
+  assert.doesNotMatch(codexOnly, /--force/);
+  // The same run with a Claude conflict as well: the advice is shown, with the Codex clause.
+  await writeFile(claudeFile, JSON.stringify({ env: { OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: "https://other.example.org/v1/logs" } }));
+  const both = (await runCli(both2, { env, cwd: home })).out.join("\n");
+  assert.match(both, /Run again with --force.*does not change a Codex notify command/);
+});
+
+test("setup --remove: a settings file with comments does not stop the removal from the other agents", async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-removecontinue-"));
+  const env = homeEnv(home);
+  for (const d of [env.CLAUDE_CONFIG_DIR, env.CODEX_HOME, join(home, ".gemini")]) await mkdir(d, { recursive: true });
+  await runCli(["setup", "--endpoint", urls.base, "--token", "tok", "--match", "x", "--no-check", "--tools", "claude,codex,gemini"], { env, cwd: home });
+  const configFile = join(env.EMISSIONS_TRACKER_HOME, "config.json");
+  const before = JSON.parse(await readFile(configFile, "utf8"));
+  const claudeFile = join(env.CLAUDE_CONFIG_DIR, "settings.json");
+  const plain = await readFile(claudeFile, "utf8");
+  const withComment = `// a comment\n${plain}`;
+  await writeFile(claudeFile, withComment);
+  const remove = async () => {
+    const child = spawn(process.execPath, [cli, "setup", "--remove"], { env: { PATH: process.env.PATH, ...env }, cwd: home, stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (err += d));
+    const status = await new Promise((done) => child.once("close", done));
+    return { status, out, err };
+  };
+  const first = await remove();
+  assert.equal(first.status, 1);
+  assert.doesNotMatch(await readFile(join(env.CODEX_HOME, "config.toml"), "utf8"), /notify/);
+  assert.doesNotMatch(await readFile(join(home, ".gemini", "settings.json"), "utf8"), /otlpEndpoint/);
+  assert.equal(await readFile(claudeFile, "utf8"), withComment);
+  assert.deepEqual(JSON.parse(await readFile(configFile, "utf8")), before);
+  assert.ok(first.err.includes(claudeFile) && /run the same command again/.test(first.err), first.err);
+  assert.match(first.out, /claude: skipped: .* is not valid JSON \(line 1, column 1\)\. Correct the file, then run the same command again\.\n/);
+  assert.doesNotMatch(first.out, /Make the change manually/);
+  assert.match(first.out, /codex: removed notify/);
+  assert.match(first.out, /gemini: removed telemetry/);
+  assert.match(first.out, /config\.json was not changed, because removal failed for/);
+  assert.doesNotMatch(first.out, /token removed/);
+  await writeFile(claudeFile, plain);
+  const second = await remove();
+  assert.equal(second.status, 0, second.err);
+  assert.doesNotMatch(await readFile(claudeFile, "utf8"), /OTEL_EXPORTER_OTLP_LOGS_ENDPOINT/);
+  assert.deepEqual(JSON.parse(await readFile(configFile, "utf8")), { match: "x", removed_endpoint: urls.base });
+});
+
+test("setup: an address that differs only in scheme case, host case, a default port or a final slash is the same collector", async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-sameaddr-"));
+  const env = homeEnv(home);
+  const claudeFile = join(env.CLAUDE_CONFIG_DIR, "settings.json");
+  const geminiFile = join(home, ".gemini", "settings.json");
+  for (const d of [env.CLAUDE_CONFIG_DIR, join(home, ".gemini")]) await mkdir(d, { recursive: true });
+  const run = async (endpoint, token, ...more) =>
+    (await runCli(["setup", "--endpoint", endpoint, "--token", token, "--match", "x", "--no-check", "--tools", "claude,gemini", ...more], { env, cwd: home })).out.join("\n");
+  const removeAll = async () => (await runCli(["setup", "--remove"], { env, cwd: home })).out.join("\n");
+  const both = async () => (await readFile(claudeFile, "utf8")) + (await readFile(geminiFile, "utf8"));
+
+  // A second setup with the lower-case address updates both files, and --remove then takes out both tokens.
+  await run("HTTPS://Collector.Example.org:443/ai-use/", "tok1");
+  const second = await run("https://collector.example.org/ai-use", "tok2");
+  assert.match(second, /claude: telemetry set/);
+  assert.match(second, /gemini: telemetry set/);
+  assert.doesNotMatch(second, /skipped|--force/);
+  assert.ok((await both()).includes("tok2") && !(await both()).includes("tok1"));
+  assert.equal(JSON.parse(await readFile(claudeFile, "utf8")).env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, "https://collector.example.org/ai-use/v1/logs");
+  const removed = await removeAll();
+  assert.match(removed, /claude: removed/);
+  assert.match(removed, /gemini: removed/);
+  assert.doesNotMatch(await both(), /tok1|tok2|OTEL_EXPORTER_OTLP_HEADERS|otlpHeaders/);
+
+  // The case in the issue: files with another spelling, written by hand, and a saved lower-case address.
+  const handWritten = async (logs, base) => {
+    await writeFile(claudeFile, JSON.stringify({ env: { OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: logs, OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Bearer tok3" } }));
+    await writeFile(geminiFile, JSON.stringify({ telemetry: { otlpEndpoint: base, otlpHeaders: { Authorization: "Bearer tok3" } } }));
+  };
+  for (const [saved, logs, base] of [
+    ["http://collector.example.org/ai-use", "HTTP://COLLECTOR.example.org/ai-use/v1/logs", "HTTP://COLLECTOR.example.org/ai-use"],
+    ["https://collector.example.org/ai-use", "https://collector.example.org:443/ai-use/v1/logs", "https://collector.example.org:443/ai-use"],
+    ["https://collector.example.org/ai-use", "https://collector.example.org/ai-use/v1/logs/", "https://collector.example.org/ai-use/"],
+  ]) {
+    await run(saved, "tok4", "--tools", "codex");
+    await handWritten(logs, base);
+    const out = await removeAll();
+    assert.match(out, /claude: removed/, out);
+    assert.match(out, /gemini: removed/, out);
+    assert.doesNotMatch(await both(), /tok3|tok4|OTEL_EXPORTER_OTLP_HEADERS|otlpHeaders/);
+  }
+
+  // A different path case, scheme, host or non-default port is another collector: setup skips it and --remove leaves it.
+  for (const other of ["https://collector.example.org/AI-use", "http://collector.example.org/ai-use", "https://other.example.org/ai-use", "https://collector.example.org:8443/ai-use"]) {
+    await run("https://collector.example.org/ai-use", "tok5", "--tools", "codex");
+    await handWritten(`${other}/v1/logs`, other);
+    const skipped = await run("https://collector.example.org/ai-use", "tok6");
+    assert.match(skipped, /claude: skipped: .* already sets OTEL_EXPORTER_OTLP_LOGS_ENDPOINT/, other);
+    assert.match(skipped, /gemini: skipped/, other);
+    const before = await both();
+    const out = await removeAll();
+    assert.doesNotMatch(out, /claude: removed|gemini: removed/, other);
+    assert.equal(await both(), before, other);
+    assert.ok(before.includes("tok3") && !before.includes("tok6"), other);
+  }
 });
