@@ -151,6 +151,13 @@ const apiRequest = {
 };
 const P = { project: "my-project" };
 
+test("telemetry: an event named like an Object.prototype member makes no call", () => {
+  const names = ["constructor", "toString", "hasOwnProperty", "__proto__"];
+  const body = otlp({ project: "my-project" }, names.map((n) => record({ ...apiRequest, "event.name": n })));
+  const { calls } = otlpToCalls(body, P);
+  assert.equal(calls.length, 0);
+});
+
 test("telemetry: tagged api_request events are kept, and nothing else", () => {
   const body = otlp({ project: "my-project" }, [
     record(apiRequest),

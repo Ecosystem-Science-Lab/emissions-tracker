@@ -30,8 +30,8 @@ const withOwnAirports = (factors, travel) =>
 
 /** Great circle distance in km between two airports. */
 export function greatCircleKm(from, to, factors) {
-  const a = factors.airports[from];
-  const b = factors.airports[to];
+  const a = Object.hasOwn(factors.airports, from) ? factors.airports[from] : undefined;
+  const b = Object.hasOwn(factors.airports, to) ? factors.airports[to] : undefined;
   if (!a || !b) throw new Error(`Unknown airport ${!a ? from : to}: add it under "airports" in the travel file, or give the leg a distance_km`);
   const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lon - a.lon) / 2) ** 2;
   return 2 * factors.earth_radius_km * Math.asin(Math.sqrt(h));
@@ -39,7 +39,8 @@ export function greatCircleKm(from, to, factors) {
 
 /** Passenger-km and kg CO2e (low, central, high) for one leg. */
 export function legKg(leg, travellers, factors) {
-  const f = factors.classes[leg.cabin || "economy"];
+  const cabin = leg.cabin || "economy";
+  const f = Object.hasOwn(factors.classes, cabin) ? factors.classes[cabin] : undefined;
   if (!f) throw new Error(`Unknown cabin "${leg.cabin}". Use one of: ${Object.keys(factors.classes).join(", ")}`);
   const km = Number.isFinite(leg.distance_km) ? leg.distance_km : greatCircleKm(leg.from, leg.to, factors);
   const pkm = km * travellers;

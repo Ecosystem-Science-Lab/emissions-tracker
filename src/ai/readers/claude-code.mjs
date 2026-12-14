@@ -99,7 +99,7 @@ async function costSnapshots(projectsDir, match, since = 0) {
       if (d.timestamp) lastTs = d.timestamp;
       if (!matched && typeof d.cwd === "string" && match.test(d.cwd)) matched = true;
       if (d.type !== "cost-state" || !d.modelUsage) continue;
-      const models = {};
+      const models = Object.create(null);
       for (const [model, mu] of Object.entries(d.modelUsage)) {
         models[model] = {
           input: num(mu.inputTokens),
@@ -124,7 +124,7 @@ async function costSnapshots(projectsDir, match, since = 0) {
 export async function unloggedCalls(projectsDir, match, calls, since = 0) {
   const out = [];
   for (const snap of await costSnapshots(projectsDir, match, since)) {
-    const logged = {};
+    const logged = Object.create(null);
     for (const c of calls.values()) {
       if (c.session !== snap.session || !c.ts || c.ts > snap.cut) continue;
       const t = (logged[c.model] ??= { input: 0, cache_write: 0, cache_read: 0, output: 0 });

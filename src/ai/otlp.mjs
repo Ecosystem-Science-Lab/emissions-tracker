@@ -156,7 +156,7 @@ export function otlpToCalls(body, { project, attribute = "project", events = nul
       for (const rec of Array.isArray(sl?.logRecords) ? sl.logRecords : []) {
         const a = { ...res, ...otlpAttrs(rec?.attributes) };
         const names = [a["event.name"], otlpValue(rec?.body), rec?.eventName];
-        const handler = names.map((n) => (typeof n === "string" ? handlers[n] : undefined)).find(Boolean);
+        const handler = names.map((n) => (typeof n === "string" && Object.hasOwn(handlers, n) ? handlers[n] : undefined)).find(Boolean);
         if (!handler) continue;
         const call = isTagged(a, wanted, attribute) ? handler(a, rec) : null;
         if (call) calls.push(call);

@@ -20,6 +20,8 @@ const travel = JSON.parse(await readFile(join(projectDir, "data", "travel.json")
 const near = (a, b, tol = 1e-9) => assert.ok(Math.abs(a - b) <= tol, `${a} != ${b}`);
 // Every command gets its own values: a home folder that does not exist, and a start folder.
 const ctx = { env: homeEnv(join(tmpdir(), "et-report-home")), cwd: projectDir };
+// otherByMonth gives objects without a prototype; deepEqual compares prototypes, so compare their JSON.
+const plain = (v) => JSON.parse(JSON.stringify(v));
 const cents = (n) => Math.round(n * 100) / 100;
 
 test("flights: distances are symmetric, and unknown airports and cabins are reported", () => {
@@ -51,7 +53,7 @@ test("other entries: a direct figure, or a quantity times a factor, by category 
   assert.deepEqual(entryKg({ quantity: 4, kg_co2e_per_unit: 12.5 }), { low: 50, central: 50, high: 50 });
   assert.throws(() => entryKg({ category: "x", description: "bad" }), /needs kg_co2e/);
   const otherEntries = { entries: [{ date: "2026-02-10", category: "Hotel nights", kg_co2e: 5 }, { date: "2026-02-11", category: "Hotel nights", kg_co2e: 1 }, { date: "2027-01-01", category: "Later", kg_co2e: 9 }] };
-  assert.deepEqual(otherByMonth(otherEntries, "2026-12-31"), { "Hotel nights": { "2026-02": { low: 6, central: 6, high: 6 } } });
+  assert.deepEqual(plain(otherByMonth(otherEntries, "2026-12-31")), { "Hotel nights": { "2026-02": { low: 6, central: 6, high: 6 } } });
 });
 
 test("dates: a day that does not exist is left out of flights and other entries, a month alone still counts", () => {
@@ -60,7 +62,7 @@ test("dates: a day that does not exist is left out of flights and other entries,
   const leap = { trips: [{ id: "t", legs: [{ date: "2028-02-29", distance_km: 1000 }] }] };
   assert.deepEqual(Object.keys(travelByMonth(leap, flights, "2028-12-31")), ["2028-02"]);
   const entries = { entries: [{ date: "2026-02-30", category: "H", kg_co2e: 1 }, { date: "2026-13", category: "H", kg_co2e: 2 }, { date: "2026-02", category: "H", kg_co2e: 4 }] };
-  assert.deepEqual(otherByMonth(entries, "2027-12-31"), { H: { "2026-02": { low: 4, central: 4, high: 4 } } });
+  assert.deepEqual(plain(otherByMonth(entries, "2027-12-31")), { H: { "2026-02": { low: 4, central: 4, high: 4 } } });
 });
 
 test("rounding: years add up to the shown total where rounding one by one would not", () => {
@@ -462,4 +464,49 @@ test("command line: report --json - writes the JSON to the output stream the cal
   assert.deepEqual(err, []);
   const pub = JSON.parse(out.join("\n"));
   assert.equal(pub.as_of, "2026-12-13");
+});
+
+test("command line: a category named like an Object.prototype member is its own line and leaks into no other", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-proto-"));
+  const entry = (category, kg) => ({ date: "2026-03-01", category, kg_co2e: kg });
+  await writeFile(join(dir, "other.json"), JSON.stringify({ entries: [entry("__proto__", 100), entry("constructor", 7), entry("Hotel nights", 5)] }));
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "entries", file: "other.json" }] }));
+  const { out } = await cli(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13"], { env: homeEnv(join(dir, "home")), cwd: dir });
+  const text = out.join("\n");
+  assert.match(text, /__proto__: 100 kg CO2e/);
+  assert.match(text, /constructor: 7\.00 kg CO2e/);
+  assert.match(text, /Hotel nights: 5\.00 kg CO2e/);
+  assert.match(text, /Total: 112 kg CO2e/);
+  assert.equal({}["2026-03"], undefined, "no month was written onto Object.prototype");
+});
+
+test("command line: push with a collector URL that ends in very many slashes fails at once", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-slash-"));
+  const started = Date.now();
+  await assert.rejects(
+    cli(["push", "--endpoint", `${"/".repeat(200_000)}x`, "--match", "none", "--tools", "claude"], { env: homeEnv(join(dir, "home")), cwd: dir }),
+    /Not a collector URL/,
+  );
+  assert.ok(Date.now() - started < 5000, `took ${Date.now() - started} ms`);
+});
+
+test("command line: the source key __proto__ stops the report with a clear error, and constructor still reports", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-key-"));
+  await writeFile(join(dir, "car.csv"), "date,quantity\n2026-03-01,10\n");
+  const run = (key) => writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "activity", key, label: "Car", file: "car.csv", unit: "mile", kg_co2e_per_unit: 0.4 }] }))
+    .then(() => cli(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13"], { env: homeEnv(join(dir, "home")), cwd: dir }));
+  await assert.rejects(run("__proto__"), /"__proto__".*reserved/);
+  assert.match((await run("constructor")).out.join("\n"), /Car: 4\.00 kg CO2e/);
+});
+
+test("command line: an airport or cabin named like an Object.prototype member is unknown, as any other unknown value is", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-air-"));
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "air-travel", file: "travel.json" }] }));
+  const run = async (leg) => {
+    await writeFile(join(dir, "travel.json"), JSON.stringify({ trips: [{ id: "t", legs: [{ date: "2026-03-01", from: "JFK", to: "LHR", ...leg }] }] }));
+    return cli(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13"], { env: homeEnv(join(dir, "home")), cwd: dir });
+  };
+  await assert.rejects(run({ from: "constructor" }), /Unknown airport constructor/);
+  await assert.rejects(run({ to: "toString" }), /Unknown airport toString/);
+  await assert.rejects(run({ cabin: "toString" }), /Unknown cabin "toString"/);
 });

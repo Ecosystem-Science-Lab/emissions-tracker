@@ -11,6 +11,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { KNOWN_TOOLS, cleanPushedCall } from "../ai/calls.mjs";
 import { otlpToCalls } from "../ai/otlp.mjs";
+import { trimSlashes } from "../util/text.mjs";
 
 // A Claude Code batch of 512 events, the exporter's largest, is about 1 MB.
 export const MAX_BYTES = 4 * 1024 * 1024;
@@ -82,7 +83,7 @@ export function createCollector({ token, store, project, attribute = "project", 
 
   /** Route by the end of the path, so the collector can sit under any prefix. */
   async function handle(req) {
-    const path = new URL(req.url).pathname.replace(/\/+$/, "");
+    const path = trimSlashes(new URL(req.url).pathname);
     if (path.endsWith("/v1/logs")) return logs(req);
     if (path.endsWith("/v1/calls")) return calls(req);
     if (path.endsWith("/v1/metrics") || path.endsWith("/v1/traces")) return discard(req);

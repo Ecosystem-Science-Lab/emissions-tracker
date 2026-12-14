@@ -20,7 +20,7 @@ export async function gather({ match, since = 0, tools = null, agents = BUILTIN_
   if (!(match instanceof RegExp)) throw new Error("gather needs a `match` pattern for the project paths to count");
   const p = { ...defaultPaths(env), ...paths };
   const found = new Map();
-  const report = {};
+  const report = Object.create(null);
   for (const agent of agents) {
     if (tools && !tools.includes(agent.id)) continue;
     const { calls, files = 0, ...extra } = await agent.collect({ match, since, env, now, paths: p });
