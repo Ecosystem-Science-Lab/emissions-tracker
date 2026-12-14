@@ -105,7 +105,7 @@ The package places a model in a class by its name: small, mid or frontier ([meth
 
 ## Telemetry Events
 
-The collector turns OpenTelemetry log events into calls with one handler per event name (`OTEL_EVENTS` in `src/ai/otlp.mjs`). To accept another tool's events, pass handlers to `createCollector`:
+The collector turns OpenTelemetry log events into calls with one handler per event name (`OTEL_EVENTS` in `src/ai/otlp.mjs`). Handlers that you give in `events` add to the built-in handlers, and replace a built-in handler that has the same event name, so you do not need to import `OTEL_EVENTS`. To accept another tool's events, pass handlers to `createCollector`:
 
 ```js
 import { blankCall } from "emissions-tracker";

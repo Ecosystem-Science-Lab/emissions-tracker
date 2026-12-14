@@ -7,6 +7,8 @@ import {
   // AI use
   gather, writeRecords, pushCalls,             // read agents' files; write an AI use file; send to a collector
   otlpToCalls, cleanPushedCall, dedupeCalls,  // telemetry parsing; pushed-row checks; count each request once
+  callKey, blankCall,                         // the key of a call; an empty call to fill in
+  runStatusline,                              // Antigravity status line, as `emissions-tracker statusline`
   summarize, callEstimate, classify,          // tokens to kWh and kg CO2e; model name to class
   // travel and other entries
   loadFlightFactors, legKg, travelByMonth, summarizeTravel, otherByMonth,
@@ -14,11 +16,14 @@ import {
   loadSources, resolveSource, BUILTIN_SOURCES, loadAgents, BUILTIN_AGENTS, loadAiFactors, resolveGrid,
   // reports
   monthlySeries, shownFigures, roundToSum, equivalents,
+  EQUIVALENT_FACTORS,                          // the factors behind each equivalent
   loadProjectConfig, withSourceOptions, buildReport, publicReport, renderHtml,
 } from "emissions-tracker";
 
 import { createCollector, fileStore, memoryStore, startServer } from "emissions-tracker/collector";
 ```
+
+These names, and the names in `emissions-tracker/collector`, are the package interface. Other modules in `src/` can change in any commit.
 
 ## Examples
 
