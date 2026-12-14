@@ -321,11 +321,13 @@ test("push: refused rows are counted and sent again, and the others are recorded
     ["x2", { ...row, id: "x2", request_id: "r2", tool: "claude-code", source: "claude-code" }],
   ]);
   const storeDir = await mkdtemp(join(tmpdir(), "el-store-"));
+  let port = 0; // every run uses the first run's address, so the retry goes to the same collector
   const run = async (tools) => {
-    const server = startServer({ port: 0, token: "t", storeDir, project: ["*"], tools, log: () => {} });
+    const server = startServer({ port, token: "t", storeDir, project: ["*"], tools, log: () => {} });
     await new Promise((r) => server.once("listening", r));
+    port = server.address().port;
     try {
-      return await pushCalls(found, { url: `http://127.0.0.1:${server.address().port}/v1/calls`, token: "t", stateFile });
+      return await pushCalls(found, { url: `http://127.0.0.1:${port}/v1/calls`, token: "t", stateFile });
     } finally {
       await new Promise((r) => server.close(r));
     }
