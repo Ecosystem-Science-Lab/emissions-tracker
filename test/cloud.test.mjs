@@ -250,11 +250,6 @@ test("push: a new collector address gets every record, and an old address gets o
     const first = await push(a.url);
     assert.ok(first > 0);
     assert.equal(await stored(a), first);
-    // A file from an earlier version is one flat list with no address: the next push sends everything again.
-    const flat = Object.values(JSON.parse(await readFile(stateFile, "utf8")).collectors)[0];
-    await writeFile(stateFile, JSON.stringify(flat));
-    assert.equal(await push(a.url), first);
-    assert.equal(await stored(a), first, "the collector keeps one copy of each record");
     // Another collector address starts with an empty list.
     assert.equal(await push(b.url), first);
     assert.equal(await stored(b), first);
@@ -262,6 +257,11 @@ test("push: a new collector address gets every record, and an old address gets o
     assert.equal(await push(b.url), 0);
     // The same address with an upper-case scheme and a final slash is not a new address.
     assert.equal(await push(`${a.url.replace("http", "HTTP")}/`), 0);
+    // A file from an earlier version is one flat list with no address: the next push sends everything again.
+    const flat = Object.values(JSON.parse(await readFile(stateFile, "utf8")).collectors)[0];
+    await writeFile(stateFile, JSON.stringify(flat));
+    assert.equal(await push(a.url), first);
+    assert.equal(await stored(a), first, "the report counts each record once");
   } finally {
     await new Promise((r) => a.server.close(r));
     await new Promise((r) => b.server.close(r));
