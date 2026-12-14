@@ -540,15 +540,6 @@ test("setup: an earlier Codex hook stays as it is, with advice to remove it; ano
     const named = await runSetup(["--endpoint", bad.base, "--tools", "codex"], h.env);
     assert.match(named.out, /codex: skipped: POST \/v1\/calls returned 404\./);
     assert.doesNotMatch(named.out, /remove it|--remove/);
-    const kept = await runSetup(["--endpoint", good.base, "--tools", "codex", "--no-check"], h.env);
-    assert.equal(kept.code, 0, kept.out);
-    assert.match(kept.out, /codex: skipped: .* already has a notify command/);
-    assert.equal(await readFile(h.toml, "utf8"), commented);
-    assert.deepEqual(await names(h.env.CODEX_HOME), ["config.toml"], "no backup was made");
-    const removed = await runSetup(["--remove", "--tools", "codex"], h.env);
-    assert.equal(removed.code, 0, removed.out);
-    assert.match(removed.out, /codex: nothing to remove/);
-    assert.equal(await readFile(h.toml, "utf8"), commented);
   } finally {
     await good.close();
     await bad.close();
@@ -589,4 +580,34 @@ test("setup: --no-check sends no request, Claude Code alone sends one, a refused
   } finally {
     await server.close();
   }
+});
+
+test("setup: a notify command is ours only when its array names emissions-tracker, whatever a comment says", async () => {
+  const h = await homeWithAgents();
+  const set = () => runSetup(["--endpoint", "http://127.0.0.1:9", "--tools", "codex", "--no-check"], h.env);
+  const remove = () => runSetup(["--remove", "--tools", "codex"], h.env);
+  for (const line of ['notify = ["my-script"] # replaces emissions-tracker', 'notify = ["my-script"] # see [emissions-tracker]']) {
+    const text = `${line}\n`;
+    await writeFile(h.toml, text);
+    const kept = await set();
+    assert.equal(kept.code, 0, kept.out);
+    assert.match(kept.out, /codex: skipped: .* already has a notify command/, line);
+    assert.equal(await readFile(h.toml, "utf8"), text, line);
+    assert.deepEqual(await names(h.env.CODEX_HOME), ["config.toml"], `${line}: no backup was made`);
+    const removed = await remove();
+    assert.equal(removed.code, 0, removed.out);
+    assert.match(removed.out, /codex: nothing to remove/, line);
+    assert.equal(await readFile(h.toml, "utf8"), text, line);
+  }
+
+  // A hook of this package with a `]` inside a quoted value is still ours: setup rewrites it and --remove takes it out.
+  await writeFile(h.toml, 'notify = ["emissions-tracker", "push", "--x=]"]\n');
+  const rewritten = await set();
+  assert.match(rewritten.out, /codex: notify hook set in /, rewritten.out);
+  const now = await readFile(h.toml, "utf8");
+  assert.match(now, /notify = \[.*"push", "--quiet"/);
+  assert.doesNotMatch(now, /--x=/);
+  const gone2 = await remove();
+  assert.match(gone2.out, /codex: removed notify from /, gone2.out);
+  assert.doesNotMatch(await readFile(h.toml, "utf8"), /notify/);
 });

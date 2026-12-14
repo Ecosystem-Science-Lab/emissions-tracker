@@ -104,7 +104,7 @@ function notifyLine(lines) {
 }
 
 /** True when a notify line is one command in an array that names this package. A comment after the array does not count. */
-const ownNotify = (line) => (line.match(/^\s*notify\s*=\s*\[(.*)\]\s*(#.*)?$/)?.[1] ?? "").includes(MARK);
+const ownNotify = (line) => (line.match(/^\s*notify\s*=\s*\[(.*?)\]\s*(#.*)?$/)?.[1] ?? "").includes(MARK);
 
 /** Add or replace the notify command. JSON string escapes are valid TOML basic strings. */
 export function mergeCodexToml(text, command) {
