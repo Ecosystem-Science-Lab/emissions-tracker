@@ -327,6 +327,33 @@ test("command line: a request with no valid time is left out of every AI figure 
   assert.ok(!withMay.months.some((m) => m.month === "2026-06" && m.total > 0));
 });
 
+test("command line: a record with no model is left out of every AI figure and counted", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-nomodel-"));
+  await mkdir(join(dir, "data", "ai-use", "requests"), { recursive: true });
+  const base = { input: 0, cache_write: 0, cache_read: 0, output: 1000000, tool: "claude-code", source: "claude-code" };
+  const row = (id, extra) => JSON.stringify({ id, request_id: id, ts: "2026-02-10T10:00:00.000Z", ...base, ...extra });
+  const rows = [row("a", { model: "claude-opus-5-5" }), row("b", { model: "claude-opus-5-5", ts: "2026-03-10T10:00:00.000Z" }), row("c"), row("d", { model: "" }), row("e", { ts: undefined })];
+  await writeFile(join(dir, "data", "ai-use", "requests", "a.jsonl"), rows.join("\n") + "\n");
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use" }] }));
+  const config = join(dir, "emissions-tracker.json");
+  const line = "The report leaves out 3 AI records that have no model name.";
+  const lines = [];
+  await main(["report", "--config", config, "--today", "2026-12-31", "--json", join(dir, "r.json")], (s) => lines.push(s));
+  const ai = JSON.parse(await readFile(join(dir, "r.json"), "utf8")).info.ai_use;
+  assert.deepEqual([ai.model_requests, ai.records_without_model, ai.undated_model_requests], [2, 3, 0]);
+  assert.ok(lines.includes(line), lines.join("\n"));
+  const screen = [];
+  await main(["report", "--config", config, "--today", "2026-12-31"], (s) => screen.push(s));
+  assert.ok(screen.includes(line), screen.join("\n"));
+  // The live store of a collector is the second input.
+  await mkdir(join(dir, "live"), { recursive: true });
+  await writeFile(join(dir, "live", "events.jsonl"), row("f") + "\n");
+  await writeFile(config, JSON.stringify({ sources: [{ module: "ai-use", liveStore: "live" }] }));
+  const withLive = [];
+  await main(["report", "--config", config, "--today", "2026-12-31"], (s) => withLive.push(s));
+  assert.ok(withLive.includes("The report leaves out 4 AI records that have no model name."), withLive.join("\n"));
+});
+
 test("command line: report stops on an option that a built-in source does not accept", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-opt-"));
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "air-travel", path: "data/travel.json" }] }));

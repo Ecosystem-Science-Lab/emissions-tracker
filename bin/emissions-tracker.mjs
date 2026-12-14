@@ -158,8 +158,11 @@ async function saveCalls(found, report, project, opts, say, match) {
   if (!found.size) say(`No session matched ${match.source}. --match is a regular expression for project folder paths.`);
   if (!written) return say(found.size ? found.size === 1 ? `The record is already in another file of ${join(dir, "requests")}, so no file was written.` : `All ${n(found.size)} records are already in other files of ${join(dir, "requests")}, so no file was written.` : "No records, so no file was written.");
   const factors = await loadAiFactors(ai.factors ? resolve(project.baseDir, ai.factors) : null, ai.modelClasses, ai.region);
-  const summary = summarize(dedupeCalls(await readJsonlDir(join(dir, "requests"))), factors);
+  const stored = await readJsonlDir(join(dir, "requests"));
+  const modelless = stored.filter((r) => !r || !r.model).length;
+  const summary = summarize(dedupeCalls(stored), factors);
   say(`New records: ${n(added)}. Total in the AI use directory: ${count(summary.total.calls, "record", "records")}, ${n(summary.total.tokens)} tokens.`);
+  if (modelless > 0) say(`The AI use directory has ${count(modelless, "record", "records")} with no model name. The report leaves them out.`);
   say(`Wrote ${file}`);
   printTotals(summary, say);
   if (project.sources && !sourceOptions(project, "ai-use") && !named) say(`The settings list no "ai-use" source, so \`report\` does not read ${dir}. Add { "module": "ai-use", "dir": "..." } to "sources". \`report\` reads only the folders that its sources name.`);
@@ -378,6 +381,7 @@ async function report(opts, say) {
   const notes = () => {
     for (const i of Object.values(pub.info ?? {})) {
       if (i?.undated_model_requests > 0) say(`The report leaves out ${i.undated_model_requests} AI ${i.undated_model_requests === 1 ? "request that has" : "requests that have"} no valid time.`);
+      if (i?.records_without_model > 0) say(`The report leaves out ${i.records_without_model} AI ${i.records_without_model === 1 ? "record that has" : "records that have"} no model name.`);
     }
     for (const d of Object.values(r.details ?? {})) unplacedNote(d?.summary, say);
   };
