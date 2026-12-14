@@ -14,7 +14,7 @@ import { PROXY_TOKEN, cloudHookCommand, cloudLabel, folderPattern, isCloudSessio
 import { loadAiFactors } from "../src/ai/factors.mjs";
 import { runStatusline } from "../src/ai/readers/antigravity.mjs";
 import { mergeRepoClaude, mergeRepoGeminiEnv, readJsonFile, readText, setupMachine, writeText } from "../src/ai/setup.mjs";
-import { endpoints, loadMachineConfig, loadProjectConfig, machineHome, sourceOptions, tokenFor, withSourceOptions, withheldNotice } from "../src/config.mjs";
+import { collectorAddress, endpoints, loadMachineConfig, loadProjectConfig, machineHome, sourceOptions, tokenFor, withSourceOptions, withheldNotice } from "../src/config.mjs";
 import { buildReport, publicReport } from "../src/report/build.mjs";
 import { renderHtml } from "../src/report/html.mjs";
 import { isAiInfo, kwhDigits } from "../src/report/series.mjs";
@@ -172,9 +172,9 @@ const notAccepted = (rejected) => `The collector did not accept ${n(rejected)} r
 
 async function push(opts, say) {
   const { machine, project } = await context(opts);
-  const address = opts.endpoint ?? process.env.EMISSIONS_TRACKER_ENDPOINT ?? project.collector?.endpoint ?? machine.endpoint;
-  if (!address || address === true) throw new Error("No collector address. Run `emissions-tracker setup`, or give --endpoint.");
-  const { base, calls: url } = endpoints(String(address));
+  const address = collectorAddress(opts, process.env, project, machine);
+  if (!address) throw new Error("No collector address. Run `emissions-tracker setup`, or give --endpoint.");
+  const { base, calls: url } = endpoints(address);
   // The token that setup saved goes only to the endpoint that setup saved (see tokenFor).
   const { token, withheld, saved } = tokenFor(base, machine);
   if (withheld) throw new Error(`${withheldNotice(base, saved)} To send there, set EMISSIONS_TRACKER_TOKEN to the token of that collector, or run \`emissions-tracker setup --endpoint ${base}\`.`);
@@ -228,11 +228,11 @@ async function runHook(opts, say, env, input) {
   const match = new RegExp(String(opts.match ?? project.match ?? machine.match ?? folderPattern(basename(dir))), "i");
   const agents = await loadAgents(project.agents, project.baseDir);
   const { found, report } = await gather({ match, since: sinceOf(opts), tools: toolsOf(opts), agents, env });
-  const endpoint = opts.endpoint ?? env.EMISSIONS_TRACKER_ENDPOINT ?? project.collector?.endpoint ?? machine.endpoint;
-  if (endpoint && endpoint !== true) {
-    const seconds = Number(opts["send-timeout"] ?? 60);
-    if (!(seconds >= 1 && seconds <= 80)) throw new Error("--send-timeout must be a number of seconds from 1 to 80.");
+  const endpoint = collectorAddress(opts, env, project, machine);
+  if (endpoint) {
     try {
+      const seconds = Number(opts["send-timeout"] ?? 60);
+      if (!(seconds >= 1 && seconds <= 80)) throw new Error("--send-timeout must be a number of seconds from 1 to 80.");
       const { base, calls: url } = endpoints(String(endpoint));
       const { token: own, withheld, saved } = tokenFor(base, machine, env);
       if (withheld) say(withheldNotice(base, saved));
