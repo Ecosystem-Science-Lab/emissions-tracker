@@ -129,7 +129,7 @@ export function shownFigures(series, { digits = (n) => digitsFor(n, "kg") } = {}
     row.total = sumShown(row.values);
     for (const i of idx) monthRows[i].total = sumShown(monthRows[i].values);
     const rows = idx.map((i) => series[i]);
-    Object.assign(row, rangeEnds(row.total, sumOf(rows, null), sumOf(rows, null, "low"), sumOf(rows, null, "high"), digits(row.total)));
+    Object.assign(row, rangeEnds(row.total, sumOf(rows, null), sumOf(rows, null, "low"), sumOf(rows, null, "high"), Math.max(...Object.values(row.digits))));
   });
   const totals = {};
   for (const s of sources) totals[s] = { shown: grand[s], ...rangeEnds(grand[s], sumOf(series, s), sumOf(series, s, "low"), sumOf(series, s, "high"), places[s]) };
