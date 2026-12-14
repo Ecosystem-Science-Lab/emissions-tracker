@@ -498,3 +498,15 @@ test("command line: the source key __proto__ stops the report with a clear error
   await assert.rejects(run("__proto__"), /"__proto__".*reserved/);
   assert.match((await run("constructor")).out.join("\n"), /Car: 4\.00 kg CO2e/);
 });
+
+test("command line: an airport or cabin named like an Object.prototype member is unknown, as any other unknown value is", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-air-"));
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "air-travel", file: "travel.json" }] }));
+  const run = async (leg) => {
+    await writeFile(join(dir, "travel.json"), JSON.stringify({ trips: [{ id: "t", legs: [{ date: "2026-03-01", from: "JFK", to: "LHR", ...leg }] }] }));
+    return cli(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13"], { env: homeEnv(join(dir, "home")), cwd: dir });
+  };
+  await assert.rejects(run({ from: "constructor" }), /Unknown airport constructor/);
+  await assert.rejects(run({ to: "toString" }), /Unknown airport toString/);
+  await assert.rejects(run({ cabin: "toString" }), /Unknown cabin "toString"/);
+});
