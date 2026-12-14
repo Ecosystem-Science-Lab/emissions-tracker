@@ -357,6 +357,8 @@ test("push: an empty EMISSIONS_TRACKER_ENDPOINT does not hide the collector in t
   try {
     await withEnv(shell, () => assert.rejects(main(["push", "--endpoint", ...args], quiet), /No collector address/));
     assert.equal((await fileStore(storeDir).read()).length, 0, "a bare --endpoint sent nothing");
+    await withEnv(shell, () => assert.rejects(main(["push", "--endpoint", "", ...args], quiet), /No collector address/));
+    assert.equal((await fileStore(storeDir).read()).length, 0, "a blank --endpoint sent nothing");
     await withEnv(shell, () => main(["push", ...args], quiet));
     assert.ok((await fileStore(storeDir).read()).length > 0);
   } finally {
