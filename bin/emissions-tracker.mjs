@@ -257,6 +257,7 @@ async function runHook(opts, say, env, input) {
   await saveCalls(found, report, project, { ...opts, label }, say, match);
 }
 
+const CLOSED_INPUT = "No answer was read, because standard input is closed. Give --endpoint and --token, or set EMISSIONS_TRACKER_TOKEN.";
 let reader = null; // one reader for the whole command: piped input can have the answers to several questions
 async function ask(question) {
   reader ??= (() => {
@@ -264,10 +265,16 @@ async function ask(question) {
     const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: Boolean(process.stdin.isTTY && process.stdout.isTTY) });
     return { rl, lines: rl[Symbol.asyncIterator]() };
   })();
-  reader.rl.setPrompt(question);
-  reader.rl.prompt();
+  try {
+    reader.rl.setPrompt(question);
+    reader.rl.prompt();
+  } catch (err) {
+    // A terminal can close the reader (Ctrl-D) before this question is shown. The next read then gives
+    // an answer that was already buffered, or reports that input is closed.
+    if (err.code !== "ERR_USE_AFTER_CLOSE") throw err;
+  }
   const { value, done } = await reader.lines.next();
-  if (done) throw new Error("No answer was read, because standard input is closed. Give --endpoint and --token, or set EMISSIONS_TRACKER_TOKEN.");
+  if (done) throw new Error(CLOSED_INPUT);
   return value.trim();
 }
 const closeReader = () => {
