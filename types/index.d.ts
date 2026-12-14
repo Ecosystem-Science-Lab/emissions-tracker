@@ -118,9 +118,9 @@ export interface ProjectConfig {
   collector?: { endpoint?: string };
   baseDir: string; file: string | null; [k: string]: unknown;
 }
-/** One report line returned by a source module. `info` and `factors` are published; `details` stays private. */
 /** A sentence that `report` prints about a source line. Kept private: `publicReport` does not copy it. */
 export interface ReportNote { code: string; text: string; count?: number; file?: string }
+/** One report line returned by a source module. `info` and `factors` are published; `details` and `notes` stay private. */
 export interface SourceLine {
   key: string; label?: string; months: MonthMap;
   info?: Record<string, unknown>; factors?: Record<string, string>; details?: unknown; notes?: ReportNote[];
