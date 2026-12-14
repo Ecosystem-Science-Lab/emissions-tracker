@@ -457,8 +457,8 @@ export async function setupMachine(opts) {
     const failedResults = results.filter((r) => r.skipped);
     const failed = failedResults.map((r) => r.failed);
     if (failed.length && configExisted) {
-      // A file that was not changed still sends telemetry (and may hold the token), and a Codex hook still needs the token for push.
-      log(`token and collector address kept in ${configFile}, because ${failed.join(", ")} still ${failed.length > 1 ? "use" : "uses"} them.`);
+      // A file that was not changed can still send telemetry and hold the token, and a Codex hook can still need the token for push.
+      log(`${configFile} was not changed, because removal failed for ${failed.join(", ")}.`);
     } else if (configExisted && o.tools) {
       log(`token kept in ${configFile}, because the other agents use it. Run setup --remove with no --tools to delete it.`);
     } else if (configExisted) {
@@ -473,7 +473,7 @@ export async function setupMachine(opts) {
       if (hadToken) log(`token removed from ${configFile}`);
     }
     log("Backup copies that an earlier version made of agent settings files (names ending in .bak-<time>) can contain the token. Delete them when you no longer need them.");
-    if (failed.length) throw new Error(`setup --remove could not change ${failed.join(", ")}. Correct each file, then run setup --remove again.`);
+    if (failed.length) throw new Error(`setup --remove could not change ${failed.join(", ")}. Correct each file, then run the same command again.`);
     return { tools };
   }
 
