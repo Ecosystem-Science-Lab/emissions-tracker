@@ -83,7 +83,7 @@ export async function loadSources(cfg, { today }) {
     for (const line of (await mod.load(ctx)) ?? []) {
       const where = `source "${mod.name ?? spec.module ?? spec}"`;
       if (!KEY.test(String(line.key))) throw new Error(`${where} returned an invalid key "${line.key}". A key has 1 to 60 letters, digits, hyphens or underscores.`);
-      if (line.key in Object.prototype) throw new Error(`${where} returned the key "${line.key}", which is a reserved name`);
+      if (line.key === "__proto__") throw new Error(`${where} returned the key "__proto__", which is a reserved name`);
       if (seen.has(line.key)) throw new Error(`${where} returned the key "${line.key}", which another source already uses`);
       for (const [m, r] of Object.entries(line.months ?? {})) {
         if (!/^\d{4}-\d{2}$/.test(m) || ![r?.low, r?.central, r?.high].every(Number.isFinite)) throw new Error(`${where}, key "${line.key}": month "${m}" must be YYYY-MM and must have numbers for low, central and high`);

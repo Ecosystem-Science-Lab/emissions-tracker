@@ -483,12 +483,11 @@ test("command line: push with a collector URL that ends in very many slashes fai
   assert.ok(Date.now() - started < 5000, `took ${Date.now() - started} ms`);
 });
 
-test("command line: a source key named like an Object.prototype member stops the report with a clear error", async () => {
+test("command line: the source key __proto__ stops the report with a clear error, and constructor still reports", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-key-"));
-  await writeFile(join(dir, "other.json"), JSON.stringify({ entries: [{ date: "2026-03-01", category: "Hotel nights", kg_co2e: 5 }] }));
-  for (const key of ["__proto__", "constructor", "toString"]) {
-    await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "entries", file: "other.json" }, { module: "activity", key, label: "Car", file: "car.csv", unit: "mile", kg_co2e_per_unit: 0.4 }] }));
-    await writeFile(join(dir, "car.csv"), "date,quantity\n2026-03-01,10\n");
-    await assert.rejects(cli(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13"], { env: homeEnv(join(dir, "home")), cwd: dir }), new RegExp(`"${key}".*reserved`));
-  }
+  await writeFile(join(dir, "car.csv"), "date,quantity\n2026-03-01,10\n");
+  const run = (key) => writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "activity", key, label: "Car", file: "car.csv", unit: "mile", kg_co2e_per_unit: 0.4 }] }))
+    .then(() => cli(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13"], { env: homeEnv(join(dir, "home")), cwd: dir }));
+  await assert.rejects(run("__proto__"), /"__proto__".*reserved/);
+  assert.match((await run("constructor")).out.join("\n"), /Car: 4\.00 kg CO2e/);
 });
