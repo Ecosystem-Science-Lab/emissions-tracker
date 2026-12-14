@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cp, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, cp, mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { cli, homeEnv } from "./helpers.mjs";
 import { blankCall, cleanPushedCall, dedupeCalls, toolOf } from "../src/ai/calls.mjs";
 import { fileStore, startServer } from "../src/collector/index.mjs";
 import { otlpToCalls } from "../src/ai/otlp.mjs";
@@ -11,7 +12,7 @@ import { callEstimate, classify, summarize } from "../src/ai/energy.mjs";
 import { collectCalls, unloggedCalls } from "../src/ai/readers/claude-code.mjs";
 import { collectCodex, parseRollout } from "../src/ai/readers/codex.mjs";
 import { collectGemini } from "../src/ai/readers/gemini-cli.mjs";
-import { collectAntigravity, usageLine } from "../src/ai/readers/antigravity.mjs";
+import { collectAntigravity, runStatusline, usageLine } from "../src/ai/readers/antigravity.mjs";
 import { gather, pushCalls, writeRecords } from "../src/ai/collect.mjs";
 import { loadAiFactors } from "../src/ai/factors.mjs";
 import { parseArgs } from "../bin/emissions-tracker.mjs";
@@ -274,13 +275,48 @@ test("Antigravity: the status line records each new response once, for matching 
   });
   const state = {};
   const first = usageLine(state, payload("c1", "/home/dev/code/my-project", 63382, 20857, 346), match, "2026-12-09T10:00:00.000Z");
-  assert.deepEqual(first, { ts: "2026-12-09T10:00:00.000Z", conversation: "c1", model: "Gemini 3.1 Pro (High)", input: 63382, cache_write: 0, cache_read: 20857, output: 346 });
+  assert.deepEqual(first, { ts: "2026-12-09T10:00:00.000Z", conversation: "c1", model: "Gemini 3.1 Pro (High)", folder: "/home/dev/code/my-project", input: 63382, cache_write: 0, cache_read: 20857, output: 346 });
   assert.equal(usageLine(state, payload("c1", "/home/dev/code/my-project", 63382, 20857, 346), match), null, "shown again, not recorded again");
   assert.equal(usageLine(state, payload("c2", "/home/dev/code/other-project", 10, 0, 1), match), null);
   const file = join(await mkdtemp(join(tmpdir(), "el-agy-")), "antigravity.jsonl");
   await writeFile(file, JSON.stringify(first) + "\n" + JSON.stringify(first) + "\n");
-  const { calls } = await collectAntigravity(file);
+  const { calls } = await collectAntigravity(file, match);
   assert.deepEqual([...calls.values()].map((c) => [c.tool, c.input, c.cache_read, c.output]), [["antigravity", 63382, 20857, 346]]);
+});
+
+test("Antigravity: collect applies --match to the recorded folder and still counts lines without one", async () => {
+  const root = await mkdtemp(join(tmpdir(), "el-agy-match-"));
+  const env = homeEnv(root);
+  const machine = join(root, ".emissions-tracker");
+  await mkdir(machine, { recursive: true });
+  await writeFile(join(machine, "config.json"), JSON.stringify({ match: "code/(alpha|beta)" }));
+  const payload = (conv, dir, input) => JSON.stringify({
+    conversation_id: conv, workspace: { project_dir: dir }, model: { id: "Gemini 3.1 Pro (High)" },
+    context_window: { current_usage: { input_tokens: input, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } },
+  });
+  const discard = { write() {} };
+  runStatusline({ input: payload("c1", "/home/dev/code/alpha", 100), env, stdout: discard });
+  runStatusline({ input: payload("c2", "/home/dev/code/beta", 200), env, stdout: discard });
+  const old = { ts: "2026-12-01T10:00:00.000Z", conversation: "c0", model: "Gemini 3.1 Pro (High)", input: 50, cache_write: 0, cache_read: 0, output: 5 };
+  await appendFile(join(machine, "antigravity.jsonl"), JSON.stringify(old) + "\n");
+  const project = join(root, "project");
+  await mkdir(project);
+  await writeFile(join(project, "emissions-tracker.json"), JSON.stringify({}));
+  const sessions = async (match, name) => {
+    const out = join(root, name);
+    await cli(["collect", "--config", join(project, "emissions-tracker.json"), "--match", match, "--tools", "antigravity", "--dir", out], { env, cwd: project });
+    const rows = [];
+    for (const f of await readdir(join(out, "requests"))) {
+      for (const l of (await readFile(join(out, "requests", f), "utf8")).split("\n")) if (l) rows.push(JSON.parse(l));
+    }
+    return rows;
+  };
+  const rows = await sessions("code/alpha", "out-alpha");
+  assert.deepEqual(rows.map((r) => r.session).sort(), ["c0", "c1"], "beta is left out; the old line without a folder still counts");
+  assert.deepEqual((await sessions("code/beta", "out-beta")).map((r) => r.session).sort(), ["c0", "c2"], "alpha is left out; the recorder did record beta");
+  const c1 = rows.find((r) => r.session === "c1");
+  assert.deepEqual(Object.keys(c1).sort(), ["agent", "cache_read", "cache_write", "cache_write_1h", "geo", "id", "input", "model", "output", "request_id", "session", "source", "thinking", "tool", "ts", "web_fetch", "web_search"].sort());
+  assert.ok(!JSON.stringify(rows).includes("/home/dev"), "the folder is not written to the AI use file");
 });
 
 test("push: rows are checked and reduced to the stored fields", () => {

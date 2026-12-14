@@ -4,7 +4,6 @@
 //           "airports": { "XXX": { "name", "country", "lat", "lon" } } }
 // A leg gives two IATA codes, or `distance_km` for a route the airport table cannot measure.
 // `airports` in the file is optional and adds to or replaces entries of factors/airports.json.
-import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dayOf } from "../util/dates.mjs";
 import { readJson } from "../util/files.mjs";
@@ -18,8 +17,7 @@ const plus = (a, b) => ({ low: a.low + b.low, central: a.central + b.central, hi
 export async function loadFlightFactors({ flightFactors = null, airports = null } = {}) {
   const read = async (p, name) => {
     const file = p ?? fileURLToPath(new URL(name, FACTORS_DIR));
-    await readFile(file); // throws the system error (ENOENT and others) for a file that cannot be read
-    return readJson(file, undefined, { strict: true });
+    return readJson(file);
   };
   const f = await read(flightFactors, "flights-desnz-2026.json");
   const a = await read(airports, "airports.json");

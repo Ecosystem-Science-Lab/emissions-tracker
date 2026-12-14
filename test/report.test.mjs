@@ -383,6 +383,13 @@ test("command line: report stops on an option named load, which a module object 
   await assert.rejects(main(["report", "--config", join(dir, "emissions-tracker.json")], ctx), /does not accept the option "load"/);
 });
 
+test("command line: report stops with the system error for a travel file that exists and cannot be read", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-eisdir-"));
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "air-travel", file: "travel.json" }] }));
+  await mkdir(join(dir, "travel.json")); // a folder where the file belongs
+  await assert.rejects(main(["report", "--config", join(dir, "emissions-tracker.json")], ctx), /EISDIR/);
+});
+
 test("command line: report stops on a settings, travel, activity or flight factors file that is not valid JSON, and quotes no text of the file", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-json-"));
   await writeFile(join(dir, "emissions-tracker.json"), '{ "name": "Lab", }');
