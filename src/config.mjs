@@ -35,6 +35,23 @@ export function endpoints(url) {
   return { base, logs: `${base}/v1/logs`, calls: `${base}/v1/calls` };
 }
 
+/**
+ * The collector address for `push` and the hook. The first source that has a value wins:
+ * --endpoint, then EMISSIONS_TRACKER_ENDPOINT, then "collector": { "endpoint" } in the project
+ * settings, then the endpoint that `setup` saved. An empty or blank environment, project or saved
+ * value has no value, so the next source is used. A --endpoint that is bare or blank gives null:
+ * the command line names the destination, so no other source replaces it.
+ */
+export function collectorAddress(opts, env, project, machine) {
+  const blank = (v) => typeof v === "string" && v.trim() === "";
+  if (opts.endpoint === true || blank(opts.endpoint)) return null;
+  for (const value of [opts.endpoint, env.EMISSIONS_TRACKER_ENDPOINT, project.collector?.endpoint, machine.endpoint]) {
+    if (value === undefined || value === null || blank(value)) continue;
+    return value;
+  }
+  return null;
+}
+
 /** The URL that a send requests, in the form `fetch` uses. The scheme and host case, a default port and a final slash do not change it. */
 const target = (base) => new URL(`${base}/v1/calls`).href;
 
