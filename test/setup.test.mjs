@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -322,15 +322,7 @@ test("setup --remove: a settings file with comments does not stop the removal fr
   const plain = await readFile(claudeFile, "utf8");
   const withComment = `// a comment\n${plain}`;
   await writeFile(claudeFile, withComment);
-  const remove = async () => {
-    const child = spawn(process.execPath, [cli, "setup", "--remove"], { env: { PATH: process.env.PATH, ...env }, cwd: home, stdio: ["ignore", "pipe", "pipe"] });
-    let out = "";
-    let err = "";
-    child.stdout.on("data", (d) => (out += d));
-    child.stderr.on("data", (d) => (err += d));
-    const status = await new Promise((done) => child.once("close", done));
-    return { status, out, err };
-  };
+  const remove = () => removeIn(env, home);
   const first = await remove();
   assert.equal(first.status, 1);
   assert.doesNotMatch(await readFile(join(env.CODEX_HOME, "config.toml"), "utf8"), /notify/);
@@ -349,6 +341,112 @@ test("setup --remove: a settings file with comments does not stop the removal fr
   assert.equal(second.status, 0, second.err);
   assert.doesNotMatch(await readFile(claudeFile, "utf8"), /OTEL_EXPORTER_OTLP_LOGS_ENDPOINT/);
   assert.deepEqual(JSON.parse(await readFile(configFile, "utf8")), { match: "x", removed_endpoint: urls.base });
+});
+
+const cannotChmod = process.platform === "win32" || process.getuid?.() === 0;
+
+/** Run `setup --remove` in a child process, so the exit code is checked. */
+const removeIn = async (env, home, ...args) => {
+  const child = spawn(process.execPath, [cli, "setup", "--remove", ...args], { env: { PATH: process.env.PATH, ...env }, cwd: home, stdio: ["ignore", "pipe", "pipe"] });
+  let out = "";
+  let err = "";
+  child.stdout.on("data", (d) => (out += d));
+  child.stderr.on("data", (d) => (err += d));
+  const status = await new Promise((done) => child.once("close", done));
+  return { status, out, err };
+};
+
+test("setup --remove: a Claude settings folder that cannot be searched keeps the token, and the other agents are removed", { skip: cannotChmod }, async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-removeeacces-"));
+  const env = homeEnv(home);
+  for (const d of [env.CLAUDE_CONFIG_DIR, env.CODEX_HOME]) await mkdir(d, { recursive: true });
+  await runCli(["setup", "--endpoint", urls.base, "--token", "tok53", "--match", "x", "--no-check", "--tools", "claude,codex"], { env, cwd: home });
+  const configFile = join(env.EMISSIONS_TRACKER_HOME, "config.json");
+  const before = await readFile(configFile, "utf8");
+  const claudeFile = join(env.CLAUDE_CONFIG_DIR, "settings.json");
+  await chmod(env.CLAUDE_CONFIG_DIR, 0o000);
+  try {
+    const first = await removeIn(env, home);
+    assert.equal(first.status, 1, first.out + first.err);
+    assert.match(first.out, /claude: skipped: EACCES/);
+    assert.match(first.out, /codex: removed notify/);
+    assert.doesNotMatch(first.out, /claude: nothing to remove/);
+    assert.doesNotMatch(first.out, /token removed/);
+    assert.doesNotMatch(first.out + first.err, /tok53/);
+    assert.ok(first.err.includes(claudeFile), first.err);
+    assert.equal(await readFile(configFile, "utf8"), before);
+  } finally {
+    await chmod(env.CLAUDE_CONFIG_DIR, 0o700);
+  }
+  assert.match(await readFile(claudeFile, "utf8"), /OTEL_EXPORTER_OTLP_HEADERS/);
+  const second = await removeIn(env, home);
+  assert.equal(second.status, 0, second.out + second.err);
+  assert.doesNotMatch(await readFile(claudeFile, "utf8"), /OTEL_EXPORTER_OTLP_HEADERS/);
+  assert.doesNotMatch(await readFile(configFile, "utf8"), /tok53/);
+});
+
+test("setup and setup --remove: a .gemini folder that cannot be searched is reported for Gemini CLI and Antigravity, and the token is kept", { skip: cannotChmod }, async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-removegemini-"));
+  const env = homeEnv(home);
+  const gemini = join(home, ".gemini");
+  for (const d of [env.CLAUDE_CONFIG_DIR, gemini]) await mkdir(d, { recursive: true });
+  await runCli(["setup", "--endpoint", urls.base, "--token", "tok53", "--match", "x", "--no-check", "--tools", "claude,gemini"], { env, cwd: home });
+  const configFile = join(env.EMISSIONS_TRACKER_HOME, "config.json");
+  await chmod(gemini, 0o000);
+  let before;
+  try {
+    const set = await runCli(["setup", "--endpoint", urls.base, "--token", "tok53", "--match", "x", "--no-check"], { env, cwd: home });
+    const setOut = set.out.join("\n");
+    assert.match(setOut, /gemini: skipped: EACCES/);
+    assert.match(setOut, /antigravity: skipped: EACCES/);
+    assert.match(setOut, /claude: /);
+    assert.doesNotMatch(setOut + set.err.join("\n"), /tok53/);
+    before = await readFile(configFile, "utf8");
+    const run = await removeIn(env, home);
+    assert.equal(run.status, 1, run.out + run.err);
+    assert.match(run.out, /gemini: skipped: EACCES/);
+    assert.match(run.out, /antigravity: skipped: EACCES/);
+    assert.match(run.out, /claude: removed/);
+    assert.doesNotMatch(run.out, /token removed/);
+    assert.doesNotMatch(run.out + run.err, /tok53/);
+    assert.equal(await readFile(configFile, "utf8"), before);
+  } finally {
+    await chmod(gemini, 0o700);
+  }
+  assert.match(before, /tok53/);
+  assert.match(await readFile(join(gemini, "settings.json"), "utf8"), /otlpEndpoint/);
+});
+
+test("setup and setup --remove: a Gemini folder with a tmp link that loops is skipped with ELOOP, and nothing is written or the token kept", { skip: process.platform === "win32" }, async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-geminiloop-"));
+  const env = homeEnv(home);
+  const gemini = join(home, ".gemini");
+  await mkdir(gemini, { recursive: true });
+  await symlink("tmp", join(gemini, "tmp"));
+  const set = await runCli(["setup", "--endpoint", urls.base, "--token", "tok53", "--match", "x", "--no-check"], { env, cwd: home });
+  assert.match(set.out.join("\n"), /gemini: skipped: ELOOP/);
+  assert.doesNotMatch(set.out.join("\n") + set.err.join("\n"), /tok53/);
+  await assert.rejects(stat(join(gemini, "settings.json")), { code: "ENOENT" });
+  const configFile = join(env.EMISSIONS_TRACKER_HOME, "config.json");
+  const before = await readFile(configFile, "utf8");
+  const run = await removeIn(env, home);
+  assert.equal(run.status, 1, run.out + run.err);
+  assert.match(run.out, /gemini: skipped: ELOOP/);
+  assert.doesNotMatch(run.out, /token removed/);
+  assert.equal(await readFile(configFile, "utf8"), before);
+});
+
+test("setup --remove: a settings folder under a regular file is nothing to remove", async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-removenotdir-"));
+  const env = homeEnv(home);
+  await writeFile(join(home, "plainfile"), "x");
+  env.CLAUDE_CONFIG_DIR = join(home, "plainfile", "claude");
+  await mkdir(env.EMISSIONS_TRACKER_HOME, { recursive: true });
+  await writeFile(join(env.EMISSIONS_TRACKER_HOME, "config.json"), JSON.stringify({ endpoint: urls.base, token: "tok53", match: "x" }));
+  const run = await removeIn(env, home, "--tools", "claude");
+  assert.equal(run.status, 0, run.out + run.err);
+  assert.match(run.out, /claude: nothing to remove/);
+  assert.match(run.out, /token kept/);
 });
 
 test("setup: an address that differs only in scheme case, host case, a default port or a final slash is the same collector", async () => {
