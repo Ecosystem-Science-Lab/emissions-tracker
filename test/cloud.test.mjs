@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createServer } from "node:http";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HOOK_MARK, cloudHookCommand, cloudLabel, folderPattern, isCloudSession, mergeRepoCloudHook, removeRepoCloudHook } from "../src/ai/cloud.mjs";
-import { blankCall } from "../src/ai/calls.mjs";
+import { blankCall, dedupeCalls } from "../src/ai/calls.mjs";
 import { pushCalls } from "../src/ai/collect.mjs";
 import { fileStore, startServer } from "../src/collector/index.mjs";
 import { hook, main } from "../bin/emissions-tracker.mjs";
@@ -224,6 +224,47 @@ test("the saved token goes only to the saved endpoint", async () => {
     assert.deepEqual(collector.seen.slice(2), ["Bearer saved-secret"]);
   } finally {
     await collector.close();
+  }
+});
+
+test("push: a new collector address gets every record, and an old address gets only new ones", async () => {
+  const { root, dir } = await cloudProject();
+  const env = { ...homeEnv(join(root, "sh")), CLAUDE_CONFIG_DIR: aiFixtures, CODEX_HOME: join(root, "none"), EMISSIONS_TRACKER_TOKEN: "t" };
+  const stateFile = join(env.EMISSIONS_TRACKER_HOME, "pushed.json");
+  await writeFile(join(dir, "emissions-tracker.json"), "{}");
+  const start = async (name) => {
+    const storeDir = join(root, name);
+    const server = startServer({ port: 0, token: "t", storeDir, project: ["*"], log: quiet });
+    await new Promise((r) => server.once("listening", r));
+    return { server, storeDir, url: `http://127.0.0.1:${server.address().port}` };
+  };
+  const a = await start("store-a");
+  const b = await start("store-b");
+  const push = async (endpoint) => {
+    const lines = [];
+    await withEnv(env, () => main(["push", "--endpoint", endpoint, "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], (l) => lines.push(l)));
+    return Number(lines.join("\n").match(/Sent ([\d,]+) new or changed records/)[1].replace(/,/g, ""));
+  };
+  const stored = async (c) => dedupeCalls(await fileStore(c.storeDir).read()).length;
+  try {
+    const first = await push(a.url);
+    assert.ok(first > 0);
+    assert.equal(await stored(a), first);
+    // A file from an earlier version is one flat list with no address: the next push sends everything again.
+    const flat = Object.values(JSON.parse(await readFile(stateFile, "utf8")).collectors)[0];
+    await writeFile(stateFile, JSON.stringify(flat));
+    assert.equal(await push(a.url), first);
+    assert.equal(await stored(a), first, "the collector keeps one copy of each record");
+    // Another collector address starts with an empty list.
+    assert.equal(await push(b.url), first);
+    assert.equal(await stored(b), first);
+    assert.equal(await push(a.url), 0);
+    assert.equal(await push(b.url), 0);
+    // The same address with an upper-case scheme and a final slash is not a new address.
+    assert.equal(await push(`${a.url.replace("http", "HTTP")}/`), 0);
+  } finally {
+    await new Promise((r) => a.server.close(r));
+    await new Promise((r) => b.server.close(r));
   }
 });
 

@@ -78,7 +78,9 @@ export async function writeRecords(found, { dir, label }) {
 
 /**
  * Send calls the collector has not received from this machine yet to its /v1/calls route.
- * `stateFile` remembers what was sent, so a row is sent again only when its counts change.
+ * `stateFile` remembers what was sent to each collector address, so a row is sent again only when its
+ * counts change or the address is new. A file from an earlier version has no addresses, so the first
+ * run sends all rows again and the collector keeps one copy of each.
  * Returns `pushed` (rows the collector accepted) and `rejected` (rows it refused, for example
  * a tool that is not built in and was not named with --tools). The collector's reply must have
  * an integer `accepted`; any other reply is an error and nothing from that batch is recorded as
@@ -90,7 +92,12 @@ export async function writeRecords(found, { dir, label }) {
  */
 export async function pushCalls(found, { url, token, stateFile, batchSize = 1000, fetchImpl = globalThis.fetch, signal }) {
   if (!token) throw new Error("No collector token. Run `emissions-tracker setup` first, or set EMISSIONS_TRACKER_TOKEN.");
-  const sent = await readJson(stateFile, {});
+  const state = await readJson(stateFile, {});
+  const collectors = state && typeof state.collectors === "object" && state.collectors && !Array.isArray(state.collectors) ? state.collectors : {};
+  // The key is the address in the form `fetch` requests, the same form that `target()` in config.mjs
+  // uses to compare addresses for the saved token.
+  const key = new URL(url).href;
+  const sent = (collectors[key] ??= {});
   const pending = [];
   for (const [id, c] of found) {
     const row = toStoredRow(c);
@@ -127,7 +134,7 @@ export async function pushCalls(found, { url, token, stateFile, batchSize = 1000
     rejected += batch.length - accepted;
     if (recorded.length) {
       await mkdir(join(stateFile, ".."), { recursive: true });
-      await writeFile(stateFile, JSON.stringify(sent));
+      await writeFile(stateFile, JSON.stringify({ collectors }));
     }
   }
   return { pushed, rejected };
