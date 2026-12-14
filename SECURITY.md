@@ -24,4 +24,4 @@ Before you send the report, replace each real token, collector address and name 
 
 ## Versions
 
-The package has no release yet. Corrections go to the `main` branch.
+Corrections go to the `main` branch first and then to the next release. Only the latest release and `main` get corrections.

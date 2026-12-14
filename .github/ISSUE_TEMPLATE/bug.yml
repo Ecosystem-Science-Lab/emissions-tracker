@@ -40,8 +40,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: Commit of the package
-      description: The commit that you installed, for example `681aaaa`. If you do not know it, give the date on which you installed the package.
+      label: Version of the package
+      description: The release that you installed, for example `v0.1.0`, or the commit if you installed from `main`. If you do not know it, give the date on which you installed the package.
     validations:
       required: true
   - type: input
