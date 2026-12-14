@@ -38,3 +38,13 @@ export function reportText(pub) {
   }
   return lines;
 }
+
+/**
+ * The texts of the report notes, in print order: source order, with the `unplaced_models` notes
+ * last. (The earlier report printed the counts of every source first, then the unplaced models of
+ * every source. Issue 19 can remove this order.)
+ */
+export function noteLines(notes) {
+  const last = (note) => note.code === "unplaced_models";
+  return [...notes.filter((note) => !last(note)), ...notes.filter(last)].map((note) => note.text);
+}

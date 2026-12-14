@@ -23,6 +23,7 @@
 //   info      optional, PUBLISHED as is: only totals that reveal nothing private
 //   factors   optional, PUBLISHED: { name: version } of the factor sets used
 //   details   optional, kept private: anything useful to the owner (never published)
+//   notes     optional, kept private: [{ code, text, count?, file? }], one full sentence each, printed by `report`
 //
 // See docs/extending.md.
 import { pathToFileURL } from "node:url";
@@ -87,8 +88,9 @@ export async function loadSources(cfg, { today }) {
       for (const [m, r] of Object.entries(line.months ?? {})) {
         if (!/^\d{4}-\d{2}$/.test(m) || ![r?.low, r?.central, r?.high].every(Number.isFinite)) throw new Error(`${where}, key "${line.key}": month "${m}" must be YYYY-MM and must have numbers for low, central and high`);
       }
+      if (line.notes != null && !(Array.isArray(line.notes) && line.notes.every((x) => x && typeof x.code === "string" && typeof x.text === "string"))) throw new Error(`${where}, key "${line.key}": each note needs a "code" and a "text" (docs/extending.md)`);
       seen.add(line.key);
-      lines.push({ label: line.key, months: {}, ...line });
+      lines.push({ label: line.key, months: {}, ...line, notes: line.notes ?? [] });
     }
   }
   return lines;

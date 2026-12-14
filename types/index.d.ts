@@ -119,9 +119,11 @@ export interface ProjectConfig {
   baseDir: string; file: string | null; [k: string]: unknown;
 }
 /** One report line returned by a source module. `info` and `factors` are published; `details` stays private. */
+/** A sentence that `report` prints about a source line. Kept private: `publicReport` does not copy it. */
+export interface ReportNote { code: string; text: string; count?: number; file?: string }
 export interface SourceLine {
   key: string; label?: string; months: MonthMap;
-  info?: Record<string, unknown>; factors?: Record<string, string>; details?: unknown;
+  info?: Record<string, unknown>; factors?: Record<string, string>; details?: unknown; notes?: ReportNote[];
 }
 export interface SourceContext {
   options: Record<string, unknown>; today: string; config: ProjectConfig;
@@ -131,11 +133,12 @@ export interface SourceContext {
 export interface SourceModule { name?: string; /** Option names the module accepts besides `key` and `label`. When given, any other option is an error. */ options?: string[]; load(ctx: SourceContext): Promise<SourceLine[]> | SourceLine[] }
 export const BUILTIN_SOURCES: Record<string, SourceModule>;
 export function resolveSource(spec: SourceSpec, baseDir: string): Promise<SourceModule>;
-export function loadSources(cfg: Partial<ProjectConfig>, opts: { today: string }): Promise<Array<SourceLine & { label: string }>>;
+export function loadSources(cfg: Partial<ProjectConfig>, opts: { today: string }): Promise<Array<SourceLine & { label: string; notes: ReportNote[] }>>;
 export interface Report {
   name: string | null; today: string; labels: Record<string, string>; shown: Shown;
   equivalents: ReturnType<typeof equivalents> | null;
   info: Record<string, Record<string, unknown>>; factors: Record<string, string>; details: Record<string, unknown>;
+  notes: Array<ReportNote & { source: string; label: string }>;
 }
 export interface PublicReport {
   name: string | null; as_of: string; unit: "kg CO2e"; sources: string[]; labels: Record<string, string>;

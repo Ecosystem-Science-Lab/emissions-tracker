@@ -17,9 +17,10 @@ import { mergeRepoClaude, mergeRepoGeminiEnv, readJsonFile, readText, setupMachi
 import { collectorAddress, loadMachineConfig, loadProjectConfig, sendTarget, sourceOptions, withSourceOptions } from "../src/config.mjs";
 import { buildReport, publicReport } from "../src/report/build.mjs";
 import { renderHtml } from "../src/report/html.mjs";
-import { count, digitsFor, formatNumber, n, reportText } from "../src/report/text.mjs";
+import { count, digitsFor, formatNumber, n, noteLines, reportText } from "../src/report/text.mjs";
 import { startServer } from "../src/collector/node-server.mjs";
 import { BUILTIN_SOURCES, checkOptions } from "../src/sources/index.mjs";
+import { unplacedModelsNote } from "../src/sources/ai-use.mjs";
 import { readJsonlDir } from "../src/util/files.mjs";
 
 const HELP = `emissions-tracker: record AI use and travel, and report the emissions.
@@ -122,11 +123,7 @@ function printTotals(summary, say) {
   const kg = (x) => formatNumber(x, "kg", { digits: 3 });
   say(`Electricity, kWh: ${kwh(t.kwh.central)} (${kwh(t.kwh.low)} to ${kwh(t.kwh.high)})`);
   say(`Emissions, kg CO2e: ${kg(t.kg_co2e.central)} (${kg(t.kg_co2e.low)} to ${kg(t.kg_co2e.high)}); AI factors ${summary.factors_version}, grid ${summary.grid_id}`);
-  unplacedNote(summary, say);
-}
-
-function unplacedNote(summary, say) {
-  if (summary?.unplaced_models?.length) say(`No model class matches: ${summary.unplaced_models.join(", ")}. The report uses the frontier class for these models. To give a model another class, add modelClasses to the ai-use source (docs/extending.md).`);
+  for (const line of noteLines([unplacedModelsNote(summary)].filter(Boolean))) say(line);
 }
 
 async function collect(opts, say, io) {
@@ -388,13 +385,7 @@ async function report(opts, say, io) {
     say(`Wrote ${opts.html}`);
   }
   // The notes go to the screen, so they stay out of JSON on standard output.
-  const notes = () => {
-    for (const i of Object.values(pub.info ?? {})) {
-      if (i?.undated_model_requests > 0) say(`The report leaves out ${i.undated_model_requests} AI ${i.undated_model_requests === 1 ? "request that has" : "requests that have"} no valid time.`);
-      if (i?.records_without_model > 0) say(`The report leaves out ${i.records_without_model} AI ${i.records_without_model === 1 ? "record that has" : "records that have"} no model name.`);
-    }
-    for (const d of Object.values(r.details ?? {})) unplacedNote(d?.summary, say);
-  };
+  const notes = () => noteLines(r.notes).forEach(say);
   if (opts.json === "-" || opts.json === true) return;
   if (opts.json || opts.html) return notes();
   for (const line of reportText(pub)) say(line);

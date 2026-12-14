@@ -6,7 +6,7 @@ import { loadSources } from "../sources/index.mjs";
 /**
  * The report data for a project (settings from loadProjectConfig). `today` ("YYYY-MM-DD")
  * leaves out anything dated after it. The result includes each source's private `details`
- * (for AI use, the full summary with hourly totals): pass only publicReport(...) to a browser.
+ * (for AI use, the full summary with hourly totals) and the `notes` of every source: pass only publicReport(...) to a browser.
  */
 export async function buildReport(cfg, { today = new Date().toISOString().slice(0, 10) } = {}) {
   const lines = await loadSources(cfg, { today });
@@ -23,6 +23,7 @@ export async function buildReport(cfg, { today = new Date().toISOString().slice(
     info: Object.fromEntries(lines.filter((l) => l.info).map((l) => [l.key, l.info])),
     factors: Object.assign({}, ...lines.map((l) => l.factors ?? {})),
     details: Object.fromEntries(lines.filter((l) => l.details).map((l) => [l.key, l.details])),
+    notes: lines.flatMap((l) => l.notes.map((note) => ({ ...note, source: l.key, label: l.label }))),
   };
 }
 
