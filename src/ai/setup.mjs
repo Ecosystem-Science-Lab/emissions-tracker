@@ -497,7 +497,7 @@ async function setUp(entry, file, ctx, log) {
 }
 
 /** Undo one agent's settings change. */
-async function takeDown(entry, file, ctx, log) {
+async function takeDown(entry, file, ctx, log, tool) {
   const nothing = { message: "nothing to remove" };
   if (!entry || !(await entry.format.present(file))) return nothing;
   const { settings, existed } = await entry.format.read(file, REMOVE_ADVICE);
@@ -506,7 +506,9 @@ async function takeDown(entry, file, ctx, log) {
     // No collector address is saved, so the values cannot be matched to this package. Name what the file sends to.
     const found = entry.address(settings);
     if (!found) return nothing;
-    return { message: `left alone: ${file} sends telemetry to ${found}, and no collector address is saved. Run setup --remove --endpoint ${shellQuote(entry.endpointFor?.(found) ?? found)} to remove it` };
+    // The value can be of any JSON type. The command names the tool, so it removes only the setting that was found here.
+    const text = String(found);
+    return { message: `left alone: ${file} sends telemetry to ${text}, and no collector address is saved. Run setup --remove --endpoint ${shellQuote(entry.endpointFor?.(text) ?? text)} --tools ${tool} to remove it` };
   }
   const r = entry.remove(settings, ctx);
   if (!r.removed.length) return nothing;
@@ -525,7 +527,7 @@ async function forEachAgent(tools, env, step, ctx, log) {
     const file = entry && entry.file(entry.dir(env));
     let r;
     try {
-      r = await step(entry, file, ctx, log);
+      r = await step(entry, file, ctx, log, t);
     } catch (err) {
       r = { message: `skipped: ${err.message}`, skipped: true, failed: file ?? t };
     }

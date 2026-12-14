@@ -932,6 +932,28 @@ test("setup --remove with no saved address: the printed command takes out exactl
   assert.match(r.out, /gemini: removed/);
   assert.ok(!(await allText(h)).includes("tok-g"));
   assert.equal(await readFile(h.claude, "utf8"), claudeBefore, "the other service changed");
+  // Gemini CLI at /p and another service in Claude Code at /p/v1/logs: the printed Gemini command names its tool, so Claude Code is not touched.
+  h = await homeWithAgents();
+  await earlierInstall(h, { saved: null, claude: `${BASE}/p/v1/logs`, gemini: `${BASE}/p`, token: "tok-g" });
+  await writeFile(h.claude, JSON.stringify({ env: { OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: `${BASE}/p/v1/logs`, OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Bearer tok-c" } }));
+  const claudeSame = await readFile(h.claude, "utf8");
+  r = await runSetupWith("unused", ["--remove"], h.env);
+  const named = printed(r.out, "gemini");
+  assert.match(named, /--tools gemini$/);
+  r = await runPrinted(named, h.env);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /gemini: removed/);
+  assert.ok(!(await allText(h)).includes("tok-g"));
+  assert.equal(await readFile(h.claude, "utf8"), claudeSame, "Claude Code changed");
+  // A value that is not text (a JSON object) is named without a failure, and no file changes.
+  h = await homeWithAgents();
+  await earlierInstall(h, { saved: null, claude: `${BASE}/x`, gemini: `${BASE}/x` });
+  await writeFile(h.claude, JSON.stringify({ env: { OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: { a: 1 }, OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Bearer tok-c" } }));
+  const objectBefore = await snapshot(h);
+  r = await runSetupWith("unused", ["--remove", "--tools", "claude"], h.env);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /claude: left alone: .* Run setup --remove --endpoint /);
+  assert.equal(await snapshot(h), objectBefore);
   // Both settings are ours, written for a saved address with a final slash.
   h = await homeWithAgents();
   await earlierInstall(h, { saved: null, claude: `${BASE}/p//v1/logs`, gemini: `${BASE}/p/` });
