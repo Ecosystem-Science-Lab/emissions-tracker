@@ -328,3 +328,38 @@ test("tag --cloud writes the hook; --remove-cloud takes it out", async () => {
   await tag("--remove-cloud");
   assert.deepEqual(JSON.parse(await readFile(join(dir, ".claude", "settings.json"), "utf8")), {});
 });
+
+test("hook: an empty EMISSIONS_TRACKER_ENDPOINT does not hide the collector in the project settings", async () => {
+  const { root, dir, env } = await cloudProject();
+  const storeDir = join(root, "store");
+  const lines = [];
+  const server = startServer({ port: 0, token: "right", storeDir, project: ["my-project"], log: quiet });
+  await new Promise((r) => server.once("listening", r));
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ collector: { endpoint: `http://127.0.0.1:${server.address().port}/ai-use` } }));
+  try {
+    await hook({ tools: "claude" }, (s) => lines.push(s), { ...env, EMISSIONS_TRACKER_ENDPOINT: "", EMISSIONS_TRACKER_TOKEN: "right" }, {});
+    assert.match(lines.join("\n"), /Sent [1-9]/);
+    assert.ok((await fileStore(storeDir).read()).length > 0);
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test("push: an empty EMISSIONS_TRACKER_ENDPOINT does not hide the collector in the project settings, and a bare --endpoint still sends nothing", async () => {
+  const { root, dir } = await cloudProject();
+  const storeDir = join(root, "store");
+  const server = startServer({ port: 0, token: "right", storeDir, project: ["my-project"], log: quiet });
+  await new Promise((r) => server.once("listening", r));
+  const file = join(dir, "emissions-tracker.json");
+  await writeFile(file, JSON.stringify({ collector: { endpoint: `http://127.0.0.1:${server.address().port}/ai-use` } }));
+  const shell = { ...homeEnv(join(root, "sh")), CLAUDE_CONFIG_DIR: aiFixtures, CODEX_HOME: join(root, "none"), EMISSIONS_TRACKER_ENDPOINT: "", EMISSIONS_TRACKER_TOKEN: "right" };
+  const args = ["--config", file, "--match", "my-project", "--tools", "claude"];
+  try {
+    await withEnv(shell, () => assert.rejects(main(["push", "--endpoint", ...args], quiet), /No collector address/));
+    assert.equal((await fileStore(storeDir).read()).length, 0, "a bare --endpoint sent nothing");
+    await withEnv(shell, () => main(["push", ...args], quiet));
+    assert.ok((await fileStore(storeDir).read()).length > 0);
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});
