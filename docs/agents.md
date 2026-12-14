@@ -53,7 +53,7 @@ Codex and Antigravity run the command from where emissions-tracker is installed.
 
 Gemini CLI reads `.gemini/.env` only in a trusted folder: answer the prompt on first start, or run `/permissions trust`. If `.gitignore` excludes `.env` files, add `!.gemini/.env`; the file contains no secret.
 
-Setup changes only settings files that are plain JSON. If a file has comments, setup stops and names the line and column of the first comment. Make the change manually.
+Setup changes only settings files that are plain JSON. If a settings file has comments, setup skips that agent and logs the reason with the line and column of the first comment. It sets up the other agents and saves the token. Make the change for the skipped agent manually.
 
 ## Codex and Antigravity Without Telemetry
 

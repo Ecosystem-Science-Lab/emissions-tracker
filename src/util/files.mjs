@@ -160,10 +160,12 @@ function jsonErrorAt(text) {
  * JSON gives the line and column of the first error.
  */
 export async function readJson(p, { missing = "error", invalid = "error", shape = null } = {}) {
-  const text = await readTextIfExists(p);
-  if (text === null) {
-    if (missing === "error") return readFile(p, "utf8"); // throws the system error
-    return missing;
+  let text;
+  try {
+    text = await readFile(p, "utf8");
+  } catch (err) {
+    if (err.code === "ENOENT" && missing !== "error") return missing;
+    throw err;
   }
   if (shape === "object" && !text.trim()) return {};
   let value;

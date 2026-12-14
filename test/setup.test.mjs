@@ -245,7 +245,7 @@ test("setup: a Claude settings file of only whitespace counts as empty, and a ba
   assert.equal((await readdir(env.CLAUDE_CONFIG_DIR)).filter((n) => n.includes(".bak-")).length, 1);
 });
 
-test("setup: a settings file that cannot be read stops setup with the system error and is not overwritten", async () => {
+test("setup: a folder in place of the settings file makes setup skip that agent with the system error, and nothing is overwritten", async () => {
   const home = await mkdtemp(join(tmpdir(), "el-dirjson-"));
   const env = homeEnv(home);
   const claudeFile = join(env.CLAUDE_CONFIG_DIR, "settings.json");
