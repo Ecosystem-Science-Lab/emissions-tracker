@@ -336,11 +336,11 @@ test("command line: a record with no model is left out of every AI figure and co
   await writeFile(join(dir, "data", "ai-use", "requests", "a.jsonl"), rows.join("\n") + "\n");
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use" }] }));
   const config = join(dir, "emissions-tracker.json");
-  const line = "The report leaves out 3 AI requests that have no model name.";
+  const line = "The report leaves out 3 AI records that have no model name.";
   const lines = [];
   await main(["report", "--config", config, "--today", "2026-12-31", "--json", join(dir, "r.json")], (s) => lines.push(s));
   const ai = JSON.parse(await readFile(join(dir, "r.json"), "utf8")).info.ai_use;
-  assert.deepEqual([ai.model_requests, ai.model_requests_without_model, ai.undated_model_requests], [2, 3, 0]);
+  assert.deepEqual([ai.model_requests, ai.records_without_model, ai.undated_model_requests], [2, 3, 0]);
   assert.ok(lines.includes(line), lines.join("\n"));
   const screen = [];
   await main(["report", "--config", config, "--today", "2026-12-31"], (s) => screen.push(s));
@@ -351,7 +351,7 @@ test("command line: a record with no model is left out of every AI figure and co
   await writeFile(config, JSON.stringify({ sources: [{ module: "ai-use", liveStore: "live" }] }));
   const withLive = [];
   await main(["report", "--config", config, "--today", "2026-12-31"], (s) => withLive.push(s));
-  assert.ok(withLive.includes("The report leaves out 4 AI requests that have no model name."), withLive.join("\n"));
+  assert.ok(withLive.includes("The report leaves out 4 AI records that have no model name."), withLive.join("\n"));
 });
 
 test("command line: report stops on an option that a built-in source does not accept", async () => {

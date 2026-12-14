@@ -381,7 +381,7 @@ async function report(opts, say) {
   const notes = () => {
     for (const i of Object.values(pub.info ?? {})) {
       if (i?.undated_model_requests > 0) say(`The report leaves out ${i.undated_model_requests} AI ${i.undated_model_requests === 1 ? "request that has" : "requests that have"} no valid time.`);
-      if (i?.model_requests_without_model > 0) say(`The report leaves out ${i.model_requests_without_model} AI ${i.model_requests_without_model === 1 ? "request that has" : "requests that have"} no model name.`);
+      if (i?.records_without_model > 0) say(`The report leaves out ${i.records_without_model} AI ${i.records_without_model === 1 ? "record that has" : "records that have"} no model name.`);
     }
     for (const d of Object.values(r.details ?? {})) unplacedNote(d?.summary, say);
   };

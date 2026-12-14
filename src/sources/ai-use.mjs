@@ -6,7 +6,7 @@
 //          region (the grid of the data center, when the provider guarantees one), label, key.
 // A request dated after the report date (the context's `today`) is left out. So is a request with no valid
 // time (it is in no month); info.undated_model_requests counts those. A row with no model is left out too;
-// info.model_requests_without_model counts those.
+// info.records_without_model counts those.
 // Public figures (info): requests, tokens, kWh, the four parts in kg CO2e and as whole percents
 // (kg_co2e_share_percent, from the unrounded parts), the grid with its year, and the number of
 // requests whose model no pattern matches.
@@ -63,7 +63,7 @@ export default {
           kg_co2e_share_percent: sharePercent(s.total.kg_co2e_parts),
           grid: { id: factors.grid.id, name: factors.grid.name ?? null, g_co2e_per_kwh: roundTo(factors.grid.kg_co2e_per_kwh * 1000, 1), year: factors.grid.year ?? null },
           undated_model_requests: unique.length - dated.length,
-          model_requests_without_model: modelless,
+          records_without_model: modelless,
           unplaced_model_requests: s.unplaced_models.reduce((n, m) => n + s.by_model[m].calls, 0),
         },
         factors: { ai_energy: s.factors_version },
