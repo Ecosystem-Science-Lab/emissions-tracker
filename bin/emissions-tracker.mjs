@@ -49,7 +49,7 @@ Recording AI use on a machine
                 failure writes <dir>/requests/cloud-<session>.jsonl. Does nothing outside
                 a cloud session unless given --always. Never fails the hook.
                 --send-timeout <seconds>   stop a send that has no answer after this time
-                                  and write the file instead (default 60, at most 100)
+                                  and write the file instead (default 60, at most 80)
   statusline  Used by Antigravity as its status line command.
 
   collect and push accept:
@@ -214,6 +214,9 @@ export async function hook(opts, say, env = process.env, input = null) {
   }
 }
 
+/** The send ends at most this long after the hook's process started, well inside Claude Code's 120-second hook timeout. */
+const SEND_END_MS = 80_000;
+
 async function runHook(opts, say, env, input) {
   if (!opts.always && !isCloudSession(env)) return;
   input ??= await hookInput();
@@ -225,21 +228,24 @@ async function runHook(opts, say, env, input) {
   const endpoint = opts.endpoint ?? env.EMISSIONS_TRACKER_ENDPOINT ?? project.collector?.endpoint ?? machine.endpoint;
   if (endpoint && endpoint !== true) {
     const seconds = Number(opts["send-timeout"] ?? 60);
-    if (!(seconds >= 1 && seconds <= 100)) throw new Error("--send-timeout must be a number of seconds from 1 to 100.");
+    if (!(seconds >= 1 && seconds <= 80)) throw new Error("--send-timeout must be a number of seconds from 1 to 80.");
     try {
       const { base, calls: url } = endpoints(String(endpoint));
       const { token: own, withheld, saved } = tokenFor(base, machine, env);
       if (withheld) say(withheldNotice(base, saved));
       // In a cloud session the platform's proxy can add the real token (docs/cloud.md).
       const token = own || PROXY_TOKEN;
-      // Claude Code stops the hook after its 120-second timeout. A send that has no answer by this
-      // time limit is stopped, so the hook still has time to write the AI use file.
-      const { pushed, rejected } = await pushCalls(found, { url, token, stateFile: join(machineHome(env), "pushed.json"), signal: AbortSignal.timeout(seconds * 1000) });
+      // Claude Code stops the hook 120 seconds after it starts. The send stops after `seconds`, and
+      // in any case 80 seconds after this process started (reading the session files also takes
+      // time), so the hook still has time to write the AI use file.
+      const ms = Math.min(seconds * 1000, SEND_END_MS - (Date.now() - performance.timeOrigin));
+      if (ms <= 0) throw Object.assign(new Error("hook ran too long to send"), { name: "TimeoutError" });
+      const { pushed, rejected } = await pushCalls(found, { url, token, stateFile: join(machineHome(env), "pushed.json"), signal: AbortSignal.timeout(ms) });
       say(`Sent ${n(pushed)} new or changed records to ${url}.`);
       if (rejected) say(notAccepted(rejected));
       return;
     } catch (err) {
-      const why = err.name === "TimeoutError" ? `no answer within ${seconds} seconds` : err.message;
+      const why = err.name === "TimeoutError" ? "no answer in time" : err.message;
       say(`Could not send to the collector (${why}). Writing the AI use file instead.`);
     }
   }

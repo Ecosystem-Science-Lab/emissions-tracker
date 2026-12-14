@@ -123,7 +123,7 @@ test("hook: sends to the collector, and writes the AI use file when the collecto
   }
 });
 
-test("hook: a collector that never answers is stopped after --send-timeout, and the AI use file is written", async () => {
+test("hook: a collector that never answers is stopped after --send-timeout, and the AI use file is written", { timeout: 15_000 }, async () => {
   const { dir, env } = await cloudProject();
   const silent = createServer(() => {}); // takes each request and never answers
   await new Promise((r) => silent.listen(0, "127.0.0.1", r));
@@ -137,15 +137,34 @@ test("hook: a collector that never answers is stopped after --send-timeout, and 
     await new Promise((r) => silent.close(r));
   }
   assert.ok(Date.now() - start < 10_000);
-  assert.match(lines.join("\n"), /no answer within 1 seconds/);
+  assert.match(lines.join("\n"), /no answer in time/);
   assert.deepEqual(await readdir(join(dir, "data", "ai-use", "requests")), ["cloud-sess0004abcd.jsonl"]);
+});
+
+test("hook: a collector that sends its headers and then stops is stopped too", { timeout: 15_000 }, async () => {
+  const { dir, env } = await cloudProject();
+  const stalled = createServer((req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.write('{"accepted":'); // and never ends the reply
+  });
+  await new Promise((r) => stalled.listen(0, "127.0.0.1", r));
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ collector: { endpoint: `http://127.0.0.1:${stalled.address().port}/ai-use` } }));
+  const lines = [];
+  try {
+    await hook({ tools: "claude", "send-timeout": "1" }, (s) => lines.push(s), env, { session_id: "sess-0005-abcd" });
+  } finally {
+    stalled.closeAllConnections();
+    await new Promise((r) => stalled.close(r));
+  }
+  assert.match(lines.join("\n"), /Could not send/);
+  assert.deepEqual(await readdir(join(dir, "data", "ai-use", "requests")), ["cloud-sess0005abcd.jsonl"]);
 });
 
 test("hook: a --send-timeout outside 1 to 100 seconds is printed, and nothing is sent", async () => {
   const { dir, env } = await cloudProject();
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ collector: { endpoint: "http://127.0.0.1:9/ai-use" } }));
   const lines = [];
-  await hook({ tools: "claude", "send-timeout": "500" }, (s) => lines.push(s), env, {});
+  await hook({ tools: "claude", "send-timeout": "81" }, (s) => lines.push(s), env, {});
   assert.match(lines.join("\n"), /--send-timeout must be/);
 });
 
