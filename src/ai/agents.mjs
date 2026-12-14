@@ -46,7 +46,7 @@ export const BUILTIN_AGENTS = [
   },
   { id: "codex", tool: "codex", collect: ({ match, since, paths }) => collectCodex(paths.codexHome, match, since) },
   { id: "gemini", tool: "gemini-cli", collect: ({ match, since, paths }) => collectGemini(paths.geminiDir, match, since) },
-  { id: "antigravity", tool: "antigravity", collect: ({ since, paths }) => collectAntigravity(paths.antigravityFile, since) },
+  { id: "antigravity", tool: "antigravity", collect: ({ match, since, paths }) => collectAntigravity(paths.antigravityFile, match, since) },
 ];
 
 /** Check an agent module's shape, so a mistake fails with a clear message. */
