@@ -22,18 +22,53 @@ export const machineConfigFile = (env = process.env) => join(machineHome(env), "
 
 export const loadMachineConfig = async (env = process.env) => readJson(machineConfigFile(env), { missing: {} });
 
+const NOT_URL = "Not a collector URL. Give a valid HTTP or HTTPS base URL, for example https://example.org/ai-use.";
+
+/**
+ * Read a collector address. `raw` is the address with its final slashes and one /v1/logs or /v1/calls suffix removed;
+ * a slash left before that suffix stays in it, because an explicit send address sends to exactly that path.
+ * `base` is `raw` without those slashes too, and is what `setup` saves. The messages do not repeat the address, because it can hold a credential.
+ */
+function parseCollector(url) {
+  const text = String(url || "").trim();
+  // The calls and logs paths are added to the end, so a query or fragment would swallow them.
+  if (/[?#]/.test(text)) throw new Error("Not a collector URL. A collector URL has no query and no fragment.");
+  const raw = trimSlashes(text).replace(/\/v1\/(logs|calls)$/, "");
+  const base = trimSlashes(raw);
+  // One suffix is removed. A second one would be a path of the collector, and reading the saved address again would remove it.
+  if (/\/v1\/(logs|calls)$/.test(base)) throw new Error("Not a collector URL. Give the base URL with at most one /v1/logs or /v1/calls suffix.");
+  let valid = /^https?:\/\/[^/]+/i.test(base);
+  if (valid) {
+    try {
+      new URL(base);
+    } catch {
+      valid = false;
+    }
+  }
+  if (!valid) throw new Error(NOT_URL);
+  return { raw, base };
+}
+
+const SLASH_BEFORE_SUFFIX = "Not a collector URL. Remove the slash before /v1/logs or /v1/calls, or give the base URL, for example https://example.org/ai-use.";
+
 /**
  * The collector URLs for a base URL. The base is the address under which the collector answers
  * /v1/logs, /v1/calls, /v1/metrics and /v1/traces. A URL that already ends in /v1/logs or
- * /v1/calls is accepted and reduced to its base.
+ * /v1/calls is accepted and reduced to its base. Reading the base again gives the same base. A slash before that suffix is refused.
  */
 export function endpoints(url) {
-  const text = String(url || "").trim();
-  // The calls and logs paths are added to the end, so a query or fragment would swallow them.
-  if (/[?#]/.test(text)) throw new Error(`Not a collector URL: "${url}". A collector URL has no query and no fragment.`);
-  const base = trimSlashes(text).replace(/\/v1\/(logs|calls)$/, "");
-  if (!/^https?:\/\/[^/]+/i.test(base)) throw new Error(`Not a collector URL: "${url}". Give the base URL, e.g. https://example.org/ai-use`);
+  const { raw, base } = parseCollector(url);
+  // A slash left before the removed suffix names a path that setup would write in two spellings. Earlier versions did that, so it is refused here, and push still sends to it.
+  if (raw !== base) throw new Error(SLASH_BEFORE_SUFFIX);
+  // Setup saves the base, and reading the saved text again would trim white space that suffix removal left at the end. A send keeps the address as it was.
+  if (base !== base.trimEnd()) throw new Error(NOT_URL);
   return { base, logs: `${base}/v1/logs`, calls: `${base}/v1/calls` };
+}
+
+/** The base and the calls URL that a send to `url` uses. A slash before the suffix stays, so an address that sends today sends to the same path. */
+export function sendEndpoints(url) {
+  const { raw } = parseCollector(url);
+  return { base: raw, calls: `${raw}/v1/calls` };
 }
 
 /**
@@ -76,7 +111,7 @@ export function sameAddress(a, b) {
 const target = (base) => new URL(`${base}/v1/calls`).href;
 
 /**
- * The token to send to the collector at base URL `dest`, a base from `endpoints()` (it is not reduced again here). EMISSIONS_TRACKER_TOKEN is the user's own
+ * The token to send to the collector at base URL `dest`, a base from `sendEndpoints()` (it is not reduced again here). EMISSIONS_TRACKER_TOKEN is the user's own
  * choice and goes to any destination. The token that `setup` saved goes only to the endpoint that
  * `setup` saved, compared by origin and path, so a project file that names another address cannot
  * make this machine send the token there. `withheld` is true when a saved token exists and the
@@ -87,7 +122,7 @@ export function tokenFor(dest, machine, env = process.env) {
   if (!machine.token) return { token: null, withheld: false, saved: null };
   let saved = null;
   try {
-    saved = endpoints(machine.endpoint).base;
+    saved = sendEndpoints(machine.endpoint).base;
     if (target(saved) === target(dest)) return { token: machine.token, withheld: false, saved };
   } catch {
     // No usable saved endpoint, or a destination that is not an address: the token cannot be matched.
@@ -105,7 +140,7 @@ export const withheldNotice = (dest, saved) => `The saved token was not sent. It
  * Without any token, `token` is `fallback` (null for `push`, so `pushCalls` gives its "No collector token" error).
  */
 export function sendTarget(address, machine, env, { fallback = null } = {}) {
-  const { base, calls: url } = endpoints(address);
+  const { base, calls: url } = sendEndpoints(address);
   const { token, withheld, saved } = tokenFor(base, machine, env);
   if (withheld && !fallback) throw new Error(`${withheldNotice(base, saved)} To send there, set EMISSIONS_TRACKER_TOKEN to the token of that collector, or run \`emissions-tracker setup --endpoint ${base}\`.`);
   return { url, token: token || fallback, stateFile: join(machineHome(env), "pushed.json"), notice: withheld ? withheldNotice(base, saved) : null };

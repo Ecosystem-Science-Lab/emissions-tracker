@@ -208,10 +208,9 @@ test("the saved token goes only to the saved endpoint", async () => {
     const shell = { HOME: root, EMISSIONS_TRACKER_HOME: home, CLAUDE_CONFIG_DIR: aiFixtures, CODEX_HOME: join(root, "none") };
     await assert.rejects(main(["push", "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], { env: shell, cwd: dir }), /saved token was not sent/);
     assert.deepEqual(collector.seen, ["Bearer set-by-proxy"], "the push sent nothing");
-    // The final address is requested with /v1/calls added once, so a doubled suffix is another address,
-    // even when the saved endpoint is the collector itself (same host and port).
+    // A doubled suffix is not a collector address, even when the saved endpoint is the collector itself (same host and port).
     await writeFile(join(home, "config.json"), JSON.stringify({ endpoint: collector.url, token: "saved-secret" }));
-    await assert.rejects(main(["push", "--endpoint", `${collector.url}/v1/calls/v1/calls`, "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], { env: shell, cwd: dir }), /saved token was not sent/);
+    await assert.rejects(main(["push", "--endpoint", `${collector.url}/v1/calls/v1/calls`, "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], { env: shell, cwd: dir }), /Not a collector URL\. Give the base URL with at most one \/v1\/logs or \/v1\/calls suffix\./);
     assert.deepEqual(collector.seen, ["Bearer set-by-proxy"], "the push with a doubled suffix sent nothing");
     // An address with a query is not a collector address, so the saved token cannot be sent with it.
     await assert.rejects(main(["push", "--endpoint", `${collector.url}?x=1`, "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], { env: shell, cwd: dir }), /Not a collector URL/);
@@ -364,5 +363,80 @@ test("push: an empty EMISSIONS_TRACKER_ENDPOINT does not hide the collector in t
     assert.ok((await fileStore(storeDir).read()).length > 0);
   } finally {
     await new Promise((r) => server.close(r));
+  }
+});
+
+/** A server that records the path and Authorization header of each request and answers as a collector does. */
+async function pathServer() {
+  const seen = [];
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => {
+      seen.push([req.url, req.headers.authorization]);
+      res.end(JSON.stringify({ accepted: JSON.parse(body).calls.length }));
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  return { seen, base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((r) => server.close(r)) };
+}
+
+test("push: an explicit address with a double slash before /v1/calls still sends to that exact path, with its own send history", async () => {
+  const { root, dir } = await cloudProject();
+  const home = join(root, "sh-home");
+  const env = { ...homeEnv(join(root, "sh")), EMISSIONS_TRACKER_HOME: home, CLAUDE_CONFIG_DIR: aiFixtures, CODEX_HOME: join(root, "none") };
+  await mkdir(home, { recursive: true });
+  await writeFile(join(dir, "emissions-tracker.json"), "{}");
+  const server = await pathServer();
+  const push = (endpoint, extra = {}) => cli(["push", "--endpoint", endpoint, "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], { env: { ...env, ...extra }, cwd: dir });
+  try {
+    // The saved token is for /p. The address with a double slash is another path, so the saved token stays back.
+    await writeFile(join(home, "config.json"), JSON.stringify({ endpoint: `${server.base}/p`, token: "saved-secret" }));
+    await assert.rejects(push(`${server.base}/p//v1/calls`), /saved token was not sent/);
+    assert.deepEqual(server.seen, []);
+    // With a token of the user's own, the request goes to the path as written.
+    await push(`${server.base}/p//v1/calls`, { EMISSIONS_TRACKER_TOKEN: "mine" });
+    await push(`${server.base}/p/v1/calls`, { EMISSIONS_TRACKER_TOKEN: "mine" });
+    assert.deepEqual([...new Set(server.seen.map((r) => r[0]))], ["/p//v1/calls", "/p/v1/calls"]);
+    assert.ok(server.seen.every((r) => r[1] === "Bearer mine"));
+    const sentTo = Object.keys(JSON.parse(await readFile(join(home, "pushed.json"), "utf8")).collectors);
+    assert.deepEqual(sentTo.sort(), [`${server.base}/p//v1/calls`, `${server.base}/p/v1/calls`]);
+    // The saved token goes to the saved address, whatever slashes follow it.
+    server.seen.length = 0;
+    await rm(join(home, "pushed.json"));
+    await push(`${server.base}/p/`);
+    assert.deepEqual([...new Set(server.seen.map((r) => r.join(" ")))], ["/p/v1/calls Bearer saved-secret"]);
+  } finally {
+    await server.close();
+  }
+});
+
+test("push and hook: a repeated suffix is refused before any request, and the hook still writes the local file and exits 0", async () => {
+  const { dir, env } = await cloudProject();
+  const server = await pathServer();
+  const withToken = { ...env, EMISSIONS_TRACKER_TOKEN: "mine" };
+  try {
+    for (const bad of [`${server.base}/p/v1/logs/v1/logs`, `${server.base}/p//v1/calls//v1/logs`, "http://[bad"]) {
+      await rm(join(dir, "data"), { recursive: true, force: true }); // each run has to write the file itself
+      await assert.rejects(cli(["push", "--endpoint", bad, "--match", "my-project", "--tools", "claude"], { env: withToken, cwd: dir }), /^Error: Not a collector URL\./);
+      const lines = [];
+      await hook({ tools: "claude", endpoint: bad }, (s) => lines.push(s), withToken, { session_id: "sess-0001-abcd" });
+      assert.match(lines.join("\n"), /Not a collector URL\./);
+      assert.ok((await readdir(join(dir, "data", "ai-use", "requests"))).length > 0, "the local AI use file was written");
+    }
+    assert.deepEqual(server.seen, []);
+  } finally {
+    await server.close();
+  }
+});
+
+test("push: an address with a space before /v1/calls still sends, to the same path as before, with a token of the user's own", async () => {
+  const { dir, env } = await cloudProject();
+  const server = await pathServer();
+  try {
+    await cli(["push", "--endpoint", `${server.base}/a /v1/calls`, "--match", "my-project", "--tools", "claude"], { env: { ...env, EMISSIONS_TRACKER_TOKEN: "mine" }, cwd: dir });
+    assert.deepEqual([...new Set(server.seen.map((r) => r.join(" ")))], ["/a%20/v1/calls Bearer mine"]);
+  } finally {
+    await server.close();
   }
 });
