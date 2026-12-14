@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { mergeCall, toStoredRow } from "./calls.mjs";
 import { BUILTIN_AGENTS, defaultPaths } from "./agents.mjs";
 import { readJson, readJsonl } from "../util/files.mjs";
-import { endpoints } from "../config.mjs";
+import { sendEndpoints } from "../config.mjs";
 
 export { defaultPaths };
 export const TOOLS = BUILTIN_AGENTS.map((a) => a.id);
@@ -97,7 +97,7 @@ export async function pushCalls(found, { url, token, stateFile, batchSize = 1000
   const collectors = state && typeof state.collectors === "object" && state.collectors && !Array.isArray(state.collectors) ? state.collectors : {};
   // The key is the address in the form `fetch` requests, the same form that `target()` in config.mjs
   // uses to compare addresses for the saved token.
-  const key = new URL(endpoints(url).calls).href;
+  const key = new URL(sendEndpoints(url).calls).href;
   const sent = (collectors[key] ??= {});
   const pending = [];
   for (const [id, c] of found) {

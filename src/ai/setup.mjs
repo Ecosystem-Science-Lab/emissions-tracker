@@ -52,6 +52,19 @@ export function removeSettings(settings, logsUrl) {
   return { settings: next, removed };
 }
 
+/** Apply `remove(settings, address)` for each address in turn. The first match removes the values, so the others find nothing. */
+function removeAll(addresses, remove, settings) {
+  let current = settings;
+  const removed = [];
+  for (const address of addresses) {
+    if (typeof address !== "string") continue;
+    const r = remove(current, address);
+    current = r.settings;
+    removed.push(...r.removed);
+  }
+  return { settings: current, removed };
+}
+
 /* ---------- Gemini CLI ---------- */
 
 /** Gemini CLI appends /v1/logs to its endpoint itself, so it gets the base URL. Prompt logging is on by default in Gemini CLI; it is turned off. */
@@ -358,8 +371,8 @@ const AGENT_SETTINGS = {
       const note = conflicts.includes(HEADERS) ? `the earlier value of ${HEADERS} is not in the backup copy` : undefined;
       return { next, note, done: `telemetry set in ${file}` };
     },
-    remove(settings, { urls }) {
-      const r = removeSettings(settings, urls.logs);
+    remove(settings, { urls, verbatim }) {
+      const r = removeAll([urls?.logs, verbatim?.logs], removeSettings, settings);
       return { next: r.settings, removed: r.removed };
     },
     removedText: (file, removed) => `removed ${removed.join(", ")} from ${file}`,
@@ -407,8 +420,8 @@ const AGENT_SETTINGS = {
           : undefined;
       return { next, note, done: `telemetry set in ${file}` };
     },
-    remove(settings, { urls }) {
-      const r = removeGemini(settings, urls.base);
+    remove(settings, { urls, verbatim }) {
+      const r = removeAll([urls?.base, verbatim?.base], removeGemini, settings);
       return { next: r.settings, removed: r.removed };
     },
     removedText: (file, removed) => `removed ${removed.join(", ")} from ${file}`,
@@ -466,7 +479,7 @@ async function takeDown(entry, file, ctx, log) {
   if (!entry || !(await entry.format.present(file))) return nothing;
   const { settings, existed } = await entry.format.read(file, REMOVE_ADVICE);
   if (!existed) return nothing;
-  if (!ctx.urls && entry.address) {
+  if (!ctx.urls && !ctx.verbatim && entry.address) {
     // No collector address is saved, so the values cannot be matched to this package. Name what the file sends to.
     const found = entry.address(settings);
     if (!found) return nothing;
@@ -513,9 +526,19 @@ export async function setupMachine(opts) {
   const { settings: config, existed: configExisted } = await readJsonFile(configFile);
   // `remove` also reads the address that an earlier removal kept, so a second removal still finds the agents' settings.
   const address = o.endpoint ?? config.endpoint ?? (o.remove ? config.removed_endpoint : undefined);
-  const urls = o.remove && !address ? null : endpoints(address);
+  // `setup --remove` with no --endpoint also matches the saved text as it is. An earlier version saved and wrote addresses that it did not reduce the same way.
+  const savedText = o.remove && o.endpoint == null ? [config.endpoint, config.removed_endpoint].find((v) => typeof v === "string" && v) : undefined;
+  const verbatim = savedText === undefined ? null : { base: savedText, logs: `${savedText}/v1/logs` };
+  let urls = null;
+  if (!(o.remove && !address)) {
+    try {
+      urls = endpoints(address);
+    } catch (err) {
+      if (!verbatim) throw err;
+    }
+  }
   const tools = o.tools ?? (await detect(env));
-  const ctx = { urls, token: String(o.token ?? "").trim(), force: o.force, config };
+  const ctx = { urls, verbatim, token: String(o.token ?? "").trim(), force: o.force, config };
 
   if (o.remove) {
     const results = await forEachAgent(tools, env, takeDown, ctx, log);
