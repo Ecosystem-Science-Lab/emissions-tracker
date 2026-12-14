@@ -300,12 +300,14 @@ export const EXPLAIN = {
   503: "The collector is running, but it has no token or no store. Set both in its settings (docs/collector.md).",
 };
 
+/** True when `p` is there, false when it is not (ENOENT, ENOTDIR). Other errors, such as EACCES, are thrown. */
 const exists = async (p) => {
   try {
     await stat(p);
     return true;
-  } catch {
-    return false;
+  } catch (err) {
+    if (err.code === "ENOENT" || err.code === "ENOTDIR") return false;
+    throw err;
   }
 };
 
@@ -480,7 +482,8 @@ async function detect(env) {
   const names = [];
   for (const [name, entry] of Object.entries(AGENT_SETTINGS)) {
     const dir = entry.dir(env);
-    if (await entry.found(dir, entry.file(dir))) names.push(name);
+    // A folder that cannot be checked counts as found, so the step for that agent reports the error and the other agents continue.
+    if (await entry.found(dir, entry.file(dir)).catch(() => true)) names.push(name);
   }
   return names;
 }
