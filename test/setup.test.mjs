@@ -335,13 +335,13 @@ test("setup --remove: a settings file with comments does not stop the removal fr
   assert.doesNotMatch(await readFile(join(env.CODEX_HOME, "config.toml"), "utf8"), /notify/);
   assert.doesNotMatch(await readFile(join(home, ".gemini", "settings.json"), "utf8"), /otlpEndpoint/);
   assert.equal(await readFile(claudeFile, "utf8"), withComment);
+  assert.deepEqual(JSON.parse(await readFile(configFile, "utf8")), before);
   assert.ok(first.err.includes(claudeFile) && /run the same command again/.test(first.err), first.err);
   assert.match(first.out, /claude: skipped: .* is not valid JSON/);
   assert.match(first.out, /codex: removed notify/);
   assert.match(first.out, /gemini: removed telemetry/);
   assert.match(first.out, /config\.json was not changed, because removal failed for/);
   assert.doesNotMatch(first.out, /token removed/);
-  assert.deepEqual(JSON.parse(await readFile(configFile, "utf8")), before);
   await writeFile(claudeFile, plain);
   const second = await remove();
   assert.equal(second.status, 0, second.err);
