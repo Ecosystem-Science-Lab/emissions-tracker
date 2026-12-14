@@ -295,4 +295,17 @@ test("setup: --force is advised after a conflict, and not after a file that cann
   const conflict = (await runCli(set, { env, cwd: home })).out.join("\n");
   assert.match(conflict, /claude: skipped: .* already sets OTEL_EXPORTER_OTLP_LOGS_ENDPOINT/);
   assert.match(conflict, /Run again with --force/);
+  // A Codex notify command that is not ours: skipped, and --force would not help.
+  await rm(claudeFile);
+  const codexFile = join(env.CODEX_HOME, "config.toml");
+  await mkdir(env.CODEX_HOME, { recursive: true });
+  await writeFile(codexFile, 'notify = ["other"]\n');
+  const both2 = [...set.slice(0, -1), "claude,codex"];
+  const codexOnly = (await runCli(both2, { env, cwd: home })).out.join("\n");
+  assert.match(codexOnly, /codex: skipped: .* already has a notify command/);
+  assert.doesNotMatch(codexOnly, /--force/);
+  // The same run with a Claude conflict as well: the advice is shown, with the Codex clause.
+  await writeFile(claudeFile, JSON.stringify({ env: { OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: "https://other.example.org/v1/logs" } }));
+  const both = (await runCli(both2, { env, cwd: home })).out.join("\n");
+  assert.match(both, /Run again with --force.*does not change a Codex notify command/);
 });

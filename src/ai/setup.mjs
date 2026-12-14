@@ -315,7 +315,7 @@ const AGENT_SETTINGS = {
     format: TEXT_FILE,
     setUp(settings, file) {
       const { text: next, conflicts } = mergeCodexToml(settings, codexNotify());
-      if (conflicts.length) return { skip: `${file} already has a notify command; add \`${BIN} push --quiet --recent 48\` to it manually`, conflict: true };
+      if (conflicts.length) return { skip: `${file} already has a notify command; add \`${BIN} push --quiet --recent 48\` to it manually` };
       return { next, done: `notify hook set in ${file}` };
     },
     remove(settings) {
