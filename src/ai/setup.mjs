@@ -216,9 +216,15 @@ export async function checkCallsEndpoint(callsUrl, token, fetchImpl = globalThis
   }
   const status = res.status;
   if (status >= 200 && status < 300) {
+    let text;
+    try {
+      text = await res.text();
+    } catch {
+      return "No response from /v1/calls. Run setup again when the collector is available.";
+    }
     let reply = null;
     try {
-      reply = await res.json();
+      reply = JSON.parse(text);
     } catch {
       // A reply that is not JSON does not confirm anything.
     }
@@ -353,7 +359,7 @@ const AGENT_SETTINGS = {
         const lines = settings.split("\n");
         const at = notifyLine(lines);
         const earlier = at >= 0 && lines[at].includes(MARK);
-        const advice = earlier ? ` The existing ${MARK} hook was left unchanged. To remove it, run \`${MARK} setup --remove --tools codex\`.` : "";
+        const advice = earlier ? ` The existing emissions-tracker hook was left unchanged. To remove it, run \`emissions-tracker setup --remove --tools codex\`.` : "";
         return { skip: `${codexSkip}${advice}` };
       }
       const { text: next, conflicts } = mergeCodexToml(settings, codexNotify());
