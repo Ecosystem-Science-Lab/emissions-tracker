@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -104,7 +105,7 @@ test("setupMachine: configures the agents found, keeps tokens out of backups, an
   await mkdir(env.CLAUDE_CONFIG_DIR, { recursive: true });
   await mkdir(env.CODEX_HOME, { recursive: true });
   await writeFile(claudeFile, '{"model":"opus"}\n');
-  const fetchImpl = async () => new Response('{"partialSuccess":{}}', { status: 200 });
+  const fetchImpl = async (url) => new Response(String(url).endsWith("/v1/calls") ? '{"received":0,"accepted":0,"stored":0,"refused":[]}' : '{"partialSuccess":{}}', { status: 200 });
   const set = (token, tools) => setupMachine({ endpoint: urls.base, token, match: "my-project", tools, env, fetchImpl, log: () => {} });
   const read = async (f) => JSON.parse(await readFile(f, "utf8"));
   await set("secret-A", ["claude", "codex"]);
@@ -405,4 +406,216 @@ test("setup: an address that differs only in scheme case, host case, a default p
     assert.equal(await both(), before, other);
     assert.ok(before.includes("tok3") && !before.includes("tok6"), other);
   }
+});
+
+/* ---------- Codex hook and the /v1/calls check (issue 42), against a local server ---------- */
+
+const TOKEN = "tok-secret-42";
+
+/** A server on 127.0.0.1 that records each request. `calls(req, res)` answers /v1/calls; /v1/logs answers 200 (or `logsStatus`). */
+async function stand({ calls, logsStatus = 200 }) {
+  const seen = [];
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      seen.push({ method: req.method, path: req.url, auth: req.headers.authorization, body });
+      if (req.url.endsWith("/v1/logs")) {
+        res.writeHead(logsStatus, { "content-type": "application/json" }).end('{"partialSuccess":{}}');
+      } else if (req.url.endsWith("/v1/calls")) calls(req, res);
+      else res.writeHead(500).end("followed a redirect");
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { seen, base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((resolve) => server.close(resolve)) };
+}
+
+const collectorReply = (req, res) => res.writeHead(200, { "content-type": "application/json" }).end('{"received":0,"accepted":0,"stored":0,"refused":[]}');
+
+/** A temporary home with Claude Code, Codex and Gemini CLI folders. */
+async function homeWithAgents() {
+  const home = await mkdtemp(join(tmpdir(), "el-calls-"));
+  const env = homeEnv(home);
+  await mkdir(env.CLAUDE_CONFIG_DIR, { recursive: true });
+  await mkdir(env.CODEX_HOME, { recursive: true });
+  await mkdir(join(home, ".gemini", "tmp"), { recursive: true });
+  return { home, env, toml: join(env.CODEX_HOME, "config.toml"), claude: join(env.CLAUDE_CONFIG_DIR, "settings.json") };
+}
+
+const runSetup = (args, env) =>
+  new Promise((resolve) => {
+    const child = spawn(process.execPath, [cli, "setup", "--token", TOKEN, "--match", "x", ...args], { env: { PATH: process.env.PATH, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    child.stdout.on("data", (c) => (out += c));
+    child.stderr.on("data", (c) => (out += c));
+    child.on("close", (code) => resolve({ code, out }));
+  });
+
+const gone = (f) => stat(f).then(() => false, () => true);
+const names = async (dir) => (await readdir(dir)).sort();
+
+test("setup: Codex is skipped when /v1/calls does not take an empty batch, and nothing else changes", async () => {
+  const answers = {
+    "404": [(req, res) => res.writeHead(404).end("no such route"), /codex: skipped: POST \/v1\/calls returned 404\. Run `emissions-tracker collect --tools codex` in the repository and commit the AI use file\./],
+    "405": [(req, res) => res.writeHead(405).end(), /codex: skipped: POST \/v1\/calls returned 405\./],
+    "401": [(req, res) => res.writeHead(401).end(), /codex: skipped: POST \/v1\/calls returned 401\. Check access/],
+    "403": [(req, res) => res.writeHead(403).end(), /codex: skipped: POST \/v1\/calls returned 403\. Check access/],
+    "503": [(req, res) => res.writeHead(503).end(), /codex: skipped: POST \/v1\/calls returned 503\. Run setup again later/],
+    redirect: [(req, res) => res.writeHead(302, { location: "/elsewhere/v1/calls" }).end(), /codex: skipped: POST \/v1\/calls returned 302\. Give the final address/],
+    login: [(req, res) => res.writeHead(200, { "content-type": "text/html" }).end("<html>login</html>"), /codex: skipped: The reply from \/v1\/calls does not show/],
+    wrongCount: [(req, res) => res.writeHead(200, { "content-type": "application/json" }).end('{"accepted":2}'), /codex: skipped: The reply from \/v1\/calls does not show/],
+    closed: [(req, res) => req.socket.destroy(), /codex: skipped: No response from \/v1\/calls\./],
+  };
+  for (const [name, [calls, expected]] of Object.entries(answers)) {
+    const h = await homeWithAgents();
+    const server = await stand({ calls });
+    try {
+      for (const tools of [["--tools", "codex"], []]) {
+        const { code, out } = await runSetup(["--endpoint", server.base, ...tools], h.env);
+        assert.equal(code, 0, `${name}: ${out}`);
+        assert.match(out, expected, name);
+        assert.match(out, /The collector accepted the token\./, name);
+        assert.doesNotMatch(out, /--force|elsewhere|no such route|login/, name);
+        assert.ok(!out.includes(TOKEN), `${name}: the token is in the output`);
+        assert.ok(await gone(h.toml), `${name}: config.toml was written`);
+        assert.deepEqual(await names(h.env.CODEX_HOME), [], name);
+        const config = JSON.parse(await readFile(join(h.env.EMISSIONS_TRACKER_HOME, "config.json"), "utf8"));
+        assert.equal(config.endpoint, server.base, name);
+      }
+      assert.deepEqual(server.seen.map((r) => r.path), ["/v1/logs", "/v1/calls", "/v1/logs", "/v1/calls"], `${name}: no redirect was followed`);
+      // With no --tools, Claude Code and Gemini CLI are set up in the same run.
+      assert.ok(JSON.parse(await readFile(h.claude, "utf8")).env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, name);
+      assert.ok(JSON.parse(await readFile(join(h.home, ".gemini", "settings.json"), "utf8")).telemetry.otlpEndpoint, name);
+    } finally {
+      await server.close();
+    }
+  }
+});
+
+test("setup: Codex is set up when /v1/calls takes an empty batch, and the probe stores nothing", async () => {
+  const h = await homeWithAgents();
+  const server = await stand({ calls: collectorReply });
+  try {
+    const { code, out } = await runSetup(["--endpoint", `${server.base}/ai-use`, "--tools", "codex"], h.env);
+    assert.equal(code, 0, out);
+    assert.match(out, /codex: notify hook set in /);
+    assert.deepEqual(server.seen.map((r) => [r.method, r.path, r.auth, r.body]), [
+      ["POST", "/ai-use/v1/logs", `Bearer ${TOKEN}`, '{"resourceLogs":[]}'],
+      ["POST", "/ai-use/v1/calls", `Bearer ${TOKEN}`, '{"calls":[]}'],
+    ]);
+    assert.match(await readFile(h.toml, "utf8"), /notify = \[.*"push"/);
+    assert.deepEqual(await names(h.env.EMISSIONS_TRACKER_HOME), ["config.json"], "no pushed.json or other state");
+    assert.ok(!out.includes(TOKEN));
+  } finally {
+    await server.close();
+  }
+});
+
+test("setup: an earlier Codex hook stays as it is, with advice to remove it; another notify command is left alone", async () => {
+  const h = await homeWithAgents();
+  const good = await stand({ calls: collectorReply });
+  const bad = await stand({ calls: (req, res) => res.writeHead(404).end() });
+  const down = await stand({ calls: (req, res) => res.writeHead(503).end() });
+  try {
+    assert.equal((await runSetup(["--endpoint", good.base, "--tools", "codex"], h.env)).code, 0);
+    const before = await readFile(h.toml, "utf8");
+    const files = await names(h.env.CODEX_HOME);
+    const { code, out } = await runSetup(["--endpoint", bad.base, "--tools", "codex", "--force"], h.env);
+    assert.equal(code, 0, out);
+    assert.match(out, /codex: skipped: POST \/v1\/calls returned 404\..* The existing emissions-tracker hook was left unchanged\. To remove it, run `emissions-tracker setup --remove --tools codex`\./);
+    assert.equal(await readFile(h.toml, "utf8"), before);
+    assert.deepEqual(await names(h.env.CODEX_HOME), files, "no backup was made");
+    assert.ok(!out.includes(TOKEN));
+
+    // When the answer does not show that push is impossible (503), the earlier hook may still work: no removal command.
+    const busy = await runSetup(["--endpoint", down.base, "--tools", "codex"], h.env);
+    assert.match(busy.out, /codex: skipped: POST \/v1\/calls returned 503\..* The existing emissions-tracker hook was left unchanged\./);
+    assert.doesNotMatch(busy.out, /--remove|To remove it/);
+    assert.equal(await readFile(h.toml, "utf8"), before);
+
+    const own = 'notify = ["my-script"]\n';
+    await writeFile(h.toml, own);
+    const other = await runSetup(["--endpoint", bad.base, "--tools", "codex"], h.env);
+    assert.equal(other.code, 0, other.out);
+    assert.match(other.out, /codex: skipped: POST \/v1\/calls returned 404\./);
+    assert.doesNotMatch(other.out, /remove it|add `emissions-tracker push|manually/);
+    assert.equal(await readFile(h.toml, "utf8"), own);
+
+    // A comment that names this package does not make the command ours: no advice, and setup and --remove leave it.
+    const commented = 'notify = ["my-script"] # replaces emissions-tracker\n';
+    await writeFile(h.toml, commented);
+    const named = await runSetup(["--endpoint", bad.base, "--tools", "codex"], h.env);
+    assert.match(named.out, /codex: skipped: POST \/v1\/calls returned 404\./);
+    assert.doesNotMatch(named.out, /remove it|--remove/);
+  } finally {
+    await good.close();
+    await bad.close();
+    await down.close();
+  }
+});
+
+test("setup: --no-check sends no request, Claude Code alone sends one, a refused token stops before the calls check, --remove stays offline", async () => {
+  const refuse = (req, res) => res.writeHead(404).end();
+  let h = await homeWithAgents();
+  let server = await stand({ calls: refuse });
+  try {
+    const skipped = await runSetup(["--endpoint", server.base, "--tools", "codex", "--no-check"], h.env);
+    assert.equal(skipped.code, 0, skipped.out);
+    assert.match(skipped.out, /codex: notify hook set in /);
+    assert.deepEqual(server.seen, []);
+
+    const claudeOnly = await runSetup(["--endpoint", server.base, "--tools", "claude"], h.env);
+    assert.equal(claudeOnly.code, 0, claudeOnly.out);
+    assert.deepEqual(server.seen.map((r) => r.path), ["/v1/logs"]);
+
+    server.seen.length = 0;
+    const removed = await runSetup(["--endpoint", server.base, "--remove"], h.env);
+    assert.equal(removed.code, 0, removed.out);
+    assert.deepEqual(server.seen, []);
+  } finally {
+    await server.close();
+  }
+
+  h = await homeWithAgents();
+  server = await stand({ calls: collectorReply, logsStatus: 401 });
+  try {
+    const { code, out } = await runSetup(["--endpoint", server.base, "--tools", "codex"], h.env);
+    assert.equal(code, 1, out);
+    assert.match(out, /answered 401\. The collector rejected the token\. Nothing was changed\./);
+    assert.deepEqual(server.seen.map((r) => r.path), ["/v1/logs"]);
+    assert.deepEqual(await names(h.env.CODEX_HOME), []);
+    assert.ok(await gone(join(h.env.EMISSIONS_TRACKER_HOME, "config.json")));
+  } finally {
+    await server.close();
+  }
+});
+
+test("setup: a notify command is ours only when its array names emissions-tracker, whatever a comment says", async () => {
+  const h = await homeWithAgents();
+  const set = () => runSetup(["--endpoint", "http://127.0.0.1:9", "--tools", "codex", "--no-check"], h.env);
+  const remove = () => runSetup(["--remove", "--tools", "codex"], h.env);
+  for (const line of ['notify = ["my-script"] # replaces emissions-tracker', 'notify = ["my-script"] # see [emissions-tracker]', 'notify = ["/home/me/emissions-tracker-wrapper.sh"]', 'notify = ["/home/u/bin/emissions-tracker-wrapper.sh", "push"]', 'notify = ["my-notify", "--tag", "emissions-tracker", "push"] # mine']) {
+    const text = `${line}\n`;
+    await writeFile(h.toml, text);
+    const kept = await set();
+    assert.equal(kept.code, 0, kept.out);
+    assert.match(kept.out, /codex: skipped: .* already has a notify command/, line);
+    assert.equal(await readFile(h.toml, "utf8"), text, line);
+    assert.deepEqual(await names(h.env.CODEX_HOME), ["config.toml"], `${line}: no backup was made`);
+    const removed = await remove();
+    assert.equal(removed.code, 0, removed.out);
+    assert.match(removed.out, /codex: nothing to remove/, line);
+    assert.equal(await readFile(h.toml, "utf8"), text, line);
+  }
+
+  // A hook of this package with a `]` inside a quoted value is still ours: setup rewrites it and --remove takes it out.
+  await writeFile(h.toml, 'notify = ["emissions-tracker", "push", "--x=]"]\n');
+  const rewritten = await set();
+  assert.match(rewritten.out, /codex: notify hook set in /, rewritten.out);
+  const now = await readFile(h.toml, "utf8");
+  assert.match(now, /notify = \[.*"push", "--quiet"/);
+  assert.doesNotMatch(now, /--x=/);
+  const gone2 = await remove();
+  assert.match(gone2.out, /codex: removed notify from /, gone2.out);
+  assert.doesNotMatch(await readFile(h.toml, "utf8"), /notify/);
 });
