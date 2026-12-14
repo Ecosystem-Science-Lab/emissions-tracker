@@ -9,17 +9,26 @@ import { HOOK_MARK, cloudHookCommand, cloudLabel, folderPattern, isCloudSession,
 import { blankCall, dedupeCalls } from "../src/ai/calls.mjs";
 import { pushCalls } from "../src/ai/collect.mjs";
 import { fileStore, startServer } from "../src/collector/index.mjs";
-import { hook, main } from "../bin/emissions-tracker.mjs";
-import { homeEnv, withEnv } from "./helpers.mjs";
+import { Readable } from "node:stream";
+import { main } from "../bin/emissions-tracker.mjs";
+import { cli, homeEnv } from "./helpers.mjs";
 
 const aiFixtures = fileURLToPath(new URL("fixtures/ai/", import.meta.url));
 const quiet = () => {};
+
+/** Run `hook` as Claude Code does: the options as flags, the hook input as JSON on standard input. */
+async function hook(opts, say, env, input) {
+  const argv = ["hook"];
+  for (const [key, value] of Object.entries(opts)) argv.push(`--${key}`, ...(value === true ? [] : [String(value)]));
+  const { out } = await cli(argv, { env, cwd: env.CLAUDE_PROJECT_DIR ?? tmpdir(), stdin: Readable.from([JSON.stringify(input)]) });
+  out.forEach(say);
+}
 
 async function cloudProject() {
   const root = await mkdtemp(join(tmpdir(), "et-cloud-"));
   const dir = join(root, "my-project");
   await mkdir(dir);
-  const env = { CLAUDE_CODE_REMOTE: "true", CLAUDE_PROJECT_DIR: dir, CLAUDE_CONFIG_DIR: aiFixtures, CODEX_HOME: join(root, "none"), EMISSIONS_TRACKER_HOME: join(root, "home") };
+  const env = { ...homeEnv(join(root, "process-home")), CLAUDE_CODE_REMOTE: "true", CLAUDE_PROJECT_DIR: dir, CLAUDE_CONFIG_DIR: aiFixtures, CODEX_HOME: join(root, "none"), EMISSIONS_TRACKER_HOME: join(root, "home") };
   return { root, dir, env };
 }
 
@@ -197,31 +206,25 @@ test("the saved token goes only to the saved endpoint", async () => {
     assert.deepEqual(collector.seen, ["Bearer set-by-proxy"]);
 
     const shell = { HOME: root, EMISSIONS_TRACKER_HOME: home, CLAUDE_CONFIG_DIR: aiFixtures, CODEX_HOME: join(root, "none") };
-    await withEnv(shell, () =>
-      assert.rejects(main(["push", "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], quiet), /saved token was not sent/),
-    );
+    await assert.rejects(main(["push", "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], { env: shell, cwd: dir }), /saved token was not sent/);
     assert.deepEqual(collector.seen, ["Bearer set-by-proxy"], "the push sent nothing");
     // The final address is requested with /v1/calls added once, so a doubled suffix is another address,
     // even when the saved endpoint is the collector itself (same host and port).
     await writeFile(join(home, "config.json"), JSON.stringify({ endpoint: collector.url, token: "saved-secret" }));
-    await withEnv(shell, () =>
-      assert.rejects(main(["push", "--endpoint", `${collector.url}/v1/calls/v1/calls`, "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], quiet), /saved token was not sent/),
-    );
+    await assert.rejects(main(["push", "--endpoint", `${collector.url}/v1/calls/v1/calls`, "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], { env: shell, cwd: dir }), /saved token was not sent/);
     assert.deepEqual(collector.seen, ["Bearer set-by-proxy"], "the push with a doubled suffix sent nothing");
     // An address with a query is not a collector address, so the saved token cannot be sent with it.
-    await withEnv(shell, () =>
-      assert.rejects(main(["push", "--endpoint", `${collector.url}?x=1`, "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], quiet), /Not a collector URL/),
-    );
+    await assert.rejects(main(["push", "--endpoint", `${collector.url}?x=1`, "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], { env: shell, cwd: dir }), /Not a collector URL/);
     assert.deepEqual(collector.seen, ["Bearer set-by-proxy"], "the push with a query sent nothing");
 
     await rm(join(home, "pushed.json")); // the hook above recorded its send
     // With the saved endpoint equal to the collector (even with a final slash), the saved token is sent.
     await writeFile(join(home, "config.json"), JSON.stringify({ endpoint: `${collector.url}/`, token: "saved-secret" }));
-    await withEnv(shell, () => main(["push", "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], quiet));
+    await main(["push", "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], { env: shell, cwd: dir });
     assert.deepEqual(collector.seen.slice(1), ["Bearer saved-secret"]);
     // An upper-case scheme names the same address.
     await rm(join(home, "pushed.json"));
-    await withEnv(shell, () => main(["push", "--endpoint", collector.url.replace("http", "HTTP"), "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], quiet));
+    await main(["push", "--endpoint", collector.url.replace("http", "HTTP"), "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], { env: shell, cwd: dir });
     assert.deepEqual(collector.seen.slice(2), ["Bearer saved-secret"]);
   } finally {
     await collector.close();
@@ -243,7 +246,7 @@ test("push: a new collector address gets every record, and an old address gets o
   const b = await start("store-b");
   const push = async (endpoint) => {
     const lines = [];
-    await withEnv(env, () => main(["push", "--endpoint", endpoint, "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], (l) => lines.push(l)));
+    lines.push(...(await cli(["push", "--endpoint", endpoint, "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], { env: env, cwd: dir })).out);
     return Number(lines.join("\n").match(/Sent ([\d,]+) new or changed records/)[1].replace(/,/g, ""));
   };
   const stored = async (c) => dedupeCalls(await fileStore(c.storeDir).read()).length;
@@ -276,7 +279,7 @@ test("a damaged machine settings file is an error that does not quote the file",
   await writeFile(join(home, "config.json"), '{"endpoint":"http://127.0.0.1:9","token":SECRETTOKEN123}');
   const shell = { ...homeEnv(join(root, "damaged-shell")), EMISSIONS_TRACKER_HOME: home, CLAUDE_CONFIG_DIR: aiFixtures, CODEX_HOME: join(root, "none") };
   let message = "";
-  await withEnv(shell, () => main(["push", "--config", join(dir, "emissions-tracker.json"), "--match", "my-project"], quiet).catch((err) => (message = err.message)));
+  await main(["push", "--config", join(dir, "emissions-tracker.json"), "--match", "my-project"], { env: shell, cwd: dir }).catch((err) => (message = err.message));
   assert.match(message, /config\.json is not valid JSON/);
   const secret = "SECRETTOKEN123";
   for (let i = 0; i + 6 <= secret.length; i++) assert.ok(!message.includes(secret.slice(i, i + 6)), `the message quotes "${secret.slice(i, i + 6)}"`);
@@ -310,10 +313,7 @@ test("collect: a second label finds every record already saved and writes no fil
   const { root, dir, env } = await cloudProject();
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ match: "my-project" }));
   const shell = { ...homeEnv(join(root, "shell-home")), CLAUDE_CONFIG_DIR: aiFixtures, CODEX_HOME: join(root, "none") };
-  const run = (label) => {
-    const lines = [];
-    return withEnv(shell, () => main(["collect", "--config", join(dir, "emissions-tracker.json"), "--tools", "claude", "--label", label], (s) => lines.push(s))).then(() => lines.join("\n"));
-  };
+  const run = async (label) => (await cli(["collect", "--config", join(dir, "emissions-tracker.json"), "--tools", "claude", "--label", label], { env: shell, cwd: dir })).out.join("\n");
   assert.match(await run("a"), /Wrote .*a\.jsonl/);
   assert.match(await run("b"), /already in other files of .*requests, so no file was written\./);
   assert.deepEqual(await readdir(join(dir, "data", "ai-use", "requests")), ["a.jsonl"]);
@@ -321,7 +321,7 @@ test("collect: a second label finds every record already saved and writes no fil
 
 test("tag --cloud writes the hook; --remove-cloud takes it out", async () => {
   const { root, dir } = await cloudProject();
-  const tag = (...args) => withEnv(homeEnv(join(root, "tag-home")), () => main(["tag", ...args, "--dir", dir], quiet));
+  const tag = (...args) => main(["tag", ...args, "--dir", dir], { env: homeEnv(join(root, "tag-home")), cwd: dir });
   await tag("--cloud");
   const { readFile } = await import("node:fs/promises");
   const settings = JSON.parse(await readFile(join(dir, ".claude", "settings.json"), "utf8"));
@@ -356,11 +356,11 @@ test("push: an empty EMISSIONS_TRACKER_ENDPOINT does not hide the collector in t
   const shell = { ...homeEnv(join(root, "sh")), CLAUDE_CONFIG_DIR: aiFixtures, CODEX_HOME: join(root, "none"), EMISSIONS_TRACKER_ENDPOINT: "", EMISSIONS_TRACKER_TOKEN: "right" };
   const args = ["--config", file, "--match", "my-project", "--tools", "claude"];
   try {
-    await withEnv(shell, () => assert.rejects(main(["push", "--endpoint", ...args], quiet), /No collector address/));
+    await assert.rejects(main(["push", "--endpoint", ...args], { env: shell, cwd: dir }), /No collector address/);
     assert.equal((await fileStore(storeDir).read()).length, 0, "a bare --endpoint sent nothing");
-    await withEnv(shell, () => assert.rejects(main(["push", "--endpoint", "", ...args], quiet), /No collector address/));
+    await assert.rejects(main(["push", "--endpoint", "", ...args], { env: shell, cwd: dir }), /No collector address/);
     assert.equal((await fileStore(storeDir).read()).length, 0, "a blank --endpoint sent nothing");
-    await withEnv(shell, () => main(["push", ...args], quiet));
+    await main(["push", ...args], { env: shell, cwd: dir });
     assert.ok((await fileStore(storeDir).read()).length > 0);
   } finally {
     await new Promise((r) => server.close(r));
