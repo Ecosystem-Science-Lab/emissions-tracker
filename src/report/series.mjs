@@ -124,16 +124,16 @@ export function shownFigures(series, { digits = (n) => digitsFor(n, "kg") } = {}
     });
   }
   const sumShown = (values) => cents(sources.reduce((n, s) => n + values[s], 0));
+  const all = sumShown(grand);
   yearIdx.forEach(({ idx }, y) => {
     const row = yearRows[y];
     row.total = sumShown(row.values);
     for (const i of idx) monthRows[i].total = sumShown(monthRows[i].values);
     const rows = idx.map((i) => series[i]);
-    Object.assign(row, rangeEnds(row.total, sumOf(rows, null), sumOf(rows, null, "low"), sumOf(rows, null, "high"), Math.max(...Object.values(row.digits))));
+    Object.assign(row, rangeEnds(row.total, sumOf(rows, null), sumOf(rows, null, "low"), sumOf(rows, null, "high"), digits(all)));
   });
   const totals = {};
   for (const s of sources) totals[s] = { shown: grand[s], ...rangeEnds(grand[s], sumOf(series, s), sumOf(series, s, "low"), sumOf(series, s, "high"), places[s]) };
-  const all = sumShown(grand);
   totals.all = { shown: all, ...rangeEnds(all, sumOf(series, null), sumOf(series, null, "low"), sumOf(series, null, "high"), digits(all)) };
   return { sources, totals, years: yearRows, months: monthRows };
 }

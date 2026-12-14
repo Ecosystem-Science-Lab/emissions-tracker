@@ -39,7 +39,7 @@ export function reportText(pub) {
   const lines = [`Up to ${pub.as_of}`];
   for (const s of pub.sources) lines.push(`  ${pub.labels[s]}: ${kg(t[s].shown)}${range(t[s])}`);
   if (t.all) lines.push(`  Total: ${kg(t.all.shown)}${range(t.all)}`);
-  for (const y of pub.years) lines.push(`  ${y.year}: ${formatNumber(y.total, "kg", { digits: Math.max(...Object.values(y.digits)) })} kg CO2e`);
+  for (const y of pub.years) lines.push(`  ${y.year}: ${formatNumber(y.total, "kg", { digits: digitsFor(t.all.shown) })} kg CO2e`);
   if (pub.equivalents) lines.push(pub.equivalents);
   // Each source that publishes model requests, whatever its key.
   for (const ai of Object.values(pub.info ?? {})) {

@@ -6,7 +6,6 @@ import { digitsFor, formatNumber, isAiInfo } from "./text.mjs";
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const fmt = (n, digits) => formatNumber(n, "kg", { digits });
 const kg = (n, digits) => (n === 0 ? "0" : fmt(n, digits));
-const yearDigits = (y) => Math.max(...Object.values(y.digits));
 const monthName = (ym) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 const PART_NAMES = { electricity: "data center electricity", training: "model training", hardware: "the manufacture of the servers", construction: "the construction of the data centers" };
 
@@ -62,7 +61,7 @@ export function renderHtml(pub, { title = null, intro = null } = {}) {
     .join("");
   const head = pub.sources.map((s) => `<th scope="col">${esc(pub.labels[s])}</th>`).join("");
   const yearRows = pub.years
-    .map((y) => `<tr><th scope="row">${y.year}</th>${pub.sources.map((s) => `<td>${kg(y.values[s], y.digits[s])}</td>`).join("")}<td>${kg(y.total, yearDigits(y))}</td><td>${kg(y.low, yearDigits(y))} to ${kg(y.high, yearDigits(y))}</td></tr>`)
+    .map((y) => `<tr><th scope="row">${y.year}</th>${pub.sources.map((s) => `<td>${kg(y.values[s], y.digits[s])}</td>`).join("")}<td>${kg(y.total, digitsFor(t.all.shown))}</td><td>${kg(y.low, digitsFor(t.all.shown))} to ${kg(y.high, digitsFor(t.all.shown))}</td></tr>`)
     .join("");
   const monthRows = pub.months
     .filter((m) => m.total > 0)
