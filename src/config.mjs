@@ -19,7 +19,7 @@ export const machineHome = (env = process.env) => resolve(env.EMISSIONS_TRACKER_
 
 export const machineConfigFile = (env = process.env) => join(machineHome(env), "config.json");
 
-export const loadMachineConfig = async (env = process.env) => readJson(machineConfigFile(env), {}, { strict: true });
+export const loadMachineConfig = async (env = process.env) => readJson(machineConfigFile(env), { missing: {} });
 
 /**
  * The collector URLs for a base URL. The base is the address under which the collector answers
@@ -104,7 +104,7 @@ export function sendTarget(address, machine, env, { fallback = null } = {}) {
  */
 export async function loadProjectConfig({ file = null, cwd = process.cwd() } = {}) {
   const path = resolve(cwd, file || "emissions-tracker.json");
-  const found = await readJson(path, null, { strict: true });
+  const found = await readJson(path, { missing: null });
   if (file && !found) throw new Error(`Cannot read the project settings file ${path}`);
   const cfg = { name: null, match: null, equivalents: true, sources: null, agents: [], ...(found ?? {}) };
   if (cfg.sources !== null && !Array.isArray(cfg.sources)) throw new Error(`"sources" in ${path} must be a list`);
