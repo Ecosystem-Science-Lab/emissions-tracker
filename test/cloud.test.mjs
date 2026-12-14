@@ -197,9 +197,11 @@ test("the saved token goes only to the saved endpoint", async () => {
     assert.deepEqual(collector.seen, ["Bearer set-by-proxy"]);
 
     const shell = { HOME: root, EMISSIONS_TRACKER_HOME: home, CLAUDE_CONFIG_DIR: aiFixtures, CODEX_HOME: join(root, "none") };
+    const before = collector.seen.length;
     await withEnv(shell, () =>
       assert.rejects(main(["push", "--config", join(dir, "emissions-tracker.json"), "--match", "my-project", "--tools", "claude"], quiet), /saved token was not sent/),
     );
+    assert.equal(collector.seen.length - before, 0, "the push sent no request");
     assert.deepEqual(collector.seen, ["Bearer set-by-proxy"], "the push sent nothing");
     // The final address is requested with /v1/calls added once, so a doubled suffix is another address,
     // even when the saved endpoint is the collector itself (same host and port).
