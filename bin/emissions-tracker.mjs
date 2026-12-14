@@ -35,7 +35,7 @@ Recording AI use on a machine
                 --endpoint <url>  collector's base URL
                 --token <token>   collector token (or EMISSIONS_TRACKER_TOKEN, or a prompt)
                 --force           replace telemetry settings for another collector
-                --no-check        do not test the token first
+                --no-check        skip the token and Codex endpoint checks
                 --remove          remove the settings
   tag         Add the project tag to this repository (.claude/settings.json, .gemini/.env).
                 --project <name>  tag (default: the machine's project setting)

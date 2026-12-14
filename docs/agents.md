@@ -40,6 +40,8 @@ notify = ["<node>", "<install path>/bin/emissions-tracker.mjs", "push", "--quiet
 
 Codex allows one notify command. If one is already set, setup leaves it and tells you; add the push command to your own script.
 
+Setup installs the Codex hook only when the collector answers an empty POST to `/v1/calls` with `accepted` 0. For any other answer (for example 404 from an OpenTelemetry Collector) it leaves Codex out, prints the reason, exits with code 0, and leaves `config.toml` unchanged. Use `--no-check` to install the hook without this check. If an earlier setup installed the hook, setup tells you to run `emissions-tracker setup --remove --tools codex`.
+
 **Antigravity**: its `statusLine` command is set to `emissions-tracker statusline`. A status line you had before is kept in `~/.emissions-tracker/config.json`, still shown, and restored by `setup --remove`.
 
 Codex and Antigravity run the command from where emissions-tracker is installed. Run setup again if you move it.

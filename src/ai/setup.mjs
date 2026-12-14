@@ -197,6 +197,41 @@ export async function checkEndpoint(logsUrl, token, fetchImpl = globalThis.fetch
   }
 }
 
+/**
+ * Send an empty batch to /v1/calls, which the Codex hook uses through `push`. Gives null when the collector
+ * accepts it, and otherwise the reason that setup leaves the Codex hook out. The token and the reply are never shown.
+ */
+export async function checkCallsEndpoint(callsUrl, token, fetchImpl = globalThis.fetch) {
+  let res;
+  try {
+    res = await fetchImpl(callsUrl, {
+      method: "POST",
+      redirect: "manual", // a redirect would send the token again, to another path
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: '{"calls":[]}',
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch {
+    return "No response from /v1/calls. Run setup again when the collector is available.";
+  }
+  const status = res.status;
+  if (status >= 200 && status < 300) {
+    let reply = null;
+    try {
+      reply = await res.json();
+    } catch {
+      // A reply that is not JSON does not confirm anything.
+    }
+    if (reply?.accepted === 0) return null;
+    return "The reply from /v1/calls does not show that the collector takes records. Run setup again, or add --no-check to install the hook without this check.";
+  }
+  const head = `POST /v1/calls returned ${status}.`;
+  if (status === 404 || status === 405) return `${head} Run \`${MARK} collect --tools codex\` in the repository and commit the AI use file.`;
+  if (status === 401 || status === 403) return `${head} Check access to this route and run setup again.`;
+  if (status >= 300 && status < 400) return `${head} Give the final address of the collector and run setup again.`;
+  return `${head} Run setup again later.`;
+}
+
 export const EXPLAIN = {
   301: "This URL redirects. Give the final address of the collector.",
   302: "This URL redirects. Give the final address of the collector.",
@@ -312,7 +347,15 @@ const AGENT_SETTINGS = {
     file: (dir) => join(dir, "config.toml"),
     found: (dir) => exists(dir),
     format: TEXT_FILE,
-    setUp(settings, file) {
+    setUp(settings, file, { codexSkip }) {
+      if (codexSkip) {
+        // The file stays as it is. An earlier hook of this package can still run and fail, so say how to remove it.
+        const lines = settings.split("\n");
+        const at = notifyLine(lines);
+        const earlier = at >= 0 && lines[at].includes(MARK);
+        const advice = earlier ? ` The existing ${MARK} hook was left unchanged. To remove it, run \`${MARK} setup --remove --tools codex\`.` : "";
+        return { skip: `${codexSkip}${advice}` };
+      }
       const { text: next, conflicts } = mergeCodexToml(settings, codexNotify());
       if (conflicts.length) return { skip: `${file} already has a notify command; add \`${BIN} push --quiet --recent 48\` to it manually` };
       return { next, done: `notify hook set in ${file}` };
@@ -490,6 +533,7 @@ export async function setupMachine(opts) {
     const status = await checkEndpoint(urls.logs, token, o.fetchImpl);
     if (status !== 200) throw new Error(`${urls.logs} ${typeof status === "number" ? "answered" : "gave"} ${status}. ${EXPLAIN[status] ?? ""} Nothing was changed.`.replace(/\s+/g, " "));
     log("The collector accepted the token.");
+    if (tools.includes("codex")) ctx.codexSkip = await checkCallsEndpoint(urls.calls, token, o.fetchImpl);
   }
 
   if (!tools.length) log("No Claude Code, Codex, Gemini CLI or Antigravity settings folder found.");
