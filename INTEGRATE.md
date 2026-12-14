@@ -146,6 +146,14 @@ Use [examples/deploy/](examples/deploy/). The person runs `setup-server.sh` on t
 
 Add a `file` exporter for logs in JSON, then a script that converts the files with `otlpToCalls` and writes them to the `requests` folder of the AI use directory.
 
+Claude Code and Gemini CLI send their records to the Collector. Codex and Antigravity cannot: their records go out through `emissions-tracker push`, which sends to a `/v1/calls` path that only the emissions-tracker collector has. Each person who uses Codex or Antigravity runs this command in the repository at least once a month, and then commits the AI use file, as in setup A:
+
+```bash
+emissions-tracker collect --tools codex,antigravity --label <computer-name>
+```
+
+`--tools codex,antigravity` leaves out Claude Code and Gemini CLI, because the Collector already has their records. If the project has a `package.json`, add an npm script for it, for example `"emissions:collect": "emissions-tracker collect --tools codex,antigravity"`.
+
 **Done when** the Collector writes a file for a test log record, and the script converts that file with no error. The check with a real request is at the end of [Each Person's Machine](#each-persons-machine-setups-b-c-and-d), because it needs the machine setup and the project tag.
 
 ### Project Tag (Setups B, C and D)
@@ -184,10 +192,13 @@ This command changes files in the person's home directory, so give it to each pe
 emissions-tracker setup --endpoint https://<their-host>/<collector-path> --match my-project
 ```
 
-**Done when** the person reports that the command passed its token check, and that the request of one prompt in a new session in the tagged repository was recorded:
+In setup D, add `--tools` with only the agents that the person uses from `claude`, `gemini` and `antigravity`, for example `--tools claude,antigravity`. Leave out `codex`: its hook runs `push`, which the OpenTelemetry Collector cannot receive. A person who uses only Codex does not run `setup`. Antigravity needs `setup`, because its status line writes the records that `collect` reads.
+
+**Done when** the person reports that the command passed its token check (a person who uses only Codex skips this part), and that the request of one prompt in a new session in the tagged repository was recorded:
 
 - **Setups B and C:** the collector's log shows `stored` with a number of 1 or more.
-- **Setup D:** the exported file contains the request, and `emissions-tracker report` counts it after the script converts the file.
+- **Setup D, Claude Code or Gemini CLI:** the exported file contains the request, and `emissions-tracker report` counts it after the script converts the file.
+- **Setup D, Codex or Antigravity:** the output of `emissions-tracker collect --tools codex,antigravity --label <computer-name>` has a `codex:` or `antigravity:` line with 1 or more records, then a `Wrote` line or a line that starts with `All` or `The record`. `emissions-tracker report` then counts the request.
 
 ### Other AI Tools and Models
 
