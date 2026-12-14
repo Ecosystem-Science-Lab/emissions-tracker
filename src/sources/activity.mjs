@@ -10,6 +10,7 @@
 //   kg_co2e_per_unit    a number or { low, central, high }; an entry may give its own
 //   factor_name, factor_version   published with the report (e.g. "EPA car 2026", "2026-08")
 import { readFile } from "node:fs/promises";
+import { dayOf, monthOf } from "../util/dates.mjs";
 import { readJson } from "../util/files.mjs";
 
 const range = (v) =>
@@ -49,11 +50,12 @@ export default {
     const months = {};
     for (const e of await readActivity(resolve(options.file))) {
       const date = String(e.date ?? "");
-      if (!/^\d{4}-\d{2}/.test(date) || date.slice(0, 10) > today) continue;
+      const day = dayOf(date);
+      const m = monthOf(date);
+      if (!m || (day ? day > today : m > today.slice(0, 7))) continue;
       const f = range(e.kg_co2e_per_unit) ?? base;
       if (!f) throw new Error(`Activity "${options.key}": give kg_co2e_per_unit in the settings or on the entry dated ${date}`);
       if (!Number.isFinite(e.quantity) || e.quantity < 0) throw new Error(`Activity "${options.key}": the entry dated ${date} has no valid quantity`);
-      const m = date.slice(0, 7);
       const prev = months[m] ?? { low: 0, central: 0, high: 0 };
       months[m] = { low: prev.low + f.low * e.quantity, central: prev.central + f.central * e.quantity, high: prev.high + f.high * e.quantity };
     }

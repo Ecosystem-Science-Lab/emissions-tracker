@@ -5,6 +5,7 @@
 // An entry gives either `kg_co2e` (a number, or { low, central, high }), or `quantity` and
 // `kg_co2e_per_unit` (a number, or { low, central, high }). Each category becomes its own source
 // in the report.
+import { dayOf, monthOf } from "./util/dates.mjs";
 
 const range = (v) => {
   if (typeof v === "number" && Number.isFinite(v)) return { low: v, central: v, high: v };
@@ -28,10 +29,11 @@ export function otherByMonth(doc, today = "9999-12-31") {
   const out = {};
   for (const e of doc?.entries ?? []) {
     const date = String(e.date ?? "");
-    if (!/^\d{4}-\d{2}/.test(date) || date.slice(0, 10) > today) continue;
+    const day = dayOf(date);
+    const m = monthOf(date);
+    if (!m || (day ? day > today : m > today.slice(0, 7))) continue;
     if (!e.category) throw new Error(`An entry dated ${date} has no category`);
     const kg = entryKg(e);
-    const m = date.slice(0, 7);
     const months = (out[e.category] ??= {});
     const prev = months[m] ?? { low: 0, central: 0, high: 0 };
     months[m] = { low: prev.low + kg.low, central: prev.central + kg.central, high: prev.high + kg.high };

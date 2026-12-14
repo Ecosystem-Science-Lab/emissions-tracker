@@ -52,6 +52,15 @@ test("other entries: a direct figure, or a quantity times a factor, by category 
   assert.deepEqual(otherByMonth(otherEntries, "2026-12-31"), { "Hotel nights": { "2026-02": { low: 6, central: 6, high: 6 } } });
 });
 
+test("dates: a day that does not exist is left out of flights and other entries, a month alone still counts", () => {
+  const trip = { trips: [{ id: "t", legs: [{ date: "2026-02-30", distance_km: 1000 }, { date: "2026-13-01", distance_km: 1000 }, { date: "2026-02-29", distance_km: 1000 }, { date: "2026-02-280", distance_km: 1000 }] }] };
+  assert.deepEqual(travelByMonth(trip, flights, "2027-12-31"), {});
+  const leap = { trips: [{ id: "t", legs: [{ date: "2028-02-29", distance_km: 1000 }] }] };
+  assert.deepEqual(Object.keys(travelByMonth(leap, flights, "2028-12-31")), ["2028-02"]);
+  const entries = { entries: [{ date: "2026-02-30", category: "H", kg_co2e: 1 }, { date: "2026-13", category: "H", kg_co2e: 2 }, { date: "2026-02", category: "H", kg_co2e: 4 }] };
+  assert.deepEqual(otherByMonth(entries, "2027-12-31"), { H: { "2026-02": { low: 4, central: 4, high: 4 } } });
+});
+
 test("rounding: years add up to the shown total where rounding one by one would not", () => {
   // Raw years 6,332.61 + 1,583.15 + 1,604.71 = 9,520.47. Rounded one by one they show 9,521.
   const r = (v) => ({ low: v * 0.6, central: v, high: v });
@@ -297,7 +306,7 @@ test("command line: a request with no valid time is left out of every AI figure 
   const dir = await mkdtemp(join(tmpdir(), "el-undated-"));
   await mkdir(join(dir, "data", "ai-use", "requests"), { recursive: true });
   const row = (id, ts) => JSON.stringify({ id, request_id: id, ...(ts === undefined ? {} : { ts }), model: "claude-opus-5-5", input: 0, cache_write: 0, cache_read: 0, output: 1000000, tool: "claude-code", source: "claude-code" });
-  const rows = [row("a", "2026-02-10T10:00:00.000Z"), row("b", "2026-03-10T10:00:00.000Z"), row("c", "2026-04-10T10:00:00.000Z"), row("d"), row("e"), row("f", "garbage"), row("g", "Sat, 13 Dec 2025 10:00:00 GMT")];
+  const rows = [row("a", "2026-02-10T10:00:00.000Z"), row("b", "2026-03-10T10:00:00.000Z"), row("c", "2026-04-10T10:00:00.000Z"), row("d"), row("e"), row("f", "garbage"), row("g", "Sat, 13 Dec 2025 10:00:00 GMT"), row("x", "2026-02-30T10:00:00Z"), row("y", "2026-04-31T10:00:00Z")];
   await writeFile(join(dir, "data", "ai-use", "requests", "a.jsonl"), rows.join("\n") + "\n");
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use" }] }));
   const config = join(dir, "emissions-tracker.json");
@@ -305,18 +314,22 @@ test("command line: a request with no valid time is left out of every AI figure 
   await main(["report", "--config", config, "--today", "2026-12-31", "--json", join(dir, "r.json")], (s) => lines.push(s));
   const pub = JSON.parse(await readFile(join(dir, "r.json"), "utf8"));
   const ai = pub.info.ai_use;
-  assert.deepEqual([ai.model_requests, ai.tokens, ai.undated_model_requests], [3, 3000000, 4]);
+  assert.deepEqual([ai.model_requests, ai.tokens, ai.undated_model_requests], [3, 3000000, 6]);
   assert.equal(pub.totals.ai_use.shown, 1.03);
   near(Object.values(ai.kg_co2e_parts).reduce((a, b) => a + b, 0), 1.03, 0.002);
-  assert.ok(lines.includes("The report leaves out 4 AI requests that have no valid time."), lines.join("\n"));
+  // 2026-02-30 and 2026-04-31 are not real days: they are not counted in February or April.
+  const monthTotal = (m) => pub.months.find((x) => x.month === m)?.total ?? 0;
+  near(monthTotal("2026-02"), 0.34334, 0.01);
+  near(monthTotal("2026-04"), 0.34334, 0.01);
+  assert.ok(lines.includes("The report leaves out 6 AI requests that have no valid time."), lines.join("\n"));
   const screen = [];
   await main(["report", "--config", config, "--today", "2026-12-31"], (s) => screen.push(s));
-  assert.ok(screen.includes("The report leaves out 4 AI requests that have no valid time."), screen.join("\n"));
+  assert.ok(screen.includes("The report leaves out 6 AI requests that have no valid time."), screen.join("\n"));
   // Before every request: nothing is recorded, and the line still appears.
   const early = [];
   await main(["report", "--config", config, "--today", "2026-01-01"], (s) => early.push(s));
   assert.equal(early[0], "No emissions recorded up to 2026-01-01.");
-  assert.ok(early.includes("The report leaves out 4 AI requests that have no valid time."), early.join("\n"));
+  assert.ok(early.includes("The report leaves out 6 AI requests that have no valid time."), early.join("\n"));
   await main(["report", "--config", config, "--today", "2026-01-01", "--html", join(dir, "e.html")], () => {});
   assert.ok(!(await readFile(join(dir, "e.html"), "utf8")).includes("<h2>AI Use</h2>"));
   // The date of a request is the first 10 characters of its time as written.
