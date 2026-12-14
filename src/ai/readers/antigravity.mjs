@@ -7,7 +7,8 @@
 //
 // `emissions-tracker statusline` runs as that command (see runStatusline). For conversations
 // whose project folder matches the machine's pattern, it appends one line per new model
-// response to <machine home>/antigravity.jsonl, which collectAntigravity reads. It then prints
+// response to <machine home>/antigravity.jsonl, with the project folder. collectAntigravity
+// reads that file and counts a line only when its folder matches `--match`. It then prints
 // the user's previous status line (when setup found one) or a short default.
 //
 // Assumption, not yet checked against a live client: current_usage.input_tokens excludes
@@ -36,14 +37,18 @@ export function usageLine(state, payload, match, now = new Date().toISOString())
   const sig = `${model}|${usage.input}|${usage.cache_write}|${usage.cache_read}|${usage.output}`;
   if (state[conv] === sig) return null; // the same response, shown again
   state[conv] = sig;
-  return { ts: now, conversation: String(conv), model, ...usage };
+  return { ts: now, conversation: String(conv), model, folder: String(project), ...usage };
 }
 
-/** Calls from the file the status line writes. */
-export async function collectAntigravity(file, since = 0) {
+/**
+ * Calls from the file the status line writes. A line counts when its folder matches `match`.
+ * A line with no folder field (written before the folder was recorded) always counts.
+ */
+export async function collectAntigravity(file, match, since = 0) {
   const calls = new Map();
   for (const r of await readJsonl(file)) {
     if (!r.conversation || !r.model || (since && Date.parse(r.ts) < since)) continue;
+    if (r.folder !== undefined && !match.test(String(r.folder))) continue;
     const id = `antigravity:${r.conversation}:${r.model}:${r.input}:${r.cache_write}:${r.cache_read}:${r.output}`;
     if (calls.has(id)) continue;
     calls.set(id, {
