@@ -177,7 +177,7 @@ emissions-tracker tag --cloud
 ```
 
 - **With a collector:** add `"collector": { "endpoint": "<base URL>" }` to `emissions-tracker.json`. Tell the person to save the collector token as a network secret of their cloud environment, for the collector's host, as an `Authorization` header with the `Bearer` prefix.
-- **Without a collector (also setup D):** the hook writes `cloud-<session>.jsonl` AI use files, and the agent commits them in each session. In setup D, the hook's send to `/v1/calls` gets a 404, and the hook then writes the file.
+- **Without a collector (also setup D):** the hook writes `cloud-<session>.jsonl` AI use files, and the agent commits them in each session. In setup D, leave `collector` out of `emissions-tracker.json`: a send to `/v1/calls` gets a 404.
 - **If the project has its own Stop hook that records AI use:** use `--hook-command` to run that hook.
 
 [docs/cloud.md](docs/cloud.md) has the detail.
@@ -198,7 +198,7 @@ In setup D, add `--tools` with only the agents that the person uses from `claude
 
 - **Setups B and C:** the collector's log shows `stored` with a number of 1 or more.
 - **Setup D, Claude Code or Gemini CLI:** the exported file contains the request, and `emissions-tracker report` counts it after the script converts the file.
-- **Setup D, Codex or Antigravity:** the output of `emissions-tracker collect --tools codex,antigravity --label <computer-name>` has a `codex:` or `antigravity:` line with 1 or more records and a line `New records: <n>` with n of 1 or more. Run `collect` once before the test prompt and once after it: old records make the first run pass alone. `emissions-tracker report` then counts the request.
+- **Setup D, Codex or Antigravity:** the output of `emissions-tracker collect --tools codex,antigravity --label <computer-name>` has a `codex:` or `antigravity:` line with 1 or more records and a line `New records: <n>` with n of 1 or more. Run `collect` once before the test prompt and once after it: The first run takes in the old records. The run after the prompt must show `New records:` 1 or more. `emissions-tracker report` then counts the request.
 
 ### Other AI Tools and Models
 
