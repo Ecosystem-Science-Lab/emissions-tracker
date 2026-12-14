@@ -37,7 +37,7 @@ function parseCollector(url) {
   const base = trimSlashes(raw);
   // One suffix is removed. A second one would be a path of the collector, and reading the saved address again would remove it.
   if (/\/v1\/(logs|calls)$/.test(base)) throw new Error("Not a collector URL. Give the base URL with at most one /v1/logs or /v1/calls suffix.");
-  let valid = /^https?:\/\/[^/]+/i.test(base) && base === base.trimEnd() && raw === raw.trimEnd();
+  let valid = /^https?:\/\/[^/]+/i.test(base);
   if (valid) {
     try {
       new URL(base);
@@ -60,6 +60,8 @@ export function endpoints(url) {
   const { raw, base } = parseCollector(url);
   // A slash left before the removed suffix names a path that setup would write in two spellings. Earlier versions did that, so it is refused here, and push still sends to it.
   if (raw !== base) throw new Error(SLASH_BEFORE_SUFFIX);
+  // Setup saves the base, and reading the saved text again would trim white space that suffix removal left at the end. A send keeps the address as it was.
+  if (base !== base.trimEnd()) throw new Error(NOT_URL);
   return { base, logs: `${base}/v1/logs`, calls: `${base}/v1/calls` };
 }
 

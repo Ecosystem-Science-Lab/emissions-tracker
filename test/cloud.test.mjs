@@ -429,3 +429,14 @@ test("push and hook: a repeated suffix is refused before any request, and the ho
     await server.close();
   }
 });
+
+test("push: an address with a space before /v1/calls still sends, to the same path as before, with a token of the user's own", async () => {
+  const { dir, env } = await cloudProject();
+  const server = await pathServer();
+  try {
+    await cli(["push", "--endpoint", `${server.base}/a /v1/calls`, "--match", "my-project", "--tools", "claude"], { env: { ...env, EMISSIONS_TRACKER_TOKEN: "mine" }, cwd: dir });
+    assert.deepEqual([...new Set(server.seen.map((r) => r.join(" ")))], ["/a%20/v1/calls Bearer mine"]);
+  } finally {
+    await server.close();
+  }
+});
