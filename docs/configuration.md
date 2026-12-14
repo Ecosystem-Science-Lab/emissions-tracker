@@ -30,7 +30,7 @@ The file is optional. It goes in the folder you run `emissions-tracker` from, or
 | `agents` | none | Extra agent modules for `collect` and `push`, as paths or package names. The built-in agents always run |
 | `collector` | none | `{ "endpoint": "https://example.org/ai-use" }`: where `push` and the cloud hook send calls. Never put the token here ([cloud.md](cloud.md)). The token that `setup` saved is sent only when this address is the saved endpoint |
 
-A missing data file counts as empty. A settings file or a data file that exists and is not valid JSON stops the command with an error that names the file.
+A missing data file counts as empty. A settings file or a data file that exists and is not valid JSON stops the command with an error that names the file and gives the line and column of the first error.
 
 ## Sources
 
