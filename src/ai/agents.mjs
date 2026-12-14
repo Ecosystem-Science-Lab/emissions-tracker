@@ -14,10 +14,9 @@
 // Each call follows the fields and token convention in src/ai/calls.mjs. Give each call a
 // stable `id`, and a `request_id` when the tool reports one. List custom agents under
 // "agents" in emissions-tracker.json. See docs/extending.md.
-import { homedir } from "node:os";
 import { isAbsolute, join, resolve as resolvePath } from "node:path";
 import { pathToFileURL } from "node:url";
-import { machineHome } from "../config.mjs";
+import { homeDir, machineHome } from "../config.mjs";
 import { collectCalls, unloggedCalls } from "./readers/claude-code.mjs";
 import { collectCodex } from "./readers/codex.mjs";
 import { collectGemini } from "./readers/gemini-cli.mjs";
@@ -25,7 +24,7 @@ import { collectAntigravity } from "./readers/antigravity.mjs";
 
 /** Where each built-in agent keeps its files. Environment variables follow each agent's own. */
 export function defaultPaths(env = process.env) {
-  const home = homedir();
+  const home = homeDir(env);
   return {
     claudeProjects: join(env.CLAUDE_CONFIG_DIR || join(home, ".claude"), "projects"),
     codexHome: env.CODEX_HOME || join(home, ".codex"),
