@@ -9,7 +9,7 @@
 // info.records_without_model counts those.
 // Public figures (info): requests, tokens, kWh, the four parts in kg CO2e and as whole percents
 // (kg_co2e_share_percent, from the unrounded parts), the grid with its year, and the number of
-// requests whose model no pattern matches.
+// requests whose model no pattern matches, the undated_model_requests count, and the records_without_model count.
 import { join } from "node:path";
 import { dedupeCalls } from "../ai/calls.mjs";
 import { summarize } from "../ai/energy.mjs";
