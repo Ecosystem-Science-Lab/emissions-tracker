@@ -414,19 +414,19 @@ async function takeDown(entry, file, ctx, log) {
 }
 
 /**
- * Run `step` for each agent in `tools`. A failed setup step skips that agent. With `stopOnError`, a failed
- * removal step stops the command.
+ * Run `step` for each agent in `tools`. A failed step skips that agent, and the loop continues with the next agent.
+ * A skipped result names the file that failed (or the agent, when it has no file).
  */
-async function forEachAgent(tools, env, step, ctx, log, stopOnError) {
+async function forEachAgent(tools, env, step, ctx, log) {
   const results = [];
   for (const t of tools) {
     const entry = Object.hasOwn(AGENT_SETTINGS, t) ? AGENT_SETTINGS[t] : null;
+    const file = entry && entry.file(entry.dir(env));
     let r;
     try {
-      r = await step(entry, entry && entry.file(entry.dir(env)), ctx, log);
+      r = await step(entry, file, ctx, log);
     } catch (err) {
-      if (stopOnError) throw err;
-      r = { message: `skipped: ${err.message}`, skipped: true };
+      r = { message: `skipped: ${err.message}`, skipped: true, failed: file ?? t };
     }
     log(`${t}: ${r.message}`);
     results.push(r);
@@ -453,8 +453,13 @@ export async function setupMachine(opts) {
   const ctx = { urls, token: String(o.token ?? "").trim(), force: o.force, config };
 
   if (o.remove) {
-    await forEachAgent(tools, env, takeDown, ctx, log, true);
-    if (configExisted && o.tools) {
+    const results = await forEachAgent(tools, env, takeDown, ctx, log);
+    const failedResults = results.filter((r) => r.skipped);
+    const failed = failedResults.map((r) => r.failed);
+    if (failed.length && configExisted) {
+      // A file that was not changed still sends telemetry (and may hold the token), and a Codex hook still needs the token for push.
+      log(`token and collector address kept in ${configFile}, because ${failed.join(", ")} still ${failed.length > 1 ? "use" : "uses"} them.`);
+    } else if (configExisted && o.tools) {
       log(`token kept in ${configFile}, because the other agents use it. Run setup --remove with no --tools to delete it.`);
     } else if (configExisted) {
       // The address is kept as removed_endpoint, which only `setup --remove` reads, so a second removal can still find the settings.
@@ -468,6 +473,7 @@ export async function setupMachine(opts) {
       if (hadToken) log(`token removed from ${configFile}`);
     }
     log("Backup copies that an earlier version made of agent settings files (names ending in .bak-<time>) can contain the token. Delete them when you no longer need them.");
+    if (failed.length) throw new Error(`setup --remove could not change ${failed.join(", ")}. Correct each file, then run setup --remove again.`);
     return { tools };
   }
 
@@ -488,7 +494,7 @@ export async function setupMachine(opts) {
   }
 
   if (!tools.length) log("No Claude Code, Codex, Gemini CLI or Antigravity settings folder found.");
-  const results = await forEachAgent(tools, env, setUp, ctx, log, false);
+  const results = await forEachAgent(tools, env, setUp, ctx, log);
   const skipped = results.some((r) => r.skipped);
   delete config.removed_endpoint;
   Object.assign(config, { endpoint: urls.base, token, match });

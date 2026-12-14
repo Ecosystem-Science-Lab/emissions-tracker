@@ -309,3 +309,42 @@ test("setup: --force is advised after a conflict, and not after a file that cann
   const both = (await runCli(both2, { env, cwd: home })).out.join("\n");
   assert.match(both, /Run again with --force.*does not change a Codex notify command/);
 });
+
+test("setup --remove: a settings file with comments does not stop the removal from the other agents", async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-removecontinue-"));
+  const env = homeEnv(home);
+  for (const d of [env.CLAUDE_CONFIG_DIR, env.CODEX_HOME, join(home, ".gemini")]) await mkdir(d, { recursive: true });
+  await runCli(["setup", "--endpoint", urls.base, "--token", "tok", "--match", "x", "--no-check", "--tools", "claude,codex,gemini"], { env, cwd: home });
+  const configFile = join(env.EMISSIONS_TRACKER_HOME, "config.json");
+  const before = JSON.parse(await readFile(configFile, "utf8"));
+  const claudeFile = join(env.CLAUDE_CONFIG_DIR, "settings.json");
+  const plain = await readFile(claudeFile, "utf8");
+  const withComment = `// a comment\n${plain}`;
+  await writeFile(claudeFile, withComment);
+  const remove = async () => {
+    const child = spawn(process.execPath, [cli, "setup", "--remove"], { env: { PATH: process.env.PATH, ...env }, cwd: home, stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (err += d));
+    const status = await new Promise((done) => child.once("close", done));
+    return { status, out, err };
+  };
+  const first = await remove();
+  assert.equal(first.status, 1);
+  assert.ok(first.err.includes(claudeFile) && /run setup --remove again/.test(first.err), first.err);
+  assert.match(first.out, /claude: skipped: .* is not valid JSON/);
+  assert.match(first.out, /codex: removed notify/);
+  assert.match(first.out, /gemini: removed telemetry/);
+  assert.match(first.out, /token and collector address kept in/);
+  assert.doesNotMatch(first.out, /token removed/);
+  assert.doesNotMatch(await readFile(join(env.CODEX_HOME, "config.toml"), "utf8"), /notify/);
+  assert.doesNotMatch(await readFile(join(home, ".gemini", "settings.json"), "utf8"), /otlpEndpoint/);
+  assert.equal(await readFile(claudeFile, "utf8"), withComment);
+  assert.deepEqual(JSON.parse(await readFile(configFile, "utf8")), before);
+  await writeFile(claudeFile, plain);
+  const second = await remove();
+  assert.equal(second.status, 0, second.err);
+  assert.doesNotMatch(await readFile(claudeFile, "utf8"), /OTEL_EXPORTER_OTLP_LOGS_ENDPOINT/);
+  assert.deepEqual(JSON.parse(await readFile(configFile, "utf8")), { match: "x", removed_endpoint: urls.base });
+});
