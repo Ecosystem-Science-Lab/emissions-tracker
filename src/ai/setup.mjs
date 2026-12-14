@@ -13,6 +13,7 @@ import { chmod, copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promi
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { endpoints, homeDir, machineConfigFile, machineHome } from "../config.mjs";
+import { readJson, readTextIfExists } from "../util/files.mjs";
 
 const HEADERS = "OTEL_EXPORTER_OTLP_HEADERS";
 /** Every command this package installs contains this text, so it can recognize its own. */
@@ -236,24 +237,15 @@ export function agentPaths(env = process.env) {
   };
 }
 
-export async function readText(file) {
+export async function readJsonFile(file) {
+  let settings;
   try {
-    return { text: await readFile(file, "utf8"), existed: true };
+    settings = await readJson(file, { missing: null, shape: "object" });
   } catch (err) {
-    if (err.code === "ENOENT") return { text: "", existed: false };
+    if (err.code === "INVALID_JSON") throw new Error(`${err.message}, so setup did not change it. Make the change manually (docs/agents.md).`);
     throw err;
   }
-}
-
-export async function readJsonFile(file) {
-  const { text, existed } = await readText(file);
-  try {
-    const settings = text.trim() ? JSON.parse(text) : {};
-    if (!settings || typeof settings !== "object" || Array.isArray(settings)) throw new Error("not an object");
-    return { settings, existed };
-  } catch {
-    throw new Error(`${file} is not plain JSON (it may contain comments), so setup did not change it. Make the change manually (docs/agents.md).`);
-  }
+  return { settings: settings ?? {}, existed: settings !== null };
 }
 
 /**
@@ -316,7 +308,9 @@ async function setUpTool(tool, p, urls, token, opts, config) {
     return `telemetry set in ${p.gemini}`;
   }
   if (tool === "codex") {
-    const { text, existed } = await readText(p.codex);
+    const found = await readTextIfExists(p.codex);
+    const existed = found !== null;
+    const text = found ?? "";
     const { text: next, conflicts } = mergeCodexToml(text, codexNotify());
     if (conflicts.length) return `skipped: ${p.codex} already has a notify command; add \`${BIN} push --quiet --recent 48\` to it manually`;
     await writeText(p.codex, next, { ...io, existed });
@@ -335,7 +329,9 @@ async function setUpTool(tool, p, urls, token, opts, config) {
 async function takeDownTool(tool, p, urls, opts, config) {
   const io = { log: opts.log, existed: true };
   if (tool === "codex") {
-    const { text, existed } = await readText(p.codex);
+    const found = await readTextIfExists(p.codex);
+    const existed = found !== null;
+    const text = found ?? "";
     const r = removeCodexToml(text);
     if (!existed || !r.removed.length) return "nothing to remove";
     await writeText(p.codex, r.text, io);

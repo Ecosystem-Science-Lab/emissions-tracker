@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -202,4 +202,57 @@ test("hook: a closed output pipe does not make the hook fail", async () => {
   child.stdout.destroy();
   const status = await new Promise((done) => child.once("close", done));
   assert.equal(status, 0);
+});
+
+test("setup: a settings file that is not a plain JSON object is left as it is, with a message that names the line", async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-badjson-"));
+  const env = homeEnv(home);
+  const claudeFile = join(env.CLAUDE_CONFIG_DIR, "settings.json");
+  await mkdir(env.CLAUDE_CONFIG_DIR, { recursive: true });
+  const fetchImpl = async () => new Response('{"partialSuccess":{}}', { status: 200 });
+  // Setup skips an agent whose file it cannot change and says why in its log.
+  const set = async () => {
+    const logs = [];
+    await setupMachine({ endpoint: urls.base, token: "tok", match: "x", tools: ["claude"], env, fetchImpl, log: (l) => logs.push(l) });
+    return logs.find((l) => l.startsWith("claude: skipped: "))?.slice("claude: skipped: ".length);
+  };
+  const advice = "so setup did not change it. Make the change manually (docs/agents.md).";
+  const unchanged = async (text) => {
+    assert.equal(await readFile(claudeFile, "utf8"), text);
+    assert.deepEqual(await readdir(env.CLAUDE_CONFIG_DIR), ["settings.json"], "no backup copy");
+  };
+  const comment = '{\n  // mine\n  "env": {}\n}';
+  await writeFile(claudeFile, comment);
+  assert.equal(await set(), `${claudeFile} is not valid JSON (line 2, column 3), ${advice}`);
+  await unchanged(comment);
+  await writeFile(claudeFile, "[]");
+  assert.equal(await set(), `${claudeFile} does not hold a JSON object, ${advice}`);
+  await unchanged("[]");
+  await writeFile(claudeFile, "null");
+  assert.equal(await set(), `${claudeFile} does not hold a JSON object, ${advice}`);
+  await unchanged("null");
+});
+
+test("setup: a Claude settings file of only whitespace counts as empty, and a backup is made because the file exists", async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-blankjson-"));
+  const env = homeEnv(home);
+  const claudeFile = join(env.CLAUDE_CONFIG_DIR, "settings.json");
+  await mkdir(env.CLAUDE_CONFIG_DIR, { recursive: true });
+  await writeFile(claudeFile, "\n");
+  const fetchImpl = async () => new Response('{"partialSuccess":{}}', { status: 200 });
+  await setupMachine({ endpoint: urls.base, token: "tok", match: "x", tools: ["claude"], env, fetchImpl, log: () => {} });
+  assert.equal(JSON.parse(await readFile(claudeFile, "utf8")).env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, urls.logs);
+  assert.equal((await readdir(env.CLAUDE_CONFIG_DIR)).filter((n) => n.includes(".bak-")).length, 1);
+});
+
+test("setup: a folder in place of the settings file makes setup skip that agent with the system error, and nothing is overwritten", async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-dirjson-"));
+  const env = homeEnv(home);
+  const claudeFile = join(env.CLAUDE_CONFIG_DIR, "settings.json");
+  await mkdir(claudeFile, { recursive: true }); // a folder where the file belongs
+  const fetchImpl = async () => new Response('{"partialSuccess":{}}', { status: 200 });
+  const logs = [];
+  await setupMachine({ endpoint: urls.base, token: "tok", match: "x", tools: ["claude"], env, fetchImpl, log: (l) => logs.push(l) });
+  assert.match(logs.join("\n"), /claude: skipped: EISDIR/);
+  assert.ok((await stat(claudeFile)).isDirectory(), "the folder is still there");
 });

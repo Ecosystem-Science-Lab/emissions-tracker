@@ -93,7 +93,7 @@ export async function writeRecords(found, { dir, label }) {
  */
 export async function pushCalls(found, { url, token, stateFile, batchSize = 1000, fetchImpl = globalThis.fetch, signal }) {
   if (!token) throw new Error("No collector token. Run `emissions-tracker setup` first, or set EMISSIONS_TRACKER_TOKEN.");
-  const state = await readJson(stateFile, {});
+  const state = await readJson(stateFile, { missing: {}, invalid: "fallback" });
   const collectors = state && typeof state.collectors === "object" && state.collectors && !Array.isArray(state.collectors) ? state.collectors : {};
   // The key is the address in the form `fetch` requests, the same form that `target()` in config.mjs
   // uses to compare addresses for the saved token.

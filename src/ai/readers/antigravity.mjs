@@ -60,6 +60,7 @@ export async function collectAntigravity(file, match, since = 0) {
   return { calls, files: calls.size ? 1 : 0 };
 }
 
+// Not readJson: the status line must be synchronous and must never fail, so a damaged file gives the fallback.
 const readJsonSync = (p, fallback) => {
   try {
     return JSON.parse(readFileSync(p, "utf8"));

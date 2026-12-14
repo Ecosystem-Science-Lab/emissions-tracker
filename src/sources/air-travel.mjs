@@ -9,7 +9,7 @@ export default {
   name: "air-travel",
   options: ["file", "flightFactors", "airports"],
   async load({ options, resolve, today }) {
-    const travel = await readJson(resolve(options.file ?? "data/travel.json"), { trips: [] }, { strict: true });
+    const travel = await readJson(resolve(options.file ?? "data/travel.json"), { missing: { trips: [] } });
     const factors = await loadFlightFactors({ flightFactors: resolve(options.flightFactors), airports: resolve(options.airports) });
     return [
       {

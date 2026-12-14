@@ -53,6 +53,8 @@ Codex and Antigravity run the command from where emissions-tracker is installed.
 
 Gemini CLI reads `.gemini/.env` only in a trusted folder: answer the prompt on first start, or run `/permissions trust`. If `.gitignore` excludes `.env` files, add `!.gemini/.env`; the file contains no secret.
 
+Setup changes only settings files that are plain JSON. If a settings file has comments, setup skips that agent and logs the reason with the line and column of the first comment. It sets up the other agents and saves the token. Make the change for the skipped agent manually.
+
 ## Codex and Antigravity Without Telemetry
 
 - **Codex** can export telemetry, but it accepts the setting only from `~/.codex/config.toml` and cannot tag events from a repository, so every event from every project would reach the collector. Its session files contain a per-response record with the response ID and token counts, which the push command reads instead. The collector still parses Codex telemetry (`codex.sse_event`) if you turn it on.
