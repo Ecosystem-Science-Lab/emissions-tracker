@@ -339,13 +339,25 @@ test("command line: report stops on an option named load, which a module object 
   await assert.rejects(main(["report", "--config", join(dir, "emissions-tracker.json")], () => {}), /does not accept the option "load"/);
 });
 
-test("command line: report stops on a settings file or a travel file that is not valid JSON", async () => {
+test("command line: report stops on a settings, travel, activity or flight factors file that is not valid JSON, and quotes no text of the file", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-json-"));
   await writeFile(join(dir, "emissions-tracker.json"), '{ "name": "Lab", }');
   await assert.rejects(main(["report", "--config", join(dir, "emissions-tracker.json")], () => {}), /emissions-tracker\.json is not valid JSON/);
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "air-travel", file: "travel.json" }] }));
   await writeFile(join(dir, "travel.json"), '{ "trips": [ { "legs": ] }');
   await assert.rejects(main(["report", "--config", join(dir, "emissions-tracker.json")], () => {}), /travel\.json is not valid JSON/);
+  const quoted = async (re) => {
+    const err = await main(["report", "--config", join(dir, "emissions-tracker.json")], () => {}).then(() => null, (e) => e);
+    assert.match(err?.message ?? "", re);
+    assert.doesNotMatch(err.message, /sk-FAKE/);
+  };
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "activity", key: "car", file: "car.json", kg_co2e_per_unit: 0.3 }] }));
+  await writeFile(join(dir, "car.json"), '{ "entries": [ { "note": sk-FAKE-TOKEN-0123456789 } ] }');
+  await quoted(/car\.json is not valid JSON/);
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "air-travel", file: "travel.json", flightFactors: "ff.json" }] }));
+  await writeFile(join(dir, "travel.json"), '{ "trips": [] }');
+  await writeFile(join(dir, "ff.json"), '{ "version": sk-FAKE-TOKEN-0123456789 }');
+  await quoted(/ff\.json is not valid JSON/);
 });
 
 test("command line: serve --report stops before it starts a server when the settings are wrong", async () => {
