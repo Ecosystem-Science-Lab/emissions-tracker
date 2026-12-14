@@ -12,16 +12,13 @@
 import { chmod, copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { endpoints, homeDir, machineConfigFile } from "../config.mjs";
+import { endpoints, homeDir, machineConfigFile, sameAddress } from "../config.mjs";
 import { readJson, readTextIfExists } from "../util/files.mjs";
 
 const HEADERS = "OTEL_EXPORTER_OTLP_HEADERS";
 /** Every command this package installs contains this text, so it can recognize its own. */
 export const MARK = "emissions-tracker";
 export const BIN = fileURLToPath(new URL("../../bin/emissions-tracker.mjs", import.meta.url));
-
-/** True when two collector addresses are the same. */
-const sameAddress = (a, b) => a === b;
 
 /* ---------- Claude Code ---------- */
 
@@ -39,7 +36,8 @@ export function mergeSettings(settings, wanted) {
   const env = { ...(settings.env ?? {}) };
   // A different token for the same endpoint is a token change, not a clash with another service.
   const ours = sameAddress(env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, wanted.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT);
-  const conflicts = Object.keys(wanted).filter((k) => k in env && String(env[k]) !== wanted[k] && !(ours && k === HEADERS));
+  // The same address in another spelling is replaced by the new spelling, so it is no clash either.
+  const conflicts = Object.keys(wanted).filter((k) => k in env && String(env[k]) !== wanted[k] && !(ours && (k === HEADERS || k === "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT")));
   return { settings: { ...settings, env: { ...env, ...wanted } }, conflicts };
 }
 
