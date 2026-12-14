@@ -223,6 +223,7 @@ const exists = async (p) => {
 /** Text after the reader's own message when a JSON file cannot be read. */
 const AGENT_ADVICE = ", so setup did not change it. Make the change manually (docs/agents.md).";
 const FILE_ADVICE = ". Correct the file, then run the command again.";
+const REMOVE_ADVICE = ". Correct the file, then run the same command again.";
 
 /** `advice` is the text that follows the reader's message when the file is not valid JSON. */
 export async function readJsonFile(file, advice = FILE_ADVICE) {
@@ -258,7 +259,7 @@ export async function writeText(file, text, { existed = false, secret = false, b
 
 /** Agent settings in JSON. A file that is not a JSON object stops the change to that file. */
 const JSON_FILE = {
-  read: (file) => readJsonFile(file, AGENT_ADVICE),
+  read: (file, advice = AGENT_ADVICE) => readJsonFile(file, advice),
   text: (value) => `${JSON.stringify(value, null, 2)}\n`,
   present: exists, // removal checks this first
 };
@@ -399,7 +400,7 @@ async function setUp(entry, file, ctx, log) {
 async function takeDown(entry, file, ctx, log) {
   const nothing = { message: "nothing to remove" };
   if (!entry || !(await entry.format.present(file))) return nothing;
-  const { settings, existed } = await entry.format.read(file);
+  const { settings, existed } = await entry.format.read(file, REMOVE_ADVICE);
   if (!existed) return nothing;
   if (!ctx.urls && entry.address) {
     // No collector address is saved, so the values cannot be matched to this package. Name what the file sends to.

@@ -337,7 +337,8 @@ test("setup --remove: a settings file with comments does not stop the removal fr
   assert.equal(await readFile(claudeFile, "utf8"), withComment);
   assert.deepEqual(JSON.parse(await readFile(configFile, "utf8")), before);
   assert.ok(first.err.includes(claudeFile) && /run the same command again/.test(first.err), first.err);
-  assert.match(first.out, /claude: skipped: .* is not valid JSON/);
+  assert.match(first.out, /claude: skipped: .* is not valid JSON \(line 1, column 1\)\. Correct the file, then run the same command again\.\n/);
+  assert.doesNotMatch(first.out, /Make the change manually/);
   assert.match(first.out, /codex: removed notify/);
   assert.match(first.out, /gemini: removed telemetry/);
   assert.match(first.out, /config\.json was not changed, because removal failed for/);
