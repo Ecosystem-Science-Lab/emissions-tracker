@@ -146,7 +146,7 @@ Use [examples/deploy/](examples/deploy/). The person runs `setup-server.sh` on t
 
 Add a `file` exporter for logs in JSON, then a script that converts the files with `otlpToCalls` and writes them to the `requests` folder of the AI use directory.
 
-Claude Code and Gemini CLI send their records to the Collector. Codex and Antigravity cannot: their records go out through `emissions-tracker push`, which sends to a `/v1/calls` path that only the emissions-tracker collector has. Each person who uses Codex or Antigravity runs this command in the repository at least once a month, and then commits the AI use file, as in setup A:
+Claude Code and Gemini CLI send their records to the Collector. For Codex and Antigravity, the records that emissions-tracker reads go out through `emissions-tracker push`, which sends to a `/v1/calls` path that only the emissions-tracker collector has. Each person who uses Codex or Antigravity runs this command in the repository at least once a month, and then commits the AI use file, as in setup A:
 
 ```bash
 emissions-tracker collect --tools codex,antigravity --label <computer-name>
@@ -177,7 +177,7 @@ emissions-tracker tag --cloud
 ```
 
 - **With a collector:** add `"collector": { "endpoint": "<base URL>" }` to `emissions-tracker.json`. Tell the person to save the collector token as a network secret of their cloud environment, for the collector's host, as an `Authorization` header with the `Bearer` prefix.
-- **Without a collector:** the hook writes `cloud-<session>.jsonl` AI use files, and the agent commits them in each session.
+- **Without a collector (also setup D):** the hook writes `cloud-<session>.jsonl` AI use files, and the agent commits them in each session. In setup D, the hook's send to `/v1/calls` gets a 404, and the hook then writes the file.
 - **If the project has its own Stop hook that records AI use:** use `--hook-command` to run that hook.
 
 [docs/cloud.md](docs/cloud.md) has the detail.
@@ -194,11 +194,11 @@ emissions-tracker setup --endpoint https://<their-host>/<collector-path> --match
 
 In setup D, add `--tools` with only the agents that the person uses from `claude`, `gemini` and `antigravity`, for example `--tools claude,antigravity`. Leave out `codex`: its hook runs `push`, which the OpenTelemetry Collector cannot receive. A person who uses only Codex does not run `setup`. Antigravity needs `setup`, because its status line writes the records that `collect` reads.
 
-**Done when** the person reports that the command passed its token check (a person who uses only Codex skips this part), and that the request of one prompt in a new session in the tagged repository was recorded:
+**Done when** the person reports that the command passed its token check (in setup D, a person who uses only Codex skips this part), and that the request of one prompt in a new session in the tagged repository was recorded:
 
 - **Setups B and C:** the collector's log shows `stored` with a number of 1 or more.
 - **Setup D, Claude Code or Gemini CLI:** the exported file contains the request, and `emissions-tracker report` counts it after the script converts the file.
-- **Setup D, Codex or Antigravity:** the output of `emissions-tracker collect --tools codex,antigravity --label <computer-name>` has a `codex:` or `antigravity:` line with 1 or more records, then a `Wrote` line or a line that starts with `All` or `The record`. `emissions-tracker report` then counts the request.
+- **Setup D, Codex or Antigravity:** the output of `emissions-tracker collect --tools codex,antigravity --label <computer-name>` has a `codex:` or `antigravity:` line with 1 or more records and a line `New records: <n>` with n of 1 or more. Run `collect` once before the test prompt and once after it: old records make the first run pass alone. `emissions-tracker report` then counts the request.
 
 ### Other AI Tools and Models
 
