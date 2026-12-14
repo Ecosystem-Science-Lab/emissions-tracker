@@ -10,10 +10,9 @@
 // Every agent settings file is backed up before it is changed. Values that already point somewhere else are
 // left alone unless `force` is set. The merge and remove functions are pure, for testing.
 import { chmod, copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { endpoints, machineConfigFile, machineHome } from "../config.mjs";
+import { endpoints, homeDir, machineConfigFile, machineHome } from "../config.mjs";
 
 const HEADERS = "OTEL_EXPORTER_OTLP_HEADERS";
 /** Every command this package installs contains this text, so it can recognize its own. */
@@ -219,7 +218,7 @@ const exists = async (p) => {
 
 /** Settings files of each agent on this machine. Environment variables follow each agent's own. */
 export function agentPaths(env = process.env) {
-  const home = homedir();
+  const home = homeDir(env);
   const claudeDir = env.CLAUDE_CONFIG_DIR || join(home, ".claude");
   const codexHome = env.CODEX_HOME || join(home, ".codex");
   const gemini = join(home, ".gemini");
