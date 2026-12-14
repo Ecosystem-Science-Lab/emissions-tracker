@@ -103,6 +103,9 @@ function notifyLine(lines) {
   return -1;
 }
 
+/** True when a notify line is one command in an array that names this package. A comment after the array does not count. */
+const ownNotify = (line) => (line.match(/^\s*notify\s*=\s*\[(.*)\]\s*(#.*)?$/)?.[1] ?? "").includes(MARK);
+
 /** Add or replace the notify command. JSON string escapes are valid TOML basic strings. */
 export function mergeCodexToml(text, command) {
   const lines = text.split("\n");
@@ -110,8 +113,7 @@ export function mergeCodexToml(text, command) {
   const at = notifyLine(lines);
   if (at >= 0) {
     const line = lines[at];
-    const single = /\]\s*(#.*)?$/.test(line);
-    if (!line.includes(MARK) || !single) return { text, conflicts: ["notify"] };
+    if (!ownNotify(line)) return { text, conflicts: ["notify"] };
     lines[at] = wanted;
     return { text: lines.join("\n"), conflicts: [] };
   }
@@ -121,7 +123,7 @@ export function mergeCodexToml(text, command) {
 export function removeCodexToml(text) {
   const lines = text.split("\n");
   const at = notifyLine(lines);
-  if (at < 0 || !lines[at].includes(MARK)) return { text, removed: [] };
+  if (at < 0 || !ownNotify(lines[at])) return { text, removed: [] };
   const drop = new Set([at]);
   if (lines[at - 1] === NOTE) drop.add(at - 1);
   return { text: lines.filter((_, i) => !drop.has(i)).join("\n"), removed: ["notify"] };
@@ -358,7 +360,7 @@ const AGENT_SETTINGS = {
         // The file stays as it is. An earlier hook of this package can still run and fail, so say how to remove it.
         const lines = settings.split("\n");
         const at = notifyLine(lines);
-        const earlier = at >= 0 && lines[at].includes(MARK);
+        const earlier = at >= 0 && ownNotify(lines[at]);
         const advice = earlier ? ` The existing emissions-tracker hook was left unchanged. To remove it, run \`emissions-tracker setup --remove --tools codex\`.` : "";
         return { skip: `${codexSkip}${advice}` };
       }

@@ -533,6 +533,22 @@ test("setup: an earlier Codex hook stays as it is, with advice to remove it; ano
     assert.match(other.out, /codex: skipped: POST \/v1\/calls returned 404\./);
     assert.doesNotMatch(other.out, /remove it|add `emissions-tracker push|manually/);
     assert.equal(await readFile(h.toml, "utf8"), own);
+
+    // A comment that names this package does not make the command ours: no advice, and setup and --remove leave it.
+    const commented = 'notify = ["my-script"] # replaces emissions-tracker\n';
+    await writeFile(h.toml, commented);
+    const named = await runSetup(["--endpoint", bad.base, "--tools", "codex"], h.env);
+    assert.match(named.out, /codex: skipped: POST \/v1\/calls returned 404\./);
+    assert.doesNotMatch(named.out, /remove it|--remove/);
+    const kept = await runSetup(["--endpoint", good.base, "--tools", "codex", "--no-check"], h.env);
+    assert.equal(kept.code, 0, kept.out);
+    assert.match(kept.out, /codex: skipped: .* already has a notify command/);
+    assert.equal(await readFile(h.toml, "utf8"), commented);
+    assert.deepEqual(await names(h.env.CODEX_HOME), ["config.toml"], "no backup was made");
+    const removed = await runSetup(["--remove", "--tools", "codex"], h.env);
+    assert.equal(removed.code, 0, removed.out);
+    assert.match(removed.out, /codex: nothing to remove/);
+    assert.equal(await readFile(h.toml, "utf8"), commented);
   } finally {
     await good.close();
     await bad.close();
