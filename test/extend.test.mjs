@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createCollector, memoryStore } from "../src/collector/index.mjs";
+import { createCollector, memoryStore } from "emissions-tracker/collector";
 import { gather, loadAgents, loadAiFactors, loadSources, BUILTIN_SOURCES } from "../src/index.mjs";
 import { classify } from "../src/ai/energy.mjs";
 
@@ -96,4 +96,28 @@ test("collector: extra tools on /v1/calls and extra telemetry events on /v1/logs
   assert.equal((await c.handle(req("/v1/calls", pushed))).status, 200);
   const rows = await store.read();
   assert.deepEqual(rows.map((r) => r.tool).sort(), ["fixture-tool", "my-agent"]);
+});
+
+const PUBLIC_NAMES = [
+  "BUILTIN_AGENTS", "BUILTIN_SOURCES", "EQUIVALENT_FACTORS", "blankCall", "buildReport", "callEstimate", "callKey",
+  "classify", "cleanPushedCall", "dedupeCalls", "equivalents", "gather", "legKg", "loadAgents", "loadAiFactors",
+  "loadFlightFactors", "loadProjectConfig", "loadSources", "monthlySeries", "otherByMonth", "otlpToCalls",
+  "publicReport", "pushCalls", "renderHtml", "resolveGrid", "resolveSource", "roundToSum", "runStatusline",
+  "shownFigures", "summarize", "summarizeTravel", "travelByMonth", "withSourceOptions", "writeRecords",
+].sort();
+
+test("the package exports exactly the documented names, and a program can use them", async () => {
+  const pkg = await import("emissions-tracker");
+  assert.equal(PUBLIC_NAMES.length, 34);
+  assert.deepEqual(Object.keys(pkg).sort(), PUBLIC_NAMES);
+
+  const types = await readFile(new URL("../types/index.d.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(types, /^export (?:\{|\*|declare|default)/m, "types/index.d.ts has only function and const value exports");
+  const declared = [...types.matchAll(/^export (?:function|const) (\w+)/gm)].map((m) => m[1]).sort();
+  assert.deepEqual(declared, PUBLIC_NAMES, "types/index.d.ts declares the same values");
+
+  const cfg = await pkg.loadProjectConfig({ file: join(projectDir, "emissions-tracker.json") });
+  const pub = pkg.publicReport(await pkg.buildReport(cfg, { today: "2026-12-13" }));
+  assert.ok(pub.totals && Object.keys(pub.totals).length > 0, "the report has totals");
+  assert.ok(Number.isFinite(pub.months.at(-1).total), "the last month has a total");
 });

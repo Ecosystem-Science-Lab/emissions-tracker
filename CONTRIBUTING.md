@@ -4,6 +4,10 @@ Run `npm test` before you send a change. The package has no dependencies. Add on
 
 Report a security problem in private, as [SECURITY.md](SECURITY.md) describes.
 
+## New Export
+
+A new name in `src/index.mjs` needs an entry in the `docs/library.md` import block, a declaration in `types/index.d.ts`, and a place in the list of names in `test/extend.test.mjs`.
+
 ## New Agent Version
 
 Agents change their session files and telemetry often. When a version stops being counted, or counts differently:
