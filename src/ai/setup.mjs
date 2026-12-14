@@ -215,7 +215,7 @@ export async function checkEndpoint(logsUrl, token, fetchImpl = globalThis.fetch
 /**
  * Send an empty batch to /v1/calls, which the Codex hook uses through `push`. Gives null when the collector
  * accepts it, and otherwise the reason that setup leaves the Codex hook out. `unusable` is true when the answer
- * shows that `push` cannot send to this address (404, 405, or a 2xx reply that is not from a collector). The token and the reply are never shown.
+ * shows that `push` cannot send to this address (404, 405, a redirect, or a 2xx reply that is not from a collector). The token and the reply are never shown.
  */
 export async function checkCallsEndpoint(callsUrl, token, fetchImpl = globalThis.fetch) {
   let res;
@@ -250,7 +250,7 @@ export async function checkCallsEndpoint(callsUrl, token, fetchImpl = globalThis
   const head = `POST /v1/calls returned ${status}.`;
   if (status === 404 || status === 405) return { reason: `${head} Run \`emissions-tracker collect --tools codex\` in the repository and commit the AI use file.`, unusable: true };
   if (status === 401 || status === 403) return { reason: `${head} Check access to this route and run setup again.` };
-  if (status >= 300 && status < 400) return { reason: `${head} Give the final address of the collector and run setup again.` };
+  if (status >= 300 && status < 400) return { reason: `${head} Give the final address of the collector and run setup again.`, unusable: true };
   return { reason: `${head} Run setup again later.` };
 }
 
