@@ -447,3 +447,12 @@ test("command line: collect stops on an option that the AI use source does not a
   await assert.rejects(main(["collect", "--config", join(dir, "emissions-tracker.json")], { env: homeEnv(join(dir, "home")), cwd: dir }), /"ai-use" does not accept the option "folder"\. It accepts: key, label, dir/);
   assert.deepEqual(await readdir(dir), ["emissions-tracker.json"], "no file or folder was written");
 });
+
+test("command line: report --json - writes the JSON to the output stream the caller gives, and nothing to the error stream", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-stream-"));
+  await writeFile(join(dir, "emissions-tracker.json"), "{}");
+  const { out, err } = await cli(["report", "--json", "-", "--today", "2026-12-13"], { env: homeEnv(join(dir, "home")), cwd: dir });
+  assert.deepEqual(err, []);
+  const pub = JSON.parse(out.join("\n"));
+  assert.equal(pub.as_of, "2026-12-13");
+});
