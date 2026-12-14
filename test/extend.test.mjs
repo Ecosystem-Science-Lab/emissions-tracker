@@ -5,8 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCollector, memoryStore } from "emissions-tracker/collector";
-import { gather, loadAgents, loadAiFactors, loadSources, BUILTIN_SOURCES } from "../src/index.mjs";
+import { buildReport, gather, loadAgents, loadAiFactors, loadSources, publicReport, BUILTIN_SOURCES } from "../src/index.mjs";
 import { classify } from "../src/ai/energy.mjs";
+import { cli, homeEnv } from "./helpers.mjs";
 
 const projectDir = fileURLToPath(new URL("fixtures/project/", import.meta.url));
 const quiet = () => {};
@@ -56,6 +57,28 @@ test("custom sources: by path, as an object, and with checks on what they return
   await assert.rejects(loadSources({ sources: [inline, inline] }, { today: "2026-12-13" }), /already uses/);
   await assert.rejects(loadSources({ sources: [{ module: "no-such-source-module-xyz" }] }, { today: "2026-12-13" }));
   assert.deepEqual(Object.keys(BUILTIN_SOURCES).sort(), ["activity", "ai-use", "air-travel", "entries"]);
+});
+
+test("custom sources: notes are collected by buildReport, printed by report and kept out of the public report", async () => {
+  const note = { code: "no_survey", text: "The commuting survey for March 2026 is missing, so the report uses February for March.", count: 1 };
+  const month = { "2026-01": { low: 1, central: 1, high: 1 } };
+  const withNotes = { name: "commuting", load: () => [{ key: "commuting", label: "Commuting", months: month, notes: [note] }, { key: "plain", months: month }] };
+  const r = await buildReport({ sources: [withNotes] }, { today: "2026-12-14" });
+  assert.deepEqual(r.notes, [{ ...note, source: "commuting", label: "Commuting" }], "a source with no notes adds none");
+  assert.ok(!("notes" in publicReport(r)), "notes stay private");
+  assert.ok(!JSON.stringify(publicReport(r)).includes("survey"));
+  const bad = (notes) => loadSources({ sources: [{ name: "bad", load: () => [{ key: "k", months: month, notes }] }] }, { today: "2026-12-14" });
+  await assert.rejects(bad("x"), /source "bad", key "k": each note needs a "code" and a "text"/);
+  await assert.rejects(bad([{ code: "a" }]), /each note needs a "code" and a "text"/);
+
+  const dir = await tmp();
+  await writeFile(join(dir, "commuting.mjs"), `export default { name: "commuting", load: () => [{ key: "commuting", months: ${JSON.stringify(month)}, notes: [${JSON.stringify(note)}] }] };\n`);
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "./commuting.mjs" }] }));
+  const argv = ["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-14"];
+  const env = homeEnv(join(dir, "home"));
+  assert.ok((await cli(argv, { env, cwd: dir })).out.includes(note.text));
+  assert.ok((await cli([...argv, "--html", join(dir, "r.html")], { env, cwd: dir })).out.includes(note.text));
+  assert.ok(!(await cli([...argv, "--json", "-"], { env, cwd: dir })).out.join("\n").includes("survey"), "no note in JSON on standard output");
 });
 
 test("custom agents: loaded by path and gathered alongside the built-in ones", async () => {

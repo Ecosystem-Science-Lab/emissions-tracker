@@ -34,6 +34,7 @@ export default {
         info: { staff_counted: 6 },             // optional; published
         factors: { commute_survey: "2026" },    // optional; published with the factor versions
         details: { by_mode: { bus: 31, car: 70 } }, // optional; kept out of the public report
+        notes: [{ code: "missing_answers", count: 2, text: "The commuting survey for March 2026 has no answers from 2 of 6 staff, so the report counts 4 staff." }], // optional; printed by `report`, kept out of the public report
       },
     ];
   },
@@ -53,9 +54,12 @@ Rules the loader checks:
 - `key` must match `^[A-Za-z0-9_-]{1,60}$` and be unique across all sources.
 - Each month is `YYYY-MM` and each value has numeric `low`, `central` and `high`. Use the same number three times when you have no range.
 - A source can return several lines (the `entries` source returns one per category) or none.
+- `notes`, when given, is a list of objects that each have a string `code` and a string `text`. The loader does not check `count` or `file`.
 - A module can list the option names it accepts as `options: ["survey"]`. The loader then stops on any other option, which catches a misspelled name. The built-in sources do this.
 
-**Published fields.** The public report contains `months` (rounded, see [method-other.md](method-other.md)), `label`, `info` and `factors`. `details` stays in `buildReport` output for your own use. Put nothing in `info` that you would not publish. The command line and the report page treat an `info` as AI use when it has `model_requests` above 0, a number `tokens`, and numbers `kwh.low`, `kwh.central` and `kwh.high`; an `info` of your own with `model_requests` and no `tokens` or `kwh` is not shown as AI use.
+**Notes.** The loader cannot check the wording of a note, so write each `text` as one full sentence that names the thing and states the number. `report` prints it. `count` (a number) and `file` (a path) are optional.
+
+**Published fields.** The public report contains `months` (rounded, see [method-other.md](method-other.md)), `label`, `info` and `factors`. `details` and `notes` stay in `buildReport` output for your own use, and `report` prints each note. Put nothing in `info` that you would not publish. The command line and the report page treat an `info` as AI use when it has `model_requests` above 0, a number `tokens`, and numbers `kwh.low`, `kwh.central` and `kwh.high`; an `info` of your own with `model_requests` and no `tokens` or `kwh` is not shown as AI use.
 
 A worked example, which splits utility bills across the months they cover, is in [examples/sources/electricity-bills.mjs](../examples/sources/electricity-bills.mjs). The test fixture [test/fixtures/project/sources/fixed-monthly.mjs](../test/fixtures/project/sources/fixed-monthly.mjs) is the shortest possible source.
 

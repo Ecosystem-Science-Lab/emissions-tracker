@@ -17,9 +17,10 @@ import { mergeRepoClaude, mergeRepoGeminiEnv, readJsonFile, setupMachine, writeT
 import { collectorAddress, loadMachineConfig, loadProjectConfig, sendTarget, sourceOptions, withSourceOptions } from "../src/config.mjs";
 import { buildReport, publicReport } from "../src/report/build.mjs";
 import { renderHtml } from "../src/report/html.mjs";
-import { isAiInfo, kwhDigits } from "../src/report/series.mjs";
+import { count, digitsFor, formatNumber, n, noteLines, reportText } from "../src/report/text.mjs";
 import { startServer } from "../src/collector/node-server.mjs";
 import { BUILTIN_SOURCES, checkOptions } from "../src/sources/index.mjs";
+import { unplacedModelsNote } from "../src/sources/ai-use.mjs";
 import { readJsonlDir, readTextIfExists } from "../src/util/files.mjs";
 
 const HELP = `emissions-tracker: record AI use and travel, and report the emissions.
@@ -90,10 +91,6 @@ export function parseArgs(argv) {
   return o;
 }
 
-const n = (x) => x.toLocaleString("en-US");
-const count = (x, one, many) => `${n(x)} ${x === 1 ? one : many}`;
-const fixed = (x, d) => x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
-
 async function context(opts, { env, cwd }) {
   const machine = await loadMachineConfig(env);
   const project = await loadProjectConfig({ file: opts.config, cwd });
@@ -122,14 +119,11 @@ function printFound(report, say) {
 
 function printTotals(summary, say) {
   const t = summary.total;
-  const kd = kwhDigits(t.kwh.central);
-  say(`Electricity, kWh: ${fixed(t.kwh.central, kd)} (${fixed(t.kwh.low, kd)} to ${fixed(t.kwh.high, kd)})`);
-  say(`Emissions, kg CO2e: ${fixed(t.kg_co2e.central, 3)} (${fixed(t.kg_co2e.low, 3)} to ${fixed(t.kg_co2e.high, 3)}); AI factors ${summary.factors_version}, grid ${summary.grid_id}`);
-  unplacedNote(summary, say);
-}
-
-function unplacedNote(summary, say) {
-  if (summary?.unplaced_models?.length) say(`No model class matches: ${summary.unplaced_models.join(", ")}. The report uses the frontier class for these models. To give a model another class, add modelClasses to the ai-use source (docs/extending.md).`);
+  const kwh = (x) => formatNumber(x, "kwh", { digits: digitsFor(t.kwh.central, "kwh") });
+  const kg = (x) => formatNumber(x, "kg", { digits: 3 });
+  say(`Electricity, kWh: ${kwh(t.kwh.central)} (${kwh(t.kwh.low)} to ${kwh(t.kwh.high)})`);
+  say(`Emissions, kg CO2e: ${kg(t.kg_co2e.central)} (${kg(t.kg_co2e.low)} to ${kg(t.kg_co2e.high)}); AI factors ${summary.factors_version}, grid ${summary.grid_id}`);
+  for (const line of noteLines([unplacedModelsNote(summary)].filter(Boolean))) say(line);
 }
 
 async function collect(opts, say, io) {
@@ -391,32 +385,10 @@ async function report(opts, say, io) {
     say(`Wrote ${opts.html}`);
   }
   // The notes go to the screen, so they stay out of JSON on standard output.
-  const notes = () => {
-    for (const i of Object.values(pub.info ?? {})) {
-      if (i?.undated_model_requests > 0) say(`The report leaves out ${i.undated_model_requests} AI ${i.undated_model_requests === 1 ? "request that has" : "requests that have"} no valid time.`);
-      if (i?.records_without_model > 0) say(`The report leaves out ${i.records_without_model} AI ${i.records_without_model === 1 ? "record that has" : "records that have"} no model name.`);
-    }
-    for (const d of Object.values(r.details ?? {})) unplacedNote(d?.summary, say);
-  };
+  const notes = () => noteLines(r.notes ?? []).forEach(say);
   if (opts.json === "-" || opts.json === true) return;
   if (opts.json || opts.html) return notes();
-  if (!pub.sources.length) {
-    say(`No emissions recorded up to ${pub.as_of}.`);
-    return notes();
-  }
-  const t = pub.totals;
-  const d = (x) => (x < 10 ? 2 : x < 100 ? 1 : 0);
-  const kg = (x) => `${fixed(x, d(x))} kg CO2e`;
-  const range = (r) => (r.low === r.high ? "" : ` (${fixed(r.low, d(r.shown))} to ${fixed(r.high, d(r.shown))})`);
-  say(`Up to ${pub.as_of}`);
-  for (const s of pub.sources) say(`  ${pub.labels[s]}: ${kg(t[s].shown)}${range(t[s])}`);
-  if (t.all) say(`  Total: ${kg(t.all.shown)}${range(t.all)}`);
-  for (const y of pub.years) say(`  ${y.year}: ${kg(y.total)}`);
-  if (pub.equivalents) say(pub.equivalents);
-  // Each source that publishes model requests, whatever its key.
-  for (const ai of Object.values(pub.info ?? {})) {
-    if (isAiInfo(ai)) say(`AI use: ${count(ai.model_requests, "model request", "model requests")}, ${n(ai.tokens)} tokens.`);
-  }
+  for (const line of reportText(pub)) say(line);
   notes();
 }
 

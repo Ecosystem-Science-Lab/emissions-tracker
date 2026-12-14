@@ -3,6 +3,8 @@
 // A source is one line of the report: AI use, air travel, or a category of other emissions.
 // Each source is a map `{ "YYYY-MM": { low, central, high } }` in kg CO2e.
 
+import { digitsFor } from "./text.mjs";
+
 const zero = () => ({ low: 0, central: 0, high: 0 });
 const plus = (a, b) => ({ low: a.low + b.low, central: a.central + b.central, high: a.high + b.high });
 const isMonth = (m) => /^\d{4}-\d{2}$/.test(m);
@@ -40,15 +42,6 @@ export function monthlySeries(sources, endMonth) {
     return { month, values, total: Object.values(values).reduce(plus, zero()) };
   });
 }
-
-/** Decimal places shown for a value of this size: two below 10, one below 100, none from 100. */
-export const digitsFor = (n) => (n < 10 ? 2 : n < 100 ? 1 : 0);
-
-/** True for the `info` of an AI use source: model requests above 0, a token count, and kWh numbers. A user's source can have its own `info`. */
-export const isAiInfo = (i) => i?.model_requests > 0 && Number.isFinite(i.tokens) && ["low", "central", "high"].every((k) => Number.isFinite(i.kwh?.[k]));
-
-/** Decimal places for a figure in kWh: 3 below 10 kWh, 1 below 100 kWh, 0 from 100 kWh. */
-export const kwhDigits = (n) => (n < 10 ? 3 : n < 100 ? 1 : 0);
 
 /** `n` rounded to `digits` decimal places. */
 export const roundTo = (n, digits) => Math.round(n * 10 ** digits) / 10 ** digits;
@@ -105,7 +98,7 @@ function rangeEnds(shown, rawCentral, rawLow, rawHigh, digits) {
  *  - `years`: `{ year, values: { [source]: n }, total, low, high, digits: { [source]: n } }`;
  *  - `months`: `{ month, values, total, digits }`.
  */
-export function shownFigures(series, { digits = digitsFor } = {}) {
+export function shownFigures(series, { digits = (n) => digitsFor(n, "kg") } = {}) {
   const sources = series.length ? Object.keys(series[0].values) : [];
   const years = [...new Set(series.map((r) => r.month.slice(0, 4)))];
   const sumOf = (rows, src, key = "central") => rows.reduce((n, r) => n + (src === null ? r.total[key] : r.values[src][key]), 0);
