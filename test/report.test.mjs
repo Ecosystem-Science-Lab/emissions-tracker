@@ -53,12 +53,12 @@ test("other entries: a direct figure, or a quantity times a factor, by category 
 });
 
 test("dates: a day that does not exist is left out of flights and other entries, a month alone still counts", () => {
-  const trip = { trips: [{ id: "t", legs: [{ date: "2026-02-30", distance_km: 1000 }, { date: "2026-13-01", distance_km: 1000 }, { date: "2026-02-29", distance_km: 1000 }] }] };
-  assert.deepEqual(travelByMonth(trip, flights, "2026-12-31"), {});
+  const trip = { trips: [{ id: "t", legs: [{ date: "2026-02-30", distance_km: 1000 }, { date: "2026-13-01", distance_km: 1000 }, { date: "2026-02-29", distance_km: 1000 }, { date: "2026-02-280", distance_km: 1000 }] }] };
+  assert.deepEqual(travelByMonth(trip, flights, "2027-12-31"), {});
   const leap = { trips: [{ id: "t", legs: [{ date: "2028-02-29", distance_km: 1000 }] }] };
   assert.deepEqual(Object.keys(travelByMonth(leap, flights, "2028-12-31")), ["2028-02"]);
   const entries = { entries: [{ date: "2026-02-30", category: "H", kg_co2e: 1 }, { date: "2026-13", category: "H", kg_co2e: 2 }, { date: "2026-02", category: "H", kg_co2e: 4 }] };
-  assert.deepEqual(otherByMonth(entries, "2026-12-31"), { H: { "2026-02": { low: 4, central: 4, high: 4 } } });
+  assert.deepEqual(otherByMonth(entries, "2027-12-31"), { H: { "2026-02": { low: 4, central: 4, high: 4 } } });
 });
 
 test("rounding: years add up to the shown total where rounding one by one would not", () => {
