@@ -44,6 +44,20 @@ test("collector: pushed rows are cleaned before they are stored", async () => {
   assert.equal((await c.handle(post("/v1/calls", { nope: 1 }))).status, 400);
 });
 
+test("collector: a re-sent row that differs only in collected_at is stored once", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-resent-"));
+  const row = { id: "claude-code-unlogged:s1", model: "claude-opus-4-1", tool: "claude-code", ts: "2026-12-09T10:00:00.000Z", session: "s1", input: 5, output: 2, unlogged: true, collected_at: "2026-12-09T11:00:00.000Z" };
+  const send = async (c, r) => (await (await c.handle(post("/v1/calls", { calls: [r] }))).json()).stored;
+  const c = createCollector({ token: "secret", store: fileStore(dir), project: "my-project", log: quiet });
+  assert.equal(await send(c, row), 1);
+  assert.equal(await send(c, { ...row, collected_at: "2026-12-09T12:00:00.000Z" }), 0, "a new collected_at alone is not a change");
+  const changed = { ...row, input: 6, collected_at: "2026-12-09T13:00:00.000Z" };
+  assert.equal(await send(c, changed), 1, "changed counts are stored");
+  assert.equal((await fileStore(dir).read()).length, 2);
+  const restarted = createCollector({ token: "secret", store: fileStore(dir), project: "my-project", log: quiet });
+  assert.equal(await send(restarted, { ...changed, collected_at: "2026-12-09T14:00:00.000Z" }), 0, "the rule holds after a restart");
+});
+
 test("fileStore: appends survive a restart and repeated content is not written twice", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-store-"));
   const a = fileStore(dir);
