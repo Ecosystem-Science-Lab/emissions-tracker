@@ -6,6 +6,7 @@
 // `airports` in the file is optional and adds to or replaces entries of factors/airports.json.
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { readJson } from "../util/files.mjs";
 
 const FACTORS_DIR = new URL("../../factors/", import.meta.url);
 const rad = (d) => (d * Math.PI) / 180;
@@ -14,7 +15,11 @@ const plus = (a, b) => ({ low: a.low + b.low, central: a.central + b.central, hi
 
 /** The flight factors and airport table, from the package or from the given files. */
 export async function loadFlightFactors({ flightFactors = null, airports = null } = {}) {
-  const read = async (p, name) => JSON.parse(await readFile(p ?? fileURLToPath(new URL(name, FACTORS_DIR)), "utf8"));
+  const read = async (p, name) => {
+    const file = p ?? fileURLToPath(new URL(name, FACTORS_DIR));
+    await readFile(file); // throws the system error (ENOENT and others) for a file that cannot be read
+    return readJson(file, undefined, { strict: true });
+  };
   const f = await read(flightFactors, "flights-desnz-2026.json");
   const a = await read(airports, "airports.json");
   return { ...f, airports: a.airports ?? a, countries: a.countries ?? {} };
