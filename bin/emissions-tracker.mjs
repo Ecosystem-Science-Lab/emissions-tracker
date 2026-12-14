@@ -69,7 +69,8 @@ Collecting and reporting
                 The token comes from EMISSIONS_TRACKER_TOKEN.
   report      Print totals, or write them as a page or JSON.
                 --html <file>     write a self-contained HTML page
-                --json <file>     write the public report as JSON ("-" for standard output; other messages then go to standard error)
+                --json <file>     write the public report as JSON ("-" for standard output)
+                                  with "-", other messages go to standard error
                 --live <dir>      also read a collector store directory
                 --today <date>    count entries up to this date (YYYY-MM-DD)
 
