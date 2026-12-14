@@ -146,7 +146,7 @@ Use [examples/deploy/](examples/deploy/). The person runs `setup-server.sh` on t
 
 Add a `file` exporter for logs in JSON, then a script that converts the files with `otlpToCalls` and writes them to the `requests` folder of the AI use directory.
 
-Claude Code and Gemini CLI send their records to the Collector. For Codex and Antigravity, the records that emissions-tracker reads go out through `emissions-tracker push`, which sends to a `/v1/calls` path that only the emissions-tracker collector has. Each person who uses Codex or Antigravity runs this command in the repository at least once a month, and then commits the AI use file, as in setup A:
+Claude Code and Gemini CLI send their records to the Collector. Codex and Antigravity records cannot reach the Collector, because `push` sends to `/v1/calls`, which only the emissions-tracker collector has. Each person who uses Codex or Antigravity runs this command in the repository at least once a month, and then commits the AI use file, as in setup A:
 
 ```bash
 emissions-tracker collect --tools codex,antigravity --label <computer-name>
@@ -198,7 +198,7 @@ In setup D, add `--tools` with only the agents that the person uses from `claude
 
 - **Setups B and C:** the collector's log shows `stored` with a number of 1 or more.
 - **Setup D, Claude Code or Gemini CLI:** the exported file contains the request, and `emissions-tracker report` counts it after the script converts the file.
-- **Setup D, Codex or Antigravity:** the output of `emissions-tracker collect --tools codex,antigravity --label <computer-name>` has a `codex:` or `antigravity:` line with 1 or more records and a line `New records: <n>` with n of 1 or more. Run `collect` once before the test prompt and once after it: The first run takes in the old records. The run after the prompt must show `New records:` 1 or more. `emissions-tracker report` then counts the request.
+- **Setup D, Codex or Antigravity:** the output of `emissions-tracker collect --tools codex,antigravity --label <computer-name>` has a `codex:` or `antigravity:` line with 1 or more records and a line `New records: <n>` with n of 1 or more. Run `collect` once before the test prompt and once after it: the first run takes in the old records. The run after the prompt must show `New records:` 1 or more. `emissions-tracker report` then counts the request.
 
 ### Other AI Tools and Models
 

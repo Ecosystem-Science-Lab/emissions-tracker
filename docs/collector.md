@@ -63,7 +63,7 @@ With `--report` and a project settings file in the working directory, it also se
 
 ## D. Your Own OpenTelemetry Collector
 
-Claude Code, Gemini CLI and Codex send telemetry with standard OTLP over HTTP. If you already run the OpenTelemetry Collector, add a `file` exporter for logs in the JSON format and set up the agents to send telemetry to it. Then convert the files with the library:
+Claude Code and Gemini CLI send telemetry with standard OTLP over HTTP. If you already run the OpenTelemetry Collector, add a `file` exporter for logs in the JSON format and set up these two agents to send telemetry to it. Then convert the files with the library:
 
 ```js
 import { otlpToCalls } from "emissions-tracker";
