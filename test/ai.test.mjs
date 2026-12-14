@@ -295,13 +295,18 @@ test("Antigravity: collect applies --match to the recorded folder and still coun
   const project = join(root, "project");
   await mkdir(project);
   await writeFile(join(project, "emissions-tracker.json"), JSON.stringify({}));
-  const out = join(root, "out");
-  await cli(["collect", "--config", join(project, "emissions-tracker.json"), "--match", "alpha", "--tools", "antigravity", "--dir", out], { env, cwd: project });
-  const rows = [];
-  for (const f of await readdir(join(out, "requests"))) {
-    for (const l of (await readFile(join(out, "requests", f), "utf8")).split("\n")) if (l) rows.push(JSON.parse(l));
-  }
+  const sessions = async (match, name) => {
+    const out = join(root, name);
+    await cli(["collect", "--config", join(project, "emissions-tracker.json"), "--match", match, "--tools", "antigravity", "--dir", out], { env, cwd: project });
+    const rows = [];
+    for (const f of await readdir(join(out, "requests"))) {
+      for (const l of (await readFile(join(out, "requests", f), "utf8")).split("\n")) if (l) rows.push(JSON.parse(l));
+    }
+    return rows;
+  };
+  const rows = await sessions("code/alpha", "out-alpha");
   assert.deepEqual(rows.map((r) => r.session).sort(), ["c0", "c1"], "beta is left out; the old line without a folder still counts");
+  assert.deepEqual((await sessions("code/beta", "out-beta")).map((r) => r.session).sort(), ["c0", "c2"], "alpha is left out; the recorder did record beta");
   const c1 = rows.find((r) => r.session === "c1");
   assert.deepEqual(Object.keys(c1).sort(), ["agent", "cache_read", "cache_write", "cache_write_1h", "geo", "id", "input", "model", "output", "request_id", "session", "source", "thinking", "tool", "ts", "web_fetch", "web_search"].sort());
   assert.ok(!JSON.stringify(rows).includes("/home/dev"), "the folder is not written to the AI use file");

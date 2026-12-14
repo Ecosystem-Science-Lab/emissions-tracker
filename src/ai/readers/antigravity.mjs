@@ -37,7 +37,7 @@ export function usageLine(state, payload, match, now = new Date().toISOString())
   const sig = `${model}|${usage.input}|${usage.cache_write}|${usage.cache_read}|${usage.output}`;
   if (state[conv] === sig) return null; // the same response, shown again
   state[conv] = sig;
-  return { ts: now, conversation: String(conv), model, folder: project, ...usage };
+  return { ts: now, conversation: String(conv), model, folder: String(project), ...usage };
 }
 
 /**
@@ -48,7 +48,7 @@ export async function collectAntigravity(file, match, since = 0) {
   const calls = new Map();
   for (const r of await readJsonl(file)) {
     if (!r.conversation || !r.model || (since && Date.parse(r.ts) < since)) continue;
-    if (typeof r.folder === "string" && !match.test(r.folder)) continue;
+    if (r.folder !== undefined && !match.test(String(r.folder))) continue;
     const id = `antigravity:${r.conversation}:${r.model}:${r.input}:${r.cache_write}:${r.cache_read}:${r.output}`;
     if (calls.has(id)) continue;
     calls.set(id, {
