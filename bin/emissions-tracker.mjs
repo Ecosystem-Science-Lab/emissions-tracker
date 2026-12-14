@@ -385,7 +385,7 @@ async function report(opts, say, io) {
     say(`Wrote ${opts.html}`);
   }
   // The notes go to the screen, so they stay out of JSON on standard output.
-  const notes = () => noteLines(r.notes).forEach(say);
+  const notes = () => noteLines(r.notes ?? []).forEach(say);
   if (opts.json === "-" || opts.json === true) return;
   if (opts.json || opts.html) return notes();
   for (const line of reportText(pub)) say(line);

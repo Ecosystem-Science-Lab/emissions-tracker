@@ -138,7 +138,7 @@ export interface Report {
   name: string | null; today: string; labels: Record<string, string>; shown: Shown;
   equivalents: ReturnType<typeof equivalents> | null;
   info: Record<string, Record<string, unknown>>; factors: Record<string, string>; details: Record<string, unknown>;
-  notes: Array<ReportNote & { source: string; label: string }>;
+  notes?: Array<ReportNote & { source: string; label: string }>;
 }
 export interface PublicReport {
   name: string | null; as_of: string; unit: "kg CO2e"; sources: string[]; labels: Record<string, string>;

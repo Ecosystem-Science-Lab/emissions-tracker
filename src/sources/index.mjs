@@ -6,7 +6,7 @@
 //     name: "car-miles",                       // used in error messages
 //     options: ["file"],                       // optional: the option names it accepts; others are an error
 //     async load(ctx) {                        // ctx: see below
-//       return [{ key, label, months, info?, factors?, details? }];
+//       return [{ key, label, months, info?, factors?, details?, notes? }];
 //     },
 //   }
 //
