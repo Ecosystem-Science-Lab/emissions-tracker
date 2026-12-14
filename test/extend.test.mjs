@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createCollector, memoryStore } from "../src/collector/index.mjs";
+import { createCollector, memoryStore } from "emissions-tracker/collector";
 import { gather, loadAgents, loadAiFactors, loadSources, BUILTIN_SOURCES } from "../src/index.mjs";
 import { classify } from "../src/ai/energy.mjs";
 
