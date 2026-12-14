@@ -18,7 +18,7 @@ Before you send the report, replace each real token, collector address and name 
 
 ## Parts of the Package That Handle Secrets
 
-- **Collector token.** `setup` writes the token to `~/.emissions-tracker/config.json` and to the settings files of the coding agents. `push` and the cloud hook send it to the collector. See [docs/collector.md](docs/collector.md) and [docs/cloud.md](docs/cloud.md).
+- **Collector token.** `setup` writes the token to `~/.emissions-tracker/config.json` (or the folder that `EMISSIONS_TRACKER_HOME` names) and to the settings files of Claude Code and Gemini CLI, which send it with their telemetry. `push` and the cloud hook send it to the collector. Backup copies that an earlier version made (names ending in `.bak-<time>`) can contain it. See [docs/collector.md](docs/collector.md) and [docs/cloud.md](docs/cloud.md).
 - **Collector.** `serve` and the library handler accept records over HTTP and check the token. See [docs/collector.md](docs/collector.md).
 - **Records.** [docs/privacy.md](docs/privacy.md) lists the fields that the package records and the fields that it publishes.
 

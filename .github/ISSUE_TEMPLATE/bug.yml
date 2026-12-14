@@ -1,11 +1,11 @@
 name: Bug report
-description: Wrong figure, wrong message, or behaviour that differs from the documents
+description: Wrong figure, wrong message, or behavior that differs from README.md or the pages in docs/
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Before you send this form, replace each real token, collector address, name and file path with a placeholder.
+        Before you send this form, replace each real token, collector address, email address, name, file path and travel detail with a placeholder.
         For a security problem, use the private report on the **Security** tab of this repository.
   - type: textarea
     id: command
@@ -41,7 +41,7 @@ body:
     id: version
     attributes:
       label: Commit of the package
-      description: Output of `npm ls -g emissions-tracker`, or the commit that you installed.
+      description: The commit that you installed, for example `681aaaa`. If you do not know it, give the date on which you installed the package.
     validations:
       required: true
   - type: input
@@ -55,5 +55,5 @@ body:
     id: settings
     attributes:
       label: Settings file
-      description: The `emissions-tracker.json` of the project, if the problem depends on it.
+      description: The `emissions-tracker.json` of the project, if the problem depends on it. Replace the collector address with a placeholder.
       render: json
