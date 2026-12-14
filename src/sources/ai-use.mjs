@@ -15,6 +15,7 @@ import { dedupeCalls } from "../ai/calls.mjs";
 import { summarize } from "../ai/energy.mjs";
 import { loadAiFactors } from "../ai/factors.mjs";
 import { roundTo, roundToSum } from "../report/series.mjs";
+import { dayOf } from "../util/dates.mjs";
 import { readJsonl, readJsonlDir } from "../util/files.mjs";
 
 /** Every AI use row: the AI use files, plus the collector's store when one is given. */
@@ -33,8 +34,8 @@ function sharePercent(parts) {
   return Object.fromEntries(keys.map((k, i) => [k, shares[i]]));
 }
 
-/** A time is valid when it is text that starts with YYYY-MM-DD and that Date.parse reads. */
-const hasTime = (c) => typeof c.ts === "string" && /^\d{4}-\d{2}-\d{2}/.test(c.ts) && !Number.isNaN(Date.parse(c.ts));
+/** A time is valid when it is text that starts with a real calendar day YYYY-MM-DD and that Date.parse reads. */
+const hasTime = (c) => dayOf(c.ts) !== null && !Number.isNaN(Date.parse(c.ts));
 
 export default {
   name: "ai-use",

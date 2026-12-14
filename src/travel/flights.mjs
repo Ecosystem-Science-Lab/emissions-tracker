@@ -6,6 +6,7 @@
 // `airports` in the file is optional and adds to or replaces entries of factors/airports.json.
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { dayOf } from "../util/dates.mjs";
 import { readJson } from "../util/files.mjs";
 
 const FACTORS_DIR = new URL("../../factors/", import.meta.url);
@@ -48,7 +49,10 @@ export function legKg(leg, travellers, factors) {
   return { pkm, kg: { low: pkm * (f.without_rf + f.wtt), central, high: central } };
 }
 
-const isCounted = (leg, today) => /^\d{4}-\d{2}-\d{2}/.test(String(leg.date)) && String(leg.date).slice(0, 10) <= today;
+const isCounted = (leg, today) => {
+  const day = dayOf(String(leg.date));
+  return day !== null && day <= today;
+};
 
 /**
  * Air travel by calendar month: `{ "YYYY-MM": { low, central, high } }`. Each leg counts in the

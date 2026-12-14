@@ -60,6 +60,8 @@ Each entry in `sources` has a `module` and that module's options. `module` is a 
 | `kg_co2e_per_unit` | Number or `{ "low", "central", "high" }`. A JSON entry can give its own |
 | `factor_name`, `factor_version` | Published with the report's factor versions |
 
+A date is a real calendar day `YYYY-MM-DD`. An entry can also give a month, `YYYY-MM`. The report leaves out an entry with any other date, for example `2026-02-30`.
+
 When `sources` is left out, the report uses `ai-use`, `air-travel` and `entries` with their default paths.
 
 ## Machine Settings: ~/.emissions-tracker/config.json
@@ -115,6 +117,7 @@ Token fields follow one convention for every tool: `input` is fresh input, and `
 ```
 
 - Add one entry per trip after the trip is taken. One leg per flight, with its own date.
+- A date is a real calendar day `YYYY-MM-DD`. The report leaves out a leg with any other date, for example `2026-02-30`.
 - `from` and `to` are IATA codes from `factors/airports.json` or from `airports` in this file. A leg can give `distance_km` instead.
 - `cabin` is `economy` (default), `premium_economy`, `business` or `first`.
 - `travellers` multiplies every leg of the trip.
@@ -130,5 +133,7 @@ Token fields follow one convention for every tool: `input` is fresh input, and `
   ]
 }
 ```
+
+A date is a real calendar day `YYYY-MM-DD`. An entry can also give a month, `YYYY-MM`. The report leaves out an entry with any other date.
 
 See [method-other.md](method-other.md).
