@@ -373,7 +373,7 @@ async function report(opts, say, io) {
   const pub = publicReport(r);
   if (opts.json) {
     const text = JSON.stringify(pub, null, 2) + "\n";
-    if (opts.json === "-" || opts.json === true) io.out.write(text);
+    if (toStdout) io.out.write(text);
     else {
       const file = resolve(io.cwd, String(opts.json));
       await mkdir(dirname(file), { recursive: true });
