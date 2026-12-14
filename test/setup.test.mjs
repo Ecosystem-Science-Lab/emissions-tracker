@@ -10,6 +10,7 @@ import {
   mergeRepoGeminiEnv, mergeSettings, removeAntigravity, removeCodexToml, removeGemini, removeSettings, setupMachine,
   telemetryEnv, withProjectAttribute,
 } from "../src/ai/setup.mjs";
+import { defaultPaths } from "../src/index.mjs";
 import { endpoints } from "../src/config.mjs";
 import { homeEnv, withEnv } from "./helpers.mjs";
 
@@ -73,6 +74,26 @@ test("repository tag: project= is set, other attributes are kept", () => {
   assert.deepEqual(mergeRepoClaude({ permissions: {} }, "lab"), { permissions: {}, env: { OTEL_RESOURCE_ATTRIBUTES: "project=lab" } });
   assert.equal(mergeRepoGeminiEnv("FOO=1\n", "lab"), "FOO=1\nOTEL_RESOURCE_ATTRIBUTES=project=lab\n");
   assert.equal(mergeRepoGeminiEnv("OTEL_RESOURCE_ATTRIBUTES=team=x\n", "lab"), "OTEL_RESOURCE_ATTRIBUTES=project=lab,team=x\n");
+});
+
+test("setupMachine and defaultPaths use the caller's HOME", async () => {
+  const procHome = await mkdtemp(join(tmpdir(), "el-proc-"));
+  const callerHome = await mkdtemp(join(tmpdir(), "el-caller-"));
+  // The process home is a temporary folder too, so a failure of this test cannot write to the real home.
+  await withEnv(homeEnv(procHome), async () => {
+    const env = { HOME: callerHome, USERPROFILE: callerHome };
+    await mkdir(join(callerHome, ".gemini", "antigravity-cli"), { recursive: true });
+    const fetchImpl = async () => new Response('{"partialSuccess":{}}', { status: 200 });
+    await setupMachine({ endpoint: urls.base, token: "secret-H", match: "p", tools: ["gemini", "antigravity"], env, fetchImpl, log: () => {} });
+    const read = async (f) => JSON.parse(await readFile(f, "utf8"));
+    assert.equal((await read(join(callerHome, ".gemini", "settings.json"))).telemetry.otlpEndpoint, urls.base);
+    assert.ok((await read(join(callerHome, ".gemini", "antigravity-cli", "settings.json"))).statusLine.command.endsWith("statusline"));
+    assert.equal((await read(join(callerHome, ".emissions-tracker", "config.json"))).token, "secret-H");
+    assert.deepEqual((await readdir(procHome)).sort(), [], "nothing was written to the process home");
+    const paths = defaultPaths(env);
+    assert.equal(paths.geminiDir, join(callerHome, ".gemini"));
+    assert.equal(paths.claudeProjects, join(callerHome, ".claude", "projects"));
+  });
 });
 
 test("setupMachine: configures the agents found, keeps tokens out of backups, and removes cleanly", async () => {

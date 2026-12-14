@@ -12,7 +12,10 @@ import { dirname, join, resolve } from "node:path";
 import { readJson } from "./util/files.mjs";
 import { DEFAULT_SOURCES } from "./sources/defaults.mjs";
 
-export const machineHome = (env = process.env) => resolve(env.EMISSIONS_TRACKER_HOME || join(homedir(), ".emissions-tracker"));
+/** The home folder for `env`: on Windows USERPROFILE, then HOME; elsewhere HOME. Then os.homedir(). */
+export const homeDir = (env = process.env) => (process.platform === "win32" ? env.USERPROFILE || env.HOME : env.HOME) || homedir();
+
+export const machineHome = (env = process.env) => resolve(env.EMISSIONS_TRACKER_HOME || join(homeDir(env), ".emissions-tracker"));
 
 export const machineConfigFile = (env = process.env) => join(machineHome(env), "config.json");
 

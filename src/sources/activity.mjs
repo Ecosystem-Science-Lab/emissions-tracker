@@ -10,6 +10,7 @@
 //   kg_co2e_per_unit    a number or { low, central, high }; an entry may give its own
 //   factor_name, factor_version   published with the report (e.g. "EPA car 2026", "2026-08")
 import { readFile } from "node:fs/promises";
+import { readJson } from "../util/files.mjs";
 
 const range = (v) =>
   typeof v === "number" && Number.isFinite(v)
@@ -20,23 +21,23 @@ const range = (v) =>
 
 /** Rows from a JSON file or a CSV file with a header row. */
 export async function readActivity(file) {
+  if (!file.toLowerCase().endsWith(".csv")) {
+    const doc = await readJson(file, [], { strict: true });
+    return Array.isArray(doc) ? doc : (doc.entries ?? []);
+  }
   let text;
   try {
     text = await readFile(file, "utf8");
   } catch {
     return [];
   }
-  if (file.toLowerCase().endsWith(".csv")) {
-    const [head, ...lines] = text.split(/\r?\n/).filter((l) => l.trim());
-    const cols = (head ?? "").split(",").map((c) => c.trim().toLowerCase());
-    return lines.map((l) => {
-      const cells = l.split(",").map((c) => c.trim());
-      const row = Object.fromEntries(cols.map((c, i) => [c, cells[i]]));
-      return { ...row, quantity: Number(row.quantity) };
-    });
-  }
-  const doc = JSON.parse(text);
-  return Array.isArray(doc) ? doc : (doc.entries ?? []);
+  const [head, ...lines] = text.split(/\r?\n/).filter((l) => l.trim());
+  const cols = (head ?? "").split(",").map((c) => c.trim().toLowerCase());
+  return lines.map((l) => {
+    const cells = l.split(",").map((c) => c.trim());
+    const row = Object.fromEntries(cols.map((c, i) => [c, cells[i]]));
+    return { ...row, quantity: Number(row.quantity) };
+  });
 }
 
 export default {
