@@ -57,7 +57,7 @@ export function removeSettings(settings, logsUrl) {
  * The base address that an earlier version of `endpoints()` made from `text`, or null when that version refused the text.
  * Earlier versions removed only the final slashes and one suffix, so a slash before the suffix stayed in the base.
  */
-export function earlierBase(text) {
+function earlierBase(text) {
   const t = String(text ?? "").trim();
   if (/[?#]/.test(t)) return null;
   const base = trimSlashes(t).replace(/\/v1\/(logs|calls)$/, "");
@@ -384,8 +384,8 @@ const AGENT_SETTINGS = {
     },
     address: (s) => s.env?.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT,
     setUp(settings, file, { urls, token, force, legacy }) {
-      // Values that an earlier setup wrote for this same collector, in the spelling of that version, are replaced and cause no conflict.
-      const start = legacy ? removeSettings(settings, legacy.logs).settings : settings;
+      // An address that an earlier setup wrote for this same collector, in the spelling of that version, is read as the new spelling. Other values still conflict.
+      const start = legacy && sameAddress(settings.env?.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, legacy.logs) ? { ...settings, env: { ...settings.env, OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: urls.logs } } : settings;
       const { settings: next, conflicts } = mergeSettings(start, telemetryEnv(urls.logs, token));
       if (conflicts.length && !force) return skipConflict(file, conflicts);
       const note = conflicts.includes(HEADERS) ? `the earlier value of ${HEADERS} is not in the backup copy` : undefined;
@@ -432,11 +432,11 @@ const AGENT_SETTINGS = {
     },
     address: (s) => s.telemetry?.otlpEndpoint,
     setUp(settings, file, { urls, token, force, legacy }) {
-      const start = legacy ? removeGemini(settings, legacy.base).settings : settings;
+      const start = legacy && sameAddress(settings.telemetry?.otlpEndpoint, legacy.base) ? { ...settings, telemetry: { ...settings.telemetry, otlpEndpoint: urls.base } } : settings;
       const { settings: next, conflicts } = mergeGemini(start, geminiTelemetry(urls.base, token));
       if (conflicts.length && !force) return skipConflict(file, conflicts);
       const note =
-        settings.telemetry?.otlpHeaders && !sameAddress(settings.telemetry.otlpEndpoint, urls.base)
+        start.telemetry?.otlpHeaders && !sameAddress(start.telemetry.otlpEndpoint, urls.base)
           ? "the earlier value of telemetry.otlpHeaders is not in the backup copy"
           : undefined;
       return { next, note, done: `telemetry set in ${file}` };
@@ -560,7 +560,7 @@ export async function setupMachine(opts) {
     }
   }
   // `setup` replaces the values that an earlier setup wrote for this same collector, in the spelling of that version.
-  const legacy = !o.remove && fromSaved && sameAddress(earlierBase(savedText), urls.base) ? fromSaved : null;
+  const legacy = !o.remove && fromSaved && sameAddress(earlierBase(savedText), urls.base) && !sameAddress(fromSaved.logs, urls.logs) ? fromSaved : null;
   const tools = o.tools ?? (await detect(env));
   const ctx = { urls, verbatim, legacy, token: String(o.token ?? "").trim(), force: o.force, config };
 

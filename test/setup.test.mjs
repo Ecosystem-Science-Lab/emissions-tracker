@@ -879,3 +879,19 @@ test("setup --remove: a saved address with a query is refused as before, and no 
   assert.deepEqual(await names(h.env.CLAUDE_CONFIG_DIR), claudeDir, "no backup");
   assert.ok(!r.out.includes("sample"), "the message repeats the address");
 });
+
+test("setup: a value of the user's own in the Claude Code telemetry settings still stops a repeated setup", async () => {
+  const h = await homeWithAgents();
+  const base = "http://127.0.0.1:9/ai";
+  const first = await runSetupWith("t1", ["--endpoint", base, "--tools", "claude", "--no-check"], h.env);
+  assert.equal(first.code, 0, first.out);
+  const edited = JSON.parse(await readFile(h.claude, "utf8"));
+  edited.env.OTEL_LOGS_EXPORTER = "otlp,console";
+  await writeFile(h.claude, JSON.stringify(edited));
+  const before = await readFile(h.claude, "utf8");
+  const second = await runSetupWith("t2", ["--endpoint", base, "--tools", "claude", "--no-check"], h.env);
+  assert.match(second.out, /skipped: .*already sets OTEL_LOGS_EXPORTER/);
+  const after = await readFile(h.claude, "utf8");
+  assert.equal(after, before);
+  assert.ok(after.includes("t1") && after.includes("otlp,console") && !after.includes("t2"));
+});
