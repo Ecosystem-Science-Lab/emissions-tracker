@@ -10,7 +10,7 @@ import {
   mergeRepoGeminiEnv, mergeSettings, removeAntigravity, removeCodexToml, removeGemini, removeSettings, setupMachine,
   telemetryEnv, withProjectAttribute,
 } from "../src/ai/setup.mjs";
-import { defaultPaths } from "../src/index.mjs";
+import { defaultPaths } from "../src/ai/agents.mjs";
 import { endpoints } from "../src/config.mjs";
 import { homeEnv, withEnv } from "./helpers.mjs";
 
