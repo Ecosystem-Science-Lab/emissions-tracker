@@ -945,15 +945,6 @@ test("setup --remove with no saved address: the printed command takes out exactl
   assert.match(r.out, /gemini: removed/);
   assert.ok(!(await allText(h)).includes("tok-g"));
   assert.equal(await readFile(h.claude, "utf8"), claudeSame, "Claude Code changed");
-  // A value that is not text (a JSON object) is named without a failure, and no file changes.
-  h = await homeWithAgents();
-  await earlierInstall(h, { saved: null, claude: `${BASE}/x`, gemini: `${BASE}/x` });
-  await writeFile(h.claude, JSON.stringify({ env: { OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: { a: 1 }, OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Bearer tok-c" } }));
-  const objectBefore = await snapshot(h);
-  r = await runSetupWith("unused", ["--remove", "--tools", "claude"], h.env);
-  assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /claude: left alone: .* Run setup --remove --endpoint /);
-  assert.equal(await snapshot(h), objectBefore);
   // Both settings are ours, written for a saved address with a final slash.
   h = await homeWithAgents();
   await earlierInstall(h, { saved: null, claude: `${BASE}/p//v1/logs`, gemini: `${BASE}/p/` });
@@ -978,6 +969,18 @@ test("setup --remove with no saved address: the printed command takes out exactl
   assert.match(run.out, /gemini: removed/);
   assert.ok(!(await allText(h)).includes("tok-g"), "the Gemini token is left");
   assert.equal(await readFile(h.claude, "utf8"), claudeBefore2, "the other service changed");
+});
+
+test("setup --remove with no saved address: a settings value that is not text is named without a failure", async () => {
+  // A value that is not text (a JSON object) is named without a failure, and no file changes.
+  const h = await homeWithAgents();
+  await earlierInstall(h, { saved: null, claude: `${BASE}/x`, gemini: `${BASE}/x` });
+  await writeFile(h.claude, JSON.stringify({ env: { OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: { a: 1 }, OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Bearer tok-c" } }));
+  const objectBefore = await snapshot(h);
+  const r = await runSetupWith("unused", ["--remove", "--tools", "claude"], h.env);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /claude: left alone: .* Run setup --remove --endpoint /);
+  assert.equal(await snapshot(h), objectBefore);
 });
 
 /** Run the text after `setup --remove --endpoint` as a POSIX shell does, with the CLI in front. */
