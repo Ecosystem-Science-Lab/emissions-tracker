@@ -2,7 +2,7 @@
 
 ## On Each Machine
 
-`collect`, `push` and `statusline` read the agents' session files, which contain prompts, responses and file contents. They take from them only the time, model, tool, session ID, request ID and token counts of each model request, for projects whose path matches the machine's `match` pattern. The working directory is used to apply the pattern and is not written to the AI use file or sent.
+`collect`, `push` and `statusline` read the agents' session files, which contain prompts, responses and file contents. They take from them only the time, model, tool, session ID, request ID and token counts of each model request, for projects whose path matches the machine's `match` pattern. The working directory is used to apply the pattern and is not written to the AI use file or sent. The Antigravity status line writes each response's project folder path to `antigravity.jsonl` in the machine folder, so that `collect` can apply each project's pattern. That path is not written to the AI use file or sent.
 
 ## Sent to the Collector
 

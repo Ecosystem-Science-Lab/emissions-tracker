@@ -56,7 +56,7 @@ Gemini CLI reads `.gemini/.env` only in a trusted folder: answer the prompt on f
 ## Codex and Antigravity Without Telemetry
 
 - **Codex** can export telemetry, but it accepts the setting only from `~/.codex/config.toml` and cannot tag events from a repository, so every event from every project would reach the collector. Its session files contain a per-response record with the response ID and token counts, which the push command reads instead. The collector still parses Codex telemetry (`codex.sse_event`) if you turn it on.
-- **Antigravity** has no telemetry export and writes no token counts to disk. Its status line command receives the latest response's token counts on standard input. The recorder appends them when they change, then prints the status line you had before (or a short default). The Antigravity desktop app and editor are not covered.
+- **Antigravity** has no telemetry export and writes no token counts to disk. Its status line command receives the latest response's token counts on standard input. The recorder appends them when they change, then prints the status line you had before (or a short default). The recorder writes the project folder path with each response. `collect` and `push` count a response only when that folder matches `--match` (or the `match` in the project's `emissions-tracker.json`). Lines recorded before this change have no folder. `collect` and `push` count them for every project, because the status line recorded them only for folders that the machine's pattern matched. The Antigravity desktop app and editor are not covered.
 
 ## Counting Conventions
 
