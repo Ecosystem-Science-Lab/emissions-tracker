@@ -349,7 +349,7 @@ test("command line: report stops on a settings, travel, activity or flight facto
   const quoted = async (re) => {
     const err = await main(["report", "--config", join(dir, "emissions-tracker.json")], () => {}).then(() => null, (e) => e);
     assert.match(err?.message ?? "", re);
-    assert.doesNotMatch(err.message, /sk-FAKE-TOKEN/);
+    assert.doesNotMatch(err.message, /sk-FAKE/);
   };
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "activity", key: "car", file: "car.json", kg_co2e_per_unit: 0.3 }] }));
   await writeFile(join(dir, "car.json"), '{ "entries": [ { "note": sk-FAKE-TOKEN-0123456789 } ] }');
