@@ -90,3 +90,11 @@ test("node server: receives telemetry and serves the public report", async () =>
     server.close();
   }
 });
+
+test("collector: a path of very many slashes is answered with 404 at once, before any token check", async () => {
+  const c = createCollector({ token: "secret", store: memoryStore(), project: "my-project", log: quiet });
+  const started = Date.now();
+  const res = await c.handle(new Request(`http://x/${"/".repeat(200_000)}x`));
+  assert.equal(res.status, 404);
+  assert.ok(Date.now() - started < 1000, `took ${Date.now() - started} ms`);
+});
