@@ -79,6 +79,19 @@ export function tokenFor(dest, machine, env = process.env) {
 export const withheldNotice = (dest, saved) => `The saved token was not sent. It is for ${saved ?? "an address that was not saved"}, and this command sends to ${dest}.`;
 
 /**
+ * The send target for `push` and the cloud hook, from a collector address that `collectorAddress` chose.
+ * When the saved token is kept back (see tokenFor): with no `fallback`, it throws the error that `push`
+ * prints; with a `fallback`, `notice` has the sentences to print and `fallback` is the token.
+ * Without any token, `token` is `fallback` (null for `push`, so `pushCalls` gives its "No collector token" error).
+ */
+export function sendTarget(address, machine, env, { fallback = null } = {}) {
+  const { base, calls: url } = endpoints(address);
+  const { token, withheld, saved } = tokenFor(base, machine, env);
+  if (withheld && !fallback) throw new Error(`${withheldNotice(base, saved)} To send there, set EMISSIONS_TRACKER_TOKEN to the token of that collector, or run \`emissions-tracker setup --endpoint ${base}\`.`);
+  return { url, token: token || fallback, stateFile: join(machineHome(env), "pushed.json"), notice: withheld ? withheldNotice(base, saved) : null };
+}
+
+/**
  * Project settings with defaults. `file` defaults to emissions-tracker.json in `cwd`; a missing
  * default file gives the defaults, a missing named file is an error. Source paths are resolved
  * against `baseDir`, the folder of the settings file.

@@ -14,7 +14,7 @@ import { PROXY_TOKEN, cloudHookCommand, cloudLabel, folderPattern, isCloudSessio
 import { loadAiFactors } from "../src/ai/factors.mjs";
 import { runStatusline } from "../src/ai/readers/antigravity.mjs";
 import { mergeRepoClaude, mergeRepoGeminiEnv, readJsonFile, readText, setupMachine, writeText } from "../src/ai/setup.mjs";
-import { collectorAddress, endpoints, loadMachineConfig, loadProjectConfig, machineHome, sourceOptions, tokenFor, withSourceOptions, withheldNotice } from "../src/config.mjs";
+import { collectorAddress, loadMachineConfig, loadProjectConfig, sendTarget, sourceOptions, withSourceOptions } from "../src/config.mjs";
 import { buildReport, publicReport } from "../src/report/build.mjs";
 import { renderHtml } from "../src/report/html.mjs";
 import { isAiInfo, kwhDigits } from "../src/report/series.mjs";
@@ -174,13 +174,11 @@ async function push(opts, say) {
   const { machine, project } = await context(opts);
   const address = collectorAddress(opts, process.env, project, machine);
   if (!address) throw new Error("No collector address. Run `emissions-tracker setup`, or give --endpoint.");
-  const { base, calls: url } = endpoints(address);
   // The token that setup saved goes only to the endpoint that setup saved (see tokenFor).
-  const { token, withheld, saved } = tokenFor(base, machine);
-  if (withheld) throw new Error(`${withheldNotice(base, saved)} To send there, set EMISSIONS_TRACKER_TOKEN to the token of that collector, or run \`emissions-tracker setup --endpoint ${base}\`.`);
+  const { url, token, stateFile } = sendTarget(address, machine, process.env);
   const agents = await loadAgents(project.agents, project.baseDir);
   const { found, report } = await gather({ match: matchOf(opts, machine, project), since: sinceOf(opts), tools: toolsOf(opts), agents });
-  const { pushed, rejected } = await pushCalls(found, { url, token, stateFile: join(machineHome(), "pushed.json") });
+  const { pushed, rejected } = await pushCalls(found, { url, token, stateFile });
   printFound(report, say);
   say(`Sent ${n(pushed)} new or changed records to ${url}.`);
   if (rejected) say(notAccepted(rejected));
@@ -233,18 +231,16 @@ async function runHook(opts, say, env, input) {
     try {
       const seconds = Number(opts["send-timeout"] ?? 60);
       if (!(seconds >= 1 && seconds <= 80)) throw new Error("--send-timeout must be a number of seconds from 1 to 80.");
-      const { base, calls: url } = endpoints(String(endpoint));
-      const { token: own, withheld, saved } = tokenFor(base, machine, env);
-      if (withheld) say(withheldNotice(base, saved));
-      // In a cloud session the platform's proxy can add the real token (docs/cloud.md).
-      const token = own || PROXY_TOKEN;
+      // In a cloud session the platform's proxy can add the real token (docs/cloud.md), so the placeholder is the fallback.
+      const { url, token, stateFile, notice } = sendTarget(endpoint, machine, env, { fallback: PROXY_TOKEN });
+      if (notice) say(notice);
       // Claude Code stops the hook 120 seconds after it starts. The send stops after `seconds`, and
       // in any case 80 seconds after this Node process started (reading the session files also
       // takes time), so the hook still has time to write the AI use file. Time that npx spends
       // before Node starts is outside this count.
       const ms = Math.floor(Math.min(seconds * 1000, SEND_END_MS - performance.now()));
       if (ms <= 0) throw Object.assign(new Error("hook ran too long to send"), { name: "TimeoutError" });
-      const { pushed, rejected } = await pushCalls(found, { url, token, stateFile: join(machineHome(env), "pushed.json"), signal: AbortSignal.timeout(ms) });
+      const { pushed, rejected } = await pushCalls(found, { url, token, stateFile, signal: AbortSignal.timeout(ms) });
       say(`Sent ${n(pushed)} new or changed records to ${url}.`);
       if (rejected) say(notAccepted(rejected));
       return;
