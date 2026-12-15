@@ -112,14 +112,14 @@ test("hook: an invalid collector address is printed, and the AI use file is writ
   assert.deepEqual(await readdir(join(dir, "data", "ai-use", "requests")), ["cloud-sess0003abcd.jsonl"]);
 });
 
-test("hook: no ai-use source reads a folder, so it prints one line, writes no file and does not fail", async () => {
+test("hook: the first ai-use source reads no folder, so it prints one line, writes no file and does not fail", async () => {
   const { dir, env } = await cloudProject();
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use", dir: false }] }));
   const lines = [];
   await hook({ tools: "claude" }, (s) => lines.push(s), env, { session_id: "sess-0004-abcd" });
   const own = lines.filter((l) => l.startsWith("emissions-tracker hook:"));
   assert.equal(own.length, 1);
-  assert.match(own[0], /^emissions-tracker hook: No "ai-use" source in .* reads a folder \("dir": false\)\. Give --dir/);
+  assert.match(own[0], /^emissions-tracker hook: The first "ai-use" source in .* has "dir": false, so it reads no folder and collect has no folder to write to\. Give --dir/);
   assert.deepEqual(await readdir(dir), ["emissions-tracker.json"], "no file or folder is written");
 });
 
