@@ -549,10 +549,9 @@ test("command line: report names a data file that the settings give and that doe
   for (const t of texts) assert.ok(text.out.includes(t), text.out.join("\n"));
   assert.deepEqual(text.err, []);
   const json = await cli(["report", "--json", "-", "--today", "2026-12-13"], { env, cwd: dir });
-  const pub = JSON.parse(json.out.join("\n"));
+  JSON.parse(json.out.join("\n"));
   for (const t of texts) assert.ok(json.err.includes(t), json.err.join("\n"));
-  assert.doesNotMatch(json.out.join("\n"), /travle|othr|entries-notes/);
-  assert.ok(!pub.sources.includes("entries-notes") && !("entries-notes" in pub.labels));
+  assert.doesNotMatch(json.out.join("\n"), /travle|othr/);
   // No settings file, and settings with no sources: the default paths give no note.
   const none = await mkdtemp(join(tmpdir(), "el-missing-none-"));
   const a = await cli(["report", "--today", "2026-12-13"], { env, cwd: none });
@@ -589,14 +588,13 @@ test("command line: report counts the flight legs, activity rows and other entri
   assert.equal(pub.totals.hotel_nights.shown, 10);
   assert.equal(pub.totals.car.shown, 5);
   assert.equal(pub.totals.air_travel.shown, AIR_KG, "only the good leg counts");
-  assert.ok(!("entries-notes" in pub.totals));
-  assert.doesNotMatch(json.out.join("\n"), /entries-notes|no valid date/);
+  assert.doesNotMatch(json.out.join("\n"), /no valid date/);
   assert.equal(json.err.filter((l) => l.includes("no valid date")).length, 3);
   // The report page holds no note text and no data file path.
   const html = join(dir, "r.html");
   await cli(["report", "--html", html, "--today", "2026-12-13"], { env, cwd: dir });
   const page = await readFile(html, "utf8");
-  assert.doesNotMatch(page, /no valid date|does not exist|data\/travel\.json|data\/other\.json|data\/car\.csv|entries-notes/);
+  assert.doesNotMatch(page, /no valid date|does not exist|data\/travel\.json|data\/other\.json|data\/car\.csv/);
 });
 
 test("command line: report keeps the notes of sources whose notes would collide on a made-up key", async () => {

@@ -3,15 +3,17 @@ import { monthlySeries, shownFigures } from "./series.mjs";
 import { equivalents } from "./equivalents.mjs";
 import { loadSources } from "../sources/index.mjs";
 
-/** The notes with only the first one for each pair of code and file (two sources can read one file). */
+/** The notes without a repeat: a note with a file is left out when an earlier note has the same code, file and text (two sources can read one file). */
 function oneNotePerFile(notes) {
   const seen = new Map();
   return notes.filter((note) => {
     if (!note.file) return true;
-    const files = seen.get(note.code) ?? new Set();
+    const files = seen.get(note.code) ?? new Map();
     seen.set(note.code, files);
-    if (files.has(note.file)) return false;
-    files.add(note.file);
+    const texts = files.get(note.file) ?? new Set();
+    files.set(note.file, texts);
+    if (texts.has(note.text)) return false;
+    texts.add(note.text);
     return true;
   });
 }

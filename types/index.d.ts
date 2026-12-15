@@ -130,7 +130,7 @@ export interface SourceContext {
   resolve(path: string | null | undefined): string | null;
 }
 /** A line with only notes: it belongs to no report line and never appears in the report. */
-export interface NotesOnlyLine { key?: undefined; label?: string; notes: ReportNote[] }
+export interface NotesOnlyLine { key?: null; label?: string; notes: ReportNote[] }
 /** A source module: turns some activity into kg CO2e by month. */
 export interface SourceModule { name?: string; /** Option names the module accepts besides `key` and `label`. When given, any other option is an error. */ options?: string[]; load(ctx: SourceContext): Promise<Array<SourceLine | NotesOnlyLine>> | Array<SourceLine | NotesOnlyLine> }
 export const BUILTIN_SOURCES: Record<string, SourceModule>;
