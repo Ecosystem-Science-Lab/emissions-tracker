@@ -18,8 +18,13 @@ export default {
     const doc = read === MISSING || read === null ? { entries: [] } : read;
     const undated = (doc.entries ?? []).filter((e) => monthOf(String(e.date ?? "")) === null).length;
     const notes = [read === MISSING && options.file ? missingFileNote(options.file, file) : null, undatedNote("undated_entries", undated, ["entry", "entries"], options.file ?? "data/other.json", file)].filter(Boolean);
+    // The key "all" is the grand total of the report, so a category with that key gets "all_category".
+    const keyFor = (category) => {
+      const key = `${options.keyPrefix ?? ""}${keyOf(category)}`;
+      return key === "all" ? "all_category" : key;
+    };
     const lines = Object.entries(otherByMonth(doc, today)).map(([category, months]) => ({
-      key: `${options.keyPrefix ?? ""}${keyOf(category)}`,
+      key: keyFor(category),
       label: category,
       months,
     }));
