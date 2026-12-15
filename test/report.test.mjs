@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -787,6 +787,43 @@ test("command line: report names a data file that the settings give and that doe
   await writeFile(join(none, "emissions-tracker.json"), "{}");
   const b = await cli(["report", "--today", "2026-12-13"], { env, cwd: none });
   assert.ok(![...b.out, ...b.err].some((l) => l.includes("does not exist")), [...b.out, ...b.err].join("\n"));
+});
+
+test("command line: report names an ai-use folder that the settings give and that does not exist, and says nothing for the default folder", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-ai-missing-"));
+  const env = homeEnv(join(dir, "home"));
+  const setDir = (value) => writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use", ...(value === undefined ? {} : { dir: value }) }] }));
+  const note = (shown) => `There is no folder ${shown}, so the report counts nothing from it.`;
+  await setDir("data/ai-usee");
+  const text = await cli(["report", "--today", "2026-12-13"], { env, cwd: dir });
+  assert.equal(text.out.filter((l) => l === note("data/ai-usee/requests")).length, 1, text.out.join("\n"));
+  assert.deepEqual(text.err, []);
+  const json = await cli(["report", "--json", "-", "--today", "2026-12-13"], { env, cwd: dir });
+  JSON.parse(json.out.join("\n"));
+  assert.ok(json.err.includes(note("data/ai-usee/requests")), json.err.join("\n"));
+  assert.doesNotMatch(json.out.join("\n"), /ai-usee/);
+  // A path that is a file.
+  await mkdir(join(dir, "data"));
+  await writeFile(join(dir, "data", "ai-file"), "x");
+  await setDir("data/ai-file");
+  const file = await cli(["report", "--today", "2026-12-13"], { env, cwd: dir });
+  assert.ok(file.out.includes(note("data/ai-file/requests")), file.out.join("\n"));
+  // Cases with no note.
+  const silent = async (label, args = []) => {
+    const r = await cli(["report", "--today", "2026-12-13", ...args], { env, cwd: dir });
+    assert.ok(![...r.out, ...r.err].some((l) => l.includes("There is no folder")), `${label}: ${[...r.out, ...r.err].join("\n")}`);
+  };
+  await setDir(undefined);
+  await silent("source without dir");
+  await setDir("");
+  await silent("empty dir");
+  await mkdir(join(dir, "data", "ai-use", "requests"), { recursive: true });
+  await setDir("data/ai-use");
+  await silent("folder is there");
+  await rm(join(dir, "emissions-tracker.json"));
+  await rm(join(dir, "data"), { recursive: true });
+  await silent("no settings file");
+  await silent("no settings file, --live", ["--live", await mkdtemp(join(tmpdir(), "el-ai-live-"))]);
 });
 
 const AIR_KG = 62.9;
