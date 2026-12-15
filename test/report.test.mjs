@@ -663,7 +663,7 @@ function chartBox(html) {
   const rects = [...html.matchAll(/<rect x="([-\d.]+)" y="[\d.]+" width="([-\d.]+)"[^>]*><title>([^<]*)<\/title>/g)].map((m) => ({ x: Number(m[1]), width: Number(m[2]), title: m[3] }));
   const labels = [...html.matchAll(/<text x="([-\d.]+)" y="[\d.]+" class="num"( text-anchor="end")?>([^<]*)<\/text>/g)].map((m) => ({ x: Number(m[1]), end: Boolean(m[2]), text: m[3] }));
   for (const r of rects) assert.ok(r.x >= 0 && r.width > 0 && r.x + r.width <= W, `bar outside the chart: ${JSON.stringify(r)}`);
-  for (const l of labels) assert.ok(l.end ? l.x >= 90 : l.x <= W - 90, `label outside the chart: ${JSON.stringify(l)}`);
+  for (const l of labels) assert.ok(l.end ? l.x >= 90 && l.x <= W : l.x >= 0 && l.x <= W - 90, `label outside the chart: ${JSON.stringify(l)}`);
   return { W, rects, labels };
 }
 
@@ -718,15 +718,20 @@ test("report: two sources of opposite sign share one chart and one month table",
     { date: "2026-05-01", category: "Hotel", kg_co2e: 5 },
     { date: "2026-06-01", category: "Hotel", kg_co2e: 5 },
     { date: "2026-06-01", category: "Offset", kg_co2e: -5 },
+    { date: "2025-05-01", category: "Credit", kg_co2e: -3 },
   ]);
   const { rects } = chartBox(html);
+  const zero = Number(html.match(/<line x1="([\d.]+)" x2="\1"[^>]*class="zero"/)[1]);
   const hotel = rects.find((r) => r.title.startsWith("Hotel: 20"));
   const offset = rects.find((r) => r.title.startsWith("Offset: -30"));
-  assert.ok(hotel && offset, JSON.stringify(rects));
-  assert.equal(offset.x + offset.width, hotel.x, "both bars meet at the zero line");
+  const credit = rects.find((r) => r.title.startsWith("Credit: -3"));
+  assert.ok(hotel && offset && credit, JSON.stringify(rects));
+  assert.equal(hotel.x, zero, "the positive bar starts at the zero line");
+  assert.equal(offset.x + offset.width, zero, "the right negative bar ends at the zero line");
+  assert.equal(credit.x + credit.width, offset.x, "the two negative bars meet with no gap");
   assert.match(html, /<th scope="row">April 2025<\/th>/);
   assert.match(html, /<th scope="row">May 2026<\/th>/);
-  assert.match(html, /<th scope="row">June 2026<\/th><td>5\.0<\/td><td>-5\.0<\/td><td>0\.0<\/td>/);
+  assert.match(html, /<th scope="row">June 2026<\/th><td>5\.0<\/td><td>-5\.0<\/td><td>0\.00<\/td><td>0\.00<\/td>/);
 });
 
 async function negativeReport(entries) {
@@ -788,6 +793,15 @@ test("report: a report with only one negative entry shows it and a negative tota
   assert.equal(rects.length, 1);
   assert.ok(labels[0].end);
   assert.match(html, /<th scope="row">March 2026<\/th><td>-5\.04<\/td><td>-5\.04<\/td>/);
+});
+
+test("report: a small and a large source in one year keep the bar widths of the shown total", async () => {
+  const { html } = await negativeReport([
+    { date: "2026-03-01", category: "A", kg_co2e: 0.09 },
+    { date: "2026-03-01", category: "B", kg_co2e: 1.83 },
+  ]);
+  assert.match(html, /width="22\.88"[^>]*><title>A: 0\.09 kg<\/title>/);
+  assert.match(html, /width="465\.13"[^>]*><title>B: 1\.83 kg<\/title>/);
 });
 
 test("report: a total of 0 prints the same in the text and on the page", async () => {

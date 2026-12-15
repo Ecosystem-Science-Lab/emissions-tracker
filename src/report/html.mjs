@@ -2,7 +2,7 @@
 // the shown, rounded figures, so it can be published as it is. Restyle it through the CSS
 // variables at the top of the page, or build your own page from the JSON.
 import { ZERO_LIMIT } from "./series.mjs";
-import { digitsFor, formatNumber, isAiInfo, rowDigits } from "./text.mjs";
+import { digitsFor, formatNumber, roundTo, isAiInfo, rowDigits } from "./text.mjs";
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const fmt = (n, digits) => formatNumber(n, "kg", { digits });
@@ -35,8 +35,10 @@ function yearChart(pub, colors) {
   if (!rows.length) return "";
   const r2 = (x) => Math.round(x * 100) / 100;
   const sum = (r, pick) => pub.sources.reduce((a, s) => a + pick(r.values[s]), 0);
-  const hi = Math.max(0, ...rows.map((r) => sum(r, (v) => Math.max(v, 0))));
-  const lo = Math.min(0, ...rows.map((r) => sum(r, (v) => Math.min(v, 0))));
+  const pos = (r) => roundTo(sum(r, (v) => Math.max(v, 0)), 2);
+  const neg = (r) => roundTo(sum(r, (v) => Math.min(v, 0)), 2);
+  const hi = Math.max(0, ...rows.map(pos));
+  const lo = Math.min(0, ...rows.map(neg));
   const span = Math.max(hi - lo, 1e-9);
   const W = 640;
   const label = 56;
