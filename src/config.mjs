@@ -22,6 +22,8 @@ export const machineConfigFile = (env = process.env) => join(machineHome(env), "
 
 export const loadMachineConfig = async (env = process.env) => readJson(machineConfigFile(env), { missing: {} });
 
+const USER_INFO = "Not a collector URL. A collector URL has no user name or password. Give the address without them, and give the collector token to setup with --token or in EMISSIONS_TRACKER_TOKEN.";
+
 const NOT_URL = "Not a collector URL. Give a valid HTTP or HTTPS base URL, for example https://example.org/ai-use.";
 
 /**
@@ -33,6 +35,8 @@ function parseCollector(url) {
   const text = String(url || "").trim();
   // The calls and logs paths are added to the end, so a query or fragment would swallow them.
   if (/[?#]/.test(text)) throw new Error("Not a collector URL. A collector URL has no query and no fragment.");
+  // A user name or password in the address would be written to settings files and backup copies, and Node's fetch refuses to send to it with an error that repeats it.
+  if (/^https?:\/\/[^/]*@/i.test(text)) throw new Error(USER_INFO);
   const raw = trimSlashes(text).replace(/\/v1\/(logs|calls)$/, "");
   const base = trimSlashes(raw);
   // One suffix is removed. A second one would be a path of the collector, and reading the saved address again would remove it.
@@ -50,6 +54,18 @@ function parseCollector(url) {
 }
 
 const SLASH_BEFORE_SUFFIX = "Not a collector URL. Remove the slash before /v1/logs or /v1/calls, or give the base URL, for example https://example.org/ai-use.";
+
+/**
+ * `value` as a message may show it: from the first ? or # on, and any user name and password, are removed. `text` is the address that is left.
+ * `userInfo` and `cut` say whether user info, or a query or fragment, was removed. A value with no scheme (user:pw@host/x) loses its user info too.
+ * A value that is not text gives a fixed text.
+ */
+export function shownAddress(value) {
+  if (typeof value !== "string") return { text: "a value that is not text", userInfo: false, cut: false };
+  const cut = value.replace(/[?#][\s\S]*$/, "");
+  const text = /^[^:/?#]+:\/\//.test(cut) ? cut.replace(/^([^:/?#]+:\/\/)[^/\\]*@/, "$1") : cut.replace(/^[^/\\@]*@/, "");
+  return { text, userInfo: text !== cut, cut: cut !== value };
+}
 
 /**
  * The collector URLs for a base URL. The base is the address under which the collector answers
@@ -126,6 +142,8 @@ export function tokenFor(dest, machine, env = process.env) {
     if (target(saved) === target(dest)) return { token: machine.token, withheld: false, saved };
   } catch {
     // No usable saved endpoint, or a destination that is not an address: the token cannot be matched.
+    // The notice names the saved text, without any user name, password, query or fragment.
+    if (typeof machine.endpoint === "string" && machine.endpoint.trim()) saved = shownAddress(machine.endpoint.trim()).text;
   }
   return { token: null, withheld: true, saved };
 }
