@@ -72,7 +72,16 @@ test("custom sources: notes are collected by buildReport, printed by report and 
   await assert.rejects(bad([{ code: "a" }]), /each note needs a "code" and a "text"/);
 
   const dir = await tmp();
-  await writeFile(join(dir, "commuting.mjs"), `export default { name: "commuting", load: () => [{ key: "commuting", months: ${JSON.stringify(month)}, notes: [${JSON.stringify(note)}] }] };\n`);
+  // The fixture module is fixed text: its values are typed out here and match `month` and `note` above.
+  await writeFile(join(dir, "commuting.mjs"), `export default {
+  name: "commuting",
+  load: () => [{
+    key: "commuting",
+    months: { "2026-01": { low: 1, central: 1, high: 1 } },
+    notes: [{ code: "no_survey", text: "The commuting survey for March 2026 is missing, so the report uses February for March.", count: 1 }],
+  }],
+};
+`);
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "./commuting.mjs" }] }));
   const argv = ["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-14"];
   const env = homeEnv(join(dir, "home"));

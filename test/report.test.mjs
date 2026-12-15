@@ -467,6 +467,30 @@ test("command line: report --json - writes the JSON to the output stream the cal
   assert.equal(pub.as_of, "2026-12-13");
 });
 
+test("command line: report --json - sends the notes and every other message to the error stream, so the output stays valid JSON", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-notes-err-"));
+  await mkdir(join(dir, "data", "ai-use", "requests"), { recursive: true });
+  const row = { request_id: "q1", ts: "2026-03-01T10:00:00.000Z", model: "my-new-model", input: 1000, cache_write: 0, cache_read: 0, output: 500, tool: "claude-code", source: "claude-code" };
+  const undated = { ...row, request_id: "q2", ts: undefined };
+  await writeFile(join(dir, "data", "ai-use", "requests", "a.jsonl"), [{ id: "a", ...row }, { id: "b", ...undated }].map((r) => JSON.stringify(r)).join("\n") + "\n");
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use" }] }));
+  const html = join(dir, "r.html");
+  const both = await cli(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--json", "-", "--html", html], ctx);
+  assert.equal(JSON.parse(both.out.join("\n")).info.ai_use.model_requests, 1);
+  assert.ok(both.err.some((l) => l.startsWith("No model class matches: my-new-model")), both.err.join("\n"));
+  assert.ok(both.err.some((l) => l.includes("has no valid time")), both.err.join("\n"));
+  assert.ok(both.err.includes(`Wrote ${html}`), both.err.join("\n"));
+  // The same lines go to standard output when standard output holds no JSON.
+  const text = await cli(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13"], ctx);
+  assert.deepEqual(text.err, []);
+  assert.ok(text.out.some((l) => l.startsWith("No model class matches")));
+  // The missing-settings-file message also goes to the error stream.
+  const empty = await mkdtemp(join(tmpdir(), "el-notes-none-"));
+  const none = await cli(["report", "--today", "2026-12-13", "--json", "-"], { ...ctx, cwd: empty });
+  JSON.parse(none.out.join("\n"));
+  assert.ok(none.err.some((l) => l.startsWith("No emissions-tracker.json found")), none.err.join("\n"));
+});
+
 test("command line: a category named like an Object.prototype member is its own line and leaks into no other", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-proto-"));
   const entry = (category, kg) => ({ date: "2026-03-01", category, kg_co2e: kg });
