@@ -10,7 +10,7 @@
 // Public figures (info): requests, tokens, kWh, the four parts in kg CO2e and as whole percents
 // (kg_co2e_share_percent, from the unrounded parts), the grid with its year, and the number of
 // requests whose model no pattern matches, the undated_model_requests count, and the records_without_model count.
-// Notes (kept private, printed by `report`): undated_requests, records_without_model and unplaced_models.
+// Notes (kept private, printed by `report`): missing_file (the settings give dir and <dir>/requests is not a folder), undated_requests, records_without_model and unplaced_models.
 import { join } from "node:path";
 import { dedupeCalls } from "../ai/calls.mjs";
 import { summarize } from "../ai/energy.mjs";
@@ -18,7 +18,8 @@ import { loadAiFactors } from "../ai/factors.mjs";
 import { roundTo, roundToSum } from "../report/series.mjs";
 import { digitsFor } from "../report/text.mjs";
 import { dayOf } from "../util/dates.mjs";
-import { readJsonl, readJsonlDir } from "../util/files.mjs";
+import { isFolder, readJsonl, readJsonlDir } from "../util/files.mjs";
+import { missingFolderNote } from "./file-notes.mjs";
 
 /** Every AI use row: the AI use files, plus the collector's store when one is given. */
 export async function readAiRows({ dir, liveStore }) {
@@ -44,8 +45,8 @@ export function unplacedModelsNote(summary) {
 }
 
 /** The notes of the AI use line: what the report leaves out, and the models that have no class. */
-function aiNotes({ undated, modelless, summary }) {
-  const notes = [];
+function aiNotes({ missing, undated, modelless, summary }) {
+  const notes = missing ? [missing] : [];
   if (undated > 0) notes.push({ code: "undated_requests", count: undated, text: `The report leaves out ${undated} AI ${undated === 1 ? "request that has" : "requests that have"} no valid time.` });
   if (modelless > 0) notes.push({ code: "records_without_model", count: modelless, text: `The report leaves out ${modelless} AI ${modelless === 1 ? "record that has" : "records that have"} no model name.` });
   const unplaced = unplacedModelsNote(summary);
@@ -64,7 +65,10 @@ export default {
   options: ["dir", "liveStore", "factors", "modelClasses", "region"],
   async load({ options, resolve, today }) {
     const factors = await loadAiFactors(resolve(options.factors), options.modelClasses, options.region);
-    const { rows, live } = await readAiRows({ dir: aiUseDir(options, resolve), liveStore: resolve(options.liveStore) });
+    const dir = aiUseDir(options, resolve);
+    const { rows, live } = await readAiRows({ dir, liveStore: resolve(options.liveStore) });
+    // Only a dir that the settings give can be a typing error. The default folder gives no note.
+    const missing = options.dir && dir && !(await isFolder(join(dir, "requests"))) ? missingFolderNote(join(options.dir, "requests"), join(dir, "requests")) : null;
     // A request with no valid time is in no month, so the report leaves it out and counts it. A request dated after
     // the report date is left out, like a flight or an entry dated after it. The date is the first 10 characters of the time.
     const modelless = rows.filter((r) => !r || !r.model).length;
@@ -91,7 +95,7 @@ export default {
         },
         factors: { ai_energy: s.factors_version },
         details: { summary: s, live_records: live },
-        notes: aiNotes({ undated: unique.length - dated.length, modelless, summary: s }),
+        notes: aiNotes({ missing, undated: unique.length - dated.length, modelless, summary: s }),
       },
     ];
   },
