@@ -175,7 +175,8 @@ async function saveCalls(found, report, project, opts, say, match, cwd) {
   if (modelless > 0) say(`The AI use directory has ${count(modelless, "record", "records")} with no model name. The report leaves them out.`);
   say(`Wrote ${file}`);
   printTotals(summary, say);
-  const unread = unreadNote(project, dir);
+  let unread = null;
+  try { unread = unreadNote(project, dir); } catch { /* report gives its own error for a bad dir */ }
   if (unread) say(unread);
 }
 

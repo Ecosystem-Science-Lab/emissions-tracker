@@ -353,8 +353,14 @@ test("collect --dir: one line says when no ai-use source of the settings reads t
   assert.equal(none.notes.length, 1);
   assert.ok(none.notes[0].includes(join(root, "elsewhere2")) && none.notes[0].includes("There is no emissions-tracker.json"));
 
-  const second = await run([ai(false), ai("b")], ["--dir", "b"]);
+  const second = await run([{ ...ai(false), key: "a" }, { ...ai("b"), key: "b" }], ["--dir", "b"]);
   assert.deepEqual(second.notes, [], "a source with dir false is skipped; the next source reads b");
+  const counted = await cli(["report", "--config", join(second.project, "emissions-tracker.json"), "--today", "2026-12-13", "--json", "-"], { env, cwd: second.project });
+  assert.equal(JSON.parse(counted.out.join("\n")).info.b.model_requests, 1, "report counts the request in b");
+
+  const bad = await run([ai(true)], ["--dir", "out"]);
+  assert.deepEqual(bad.notes, [], "a dir that is not text gives no note and no error from collect");
+  assert.equal((await readdir(join(bad.project, "out", "requests"))).length, 1, "the file is written");
 
   const empty = await run([ai("")], ["--dir", "."]);
   assert.equal(empty.notes.length, 1, "a source with an empty dir reads no folder");
