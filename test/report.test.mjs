@@ -659,6 +659,79 @@ test("report: years with a negative entry add up to the shown total", async () =
   assert.match(html, />-10\.04 kg<\/text>/);
 });
 
+async function negativeReport(entries) {
+  const dir = await mkdtemp(join(tmpdir(), "el-negs-"));
+  await writeFile(join(dir, "other.json"), JSON.stringify({ entries }));
+  const config = join(dir, "emissions-tracker.json");
+  await writeFile(config, JSON.stringify({ sources: [{ module: "entries", file: "other.json" }] }));
+  const env = homeEnv(join(dir, "home"));
+  const args = ["report", "--config", config, "--today", "2026-12-13"];
+  const { out } = await cli(args, { env, cwd: dir });
+  await cli([...args, "--json", join(dir, "r.json"), "--html", join(dir, "r.html")], { env, cwd: dir });
+  return {
+    text: out.join("\n"),
+    pub: JSON.parse(await readFile(join(dir, "r.json"), "utf8")),
+    html: await readFile(join(dir, "r.html"), "utf8"),
+  };
+}
+
+test("report: a category with only negative entries is its own line and counts in the total", async () => {
+  const { text, pub, html } = await negativeReport([
+    { date: "2025-03-01", category: "Hotel", kg_co2e: 50.26 },
+    { date: "2026-02-01", category: "Offset", kg_co2e: -5.044 },
+    { date: "2026-03-01", category: "Hotel", kg_co2e: 3.3 },
+  ]);
+  assert.match(text, /  Offset: -5\.04 kg CO2e/);
+  assert.match(text, /Total: 48\.6 kg CO2e/);
+  assert.match(text, /2026: -1\.74 kg CO2e/);
+  assert.deepEqual(pub.sources, ["hotel", "offset"]);
+  assert.equal(pub.totals.offset.shown, -5.04);
+  assert.equal(pub.totals.all.shown, 48.56);
+  assert.match(html, /<b>48\.6<\/b>/);
+  assert.match(html, /<th scope="row">Offset<\/th><td>-5\.04<\/td>/);
+});
+
+test("report: a negative month before the first positive month starts the series", async () => {
+  const { text, pub, html } = await negativeReport([
+    { date: "2025-03-01", category: "Hotel", kg_co2e: -200.4 },
+    { date: "2026-03-01", category: "Hotel", kg_co2e: 50.2 },
+  ]);
+  assert.match(text, /Total: -150 kg CO2e/);
+  assert.match(text, /2025: -200 kg CO2e/);
+  assert.match(text, /2026: 50 kg CO2e/);
+  assert.deepEqual(pub.years.map((y) => [y.year, y.total]), [["2025", -200], ["2026", 50]]);
+  assert.equal(pub.totals.all.shown, -150);
+  assert.match(html, /<b>-150<\/b>/);
+  assert.match(html, /<th scope="row">2025<\/th><td>-200<\/td>/);
+});
+
+test("report: a report with only one negative entry shows it and a negative total", async () => {
+  const { text, pub, html } = await negativeReport([{ date: "2026-03-01", category: "Offset", kg_co2e: -5.044 }]);
+  assert.match(text, /  Offset: -5\.04 kg CO2e/);
+  assert.match(text, /Total: -5\.04 kg CO2e/);
+  assert.doesNotMatch(text, /equal driving/);
+  assert.deepEqual(pub.sources, ["offset"]);
+  assert.equal(pub.totals.all.shown, -5.04);
+  assert.match(html, /<b>-5\.04<\/b>/);
+  assert.doesNotMatch(html, /equal driving/);
+});
+
+test("report: a category whose entries cancel to a floating-point leftover has no line and no extra year", async () => {
+  const { text, pub } = await negativeReport([
+    { date: "2024-03-01", category: "Fix", kg_co2e: 0.3 },
+    { date: "2024-03-02", category: "Fix", kg_co2e: -0.1 },
+    { date: "2024-03-03", category: "Fix", kg_co2e: -0.2 },
+    { date: "2023-03-01", category: "Plus", kg_co2e: 0.1 },
+    { date: "2023-03-02", category: "Plus", kg_co2e: 0.2 },
+    { date: "2023-03-03", category: "Plus", kg_co2e: -0.3 },
+    { date: "2026-03-01", category: "Hotel", kg_co2e: 10 },
+  ]);
+  assert.doesNotMatch(text, /Fix|Plus/);
+  assert.deepEqual(pub.sources, ["hotel"]);
+  assert.deepEqual(pub.years.map((y) => y.year), ["2026"]);
+  assert.equal(pub.totals.all.shown, 10);
+});
+
 test("report: a year with no uncertainty has both range ends equal to its shown total", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-flat-"));
   const entry = (date, kg) => ({ date, category: "Hotel", kg_co2e: kg });
