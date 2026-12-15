@@ -95,7 +95,7 @@ function rangeEnds(shown, rawCentral, rawLow, rawHigh, digits) {
  * to the places of their total.
  *
  * Returns `{ sources, totals, years, months }`:
- *  - `totals`: `{ [source]: { shown, low, high }, all: { shown, low, high } }`;
+ *  - `totals`: `{ [source]: { shown, low, high }, all: { shown, low, high } }` (no source has the key `all`);
  *  - `years`: `{ year, values: { [source]: n }, total, low, high, digits: { [source]: n } }`;
  *  - `months`: `{ month, values, total, digits }`.
  */

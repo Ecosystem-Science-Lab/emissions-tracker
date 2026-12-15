@@ -688,6 +688,20 @@ async function negativeReport(entries) {
   };
 }
 
+test("report: a category named All keeps its own figure, and the Total is the sum of all lines", async () => {
+  const { text, pub, html } = await negativeReport([
+    { date: "2026-03-01", category: "Hotel", kg_co2e: 10 },
+    { date: "2026-03-05", category: "All", kg_co2e: -3 },
+  ]);
+  assert.match(text, /  All: -3\.00 kg CO2e/);
+  assert.match(text, /Total: 7\.00 kg CO2e/);
+  assert.deepEqual(pub.sources, ["hotel", "all_category"]);
+  assert.equal(pub.labels.all_category, "All");
+  assert.equal(pub.totals.all_category.shown, -3);
+  assert.equal(pub.totals.all.shown, 7);
+  assert.match(html, /<th scope="row">All<\/th><td>-3\.00<\/td>/);
+});
+
 test("report: a category with only negative entries is its own line and counts in the total", async () => {
   const { text, pub, html } = await negativeReport([
     { date: "2025-03-01", category: "Hotel", kg_co2e: 50.26 },

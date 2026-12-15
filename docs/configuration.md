@@ -48,7 +48,7 @@ Each entry in `sources` has a `module` and that module's options. `module` is a 
 
 **`air-travel`**: flights. Options: `file` (default `data/travel.json`), `flightFactors` and `airports` (your own copies of the factor files).
 
-**`entries`**: entries that include their own factor, one report line per category. Options: `file` (default `data/other.json`), `keyPrefix` (put before each category's key). A category's key is its name in lower case, with `_` in place of spaces and punctuation: "Hotel nights" becomes `hotel_nights`.
+**`entries`**: entries that include their own factor, one report line per category. Options: `file` (default `data/other.json`), `keyPrefix` (put before each category's key). A category's key is its name in lower case, with `_` in place of spaces and punctuation: "Hotel nights" becomes `hotel_nights`. A category whose key would be `all` gets the key `all_category`, because `all` is the key of the grand total.
 
 **`activity`**: one activity measured in a unit, times a factor per unit. Use it for car miles, train kilometres, fuel, electricity or anything else with a quantity and a factor. List it once per activity.
 
