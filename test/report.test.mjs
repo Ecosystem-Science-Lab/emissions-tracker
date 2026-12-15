@@ -931,11 +931,15 @@ test("report: a sum that ends in 5 rounds up in spite of binary arithmetic error
     { date: "2026-04-01", category: "Hotel", kg_co2e: 99.85 },
     { date: "2026-05-01", category: "Taxi", kg_co2e: 0.1 },
     { date: "2026-05-02", category: "Taxi", kg_co2e: 99.85 },
+    { date: "2026-06-01", category: "Credit", kg_co2e: -0.1 },
+    { date: "2026-06-02", category: "Credit", kg_co2e: -99.85 },
   ]);
   assert.match(text, /Hotel: 100 kg CO2e/);
   assert.match(text, /Taxi: 100 kg CO2e/);
-  assert.match(text, /Total: 200 kg CO2e/);
+  assert.match(text, /Credit: -100 kg CO2e/);
+  assert.match(text, /Total: 100 kg CO2e/);
   assert.equal(pub.totals.hotel.shown, 100);
   assert.equal(pub.totals.taxi.shown, 100);
+  assert.equal(pub.totals.credit.shown, -100);
   assert.equal(pub.years[0].values.hotel, 100);
 });

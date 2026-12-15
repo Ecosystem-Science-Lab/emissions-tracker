@@ -57,7 +57,7 @@ export function roundToSum(values, digits, target) {
   const k = 10 ** digits;
   const scaled = values.map((v) => clean(v * k));
   const floors = scaled.map((v) => Math.floor(v + 1e-9));
-  const want = target ?? Math.round(scaled.reduce((a, b) => a + b, 0));
+  const want = target ?? roundTo(scaled.reduce((a, b) => a + b, 0), 0);
   let rest = want - floors.reduce((a, b) => a + b, 0);
   const byRemainder = scaled.map((v, i) => i).sort((a, b) => scaled[b] - floors[b] - (scaled[a] - floors[a]) || a - b);
   for (let round = 0; rest > 0 && round < 2; round++) {
