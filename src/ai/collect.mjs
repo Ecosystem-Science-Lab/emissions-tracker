@@ -6,19 +6,7 @@ import { join } from "node:path";
 import { mergeCall, toStoredRow } from "./calls.mjs";
 import { BUILTIN_AGENTS, defaultPaths } from "./agents.mjs";
 import { readJson, readJsonl } from "../util/files.mjs";
-import { addressParts, sendEndpoints } from "../config.mjs";
-
-/** Where a redirect points, as a message may show it: scheme, host, port and path only. A Location can carry user info or a token. */
-function redirectTarget(location, base) {
-  if (!location) return "another address";
-  try {
-    const u = new URL(location, base);
-    if (u.protocol !== "http:" && u.protocol !== "https:") return "another address";
-    return addressParts(u.href).text ?? "another address";
-  } catch {
-    return "another address";
-  }
-}
+import { sendEndpoints } from "../config.mjs";
 
 export { defaultPaths };
 export const TOOLS = BUILTIN_AGENTS.map((a) => a.id);
@@ -131,7 +119,7 @@ export async function pushCalls(found, { url, token, stateFile, batchSize = 1000
       body: JSON.stringify({ calls: batch.map(([, , r]) => r) }),
     });
     if (res.status >= 300 && res.status < 400) {
-      throw new Error(`${url} answered with a redirect (${res.status}) to ${redirectTarget(res.headers.get("location"), url)}. Nothing more was sent. Save the final address with emissions-tracker setup.`);
+      throw new Error(`${url} answered with a redirect (${res.status}) to another address. Nothing more was sent. Save the final address with emissions-tracker setup.`);
     }
     if (!res.ok) throw new Error(`${url} answered ${res.status}. ${pushed} records were sent before this.`);
     const reply = await res.json().catch(() => null);

@@ -469,9 +469,14 @@ const AGENT_SETTINGS = {
   },
 };
 
-/** In a copy of settings, replaces the address `holder[key]` by its scheme, host, port and path when it has a user name, password, query or fragment. */
+/** In a copy of settings, replaces the address `holder[key]` (a key that this package writes) by its scheme, host, port and path when it has a user name, password, query or fragment. */
 function hideAddress(holder, key) {
-  if (!holder || typeof holder !== "object" || typeof holder[key] !== "string") return;
+  if (!holder || typeof holder !== "object" || !(key in holder)) return;
+  // A value that is not text (an array, an object) can hold an address with credentials, so it is not copied.
+  if (typeof holder[key] !== "string") {
+    holder[key] = "<removed>";
+    return;
+  }
   const parts = addressParts(holder[key]);
   if (parts.userInfo || parts.cut) holder[key] = parts.text ?? "<removed>";
 }
@@ -527,7 +532,8 @@ async function takeDown(entry, file, ctx, log, tool) {
     const found = entry.address(settings);
     if (!found) return nothing;
     // The value can be of any JSON type. It is shown without user info, query and fragment, which can be credentials of another service.
-    const shown = typeof found === "string" ? addressParts(found) : { text: Object.prototype.toString.call(found), userInfo: false, cut: false };
+    if (typeof found !== "string") return { message: `left alone: ${file} sends telemetry to a value that is not text, and no collector address is saved. To remove it, edit the telemetry settings in that file (docs/agents.md).` };
+    const shown = addressParts(found);
     const head = `left alone: ${file} sends telemetry to ${shown.text ?? "an address that this message does not show"}, and no collector address is saved.`;
     if (shown.cut) return { message: `${head} This message does not show the user name, password, query or fragment of that address. emissions-tracker never writes an address with a query or fragment.` };
     // A command would put the password in the shell history, so no command is given.
@@ -612,9 +618,9 @@ export async function setupMachine(opts) {
       log(`${configFile} was not changed, because removal failed for ${failed.join(", ")}.`);
     } else if (configExisted && o.tools) {
       log(`token kept in ${configFile}, because the other agents use it. Run setup --remove with no --tools to delete it.`);
-    } else if (configExisted && addressParts(config.endpoint).userInfo && o.endpoint != null && !sameAddress(o.endpoint, config.endpoint)) {
-      // The agents of the saved address were not matched by another --endpoint, and the saved token is the only way to find them again.
-      log(`${configFile} was not changed, because the saved address has a user name or password and --endpoint names another address. Run setup --remove with no --endpoint to remove the settings for the saved address.`);
+    } else if (configExisted && o.endpoint != null && (addressParts(config.endpoint).userInfo || addressParts(config.removed_endpoint).userInfo)) {
+      // A removal with --endpoint can miss the agents of the saved address, and the saved address is the only record of them. Only a removal with no --endpoint reads it as saved.
+      log(`${configFile} was not changed, because the saved address has a user name or password and --endpoint was given. Run setup --remove with no --endpoint to remove the settings for the saved address.`);
     } else if (configExisted) {
       // The address is kept as removed_endpoint, which only `setup --remove` reads, so a second removal can still find the settings.
       // An address with a user name or password is never kept, and one that an earlier version kept is deleted.

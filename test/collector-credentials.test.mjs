@@ -9,8 +9,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Readable } from "node:stream";
-import { blankCall } from "../src/ai/calls.mjs";
-import { pushCalls } from "../src/ai/collect.mjs";
 import { cli, homeEnv } from "./helpers.mjs";
 
 const bin = fileURLToPath(new URL("../bin/emissions-tracker.mjs", import.meta.url));
@@ -91,6 +89,7 @@ test("setup --remove with no saved address: another service's address is shown w
   const gone = await run(["setup", "--remove", "--tools", "claude", "--endpoint", `${U}/v1/logs`], h.env);
   assert.equal(gone.code, 0, gone.out);
   assert.match(gone.out, /claude: removed/);
+  NO_SECRET(gone.out, "removal with --endpoint");
   assert.ok(!(await readFile(h.claude, "utf8")).includes("tok-old"));
 });
 
@@ -150,7 +149,7 @@ test("an earlier install with user info: setup stops, removal clears every file,
   assert.equal(removed.code, 0, removed.out);
   assert.match(removed.out, /claude: removed/);
   assert.match(removed.out, /gemini: removed/);
-  assert.ok(!removed.out.includes("SECRET"), removed.out);
+  NO_SECRET(removed.out, "removal");
   const after = await everything(h.root);
   assert.ok(!after.includes(PW), "the password is in a file or a backup copy");
   assert.ok(!after.includes("tok-old"), "the old token is left");
@@ -167,6 +166,7 @@ test("setup --remove deletes a removed_endpoint with user info that an earlier v
   await writeFile(h.config, JSON.stringify({ removed_endpoint: U, match: "x" }));
   const r = await run(["setup", "--remove"], h.env);
   assert.equal(r.code, 0, r.out);
+  NO_SECRET(r.out, "removal");
   const config = JSON.parse(await readFile(h.config, "utf8"));
   assert.deepEqual(config, { match: "x" });
   assert.ok(!(await everything(h.root)).includes(PW));
@@ -232,42 +232,23 @@ test("push and the hook refuse an address with user info without showing it, in 
   }
 });
 
-test("a redirect shown by push names the new address without user info, query or fragment", async () => {
+test("a redirect shown by push never names the new address", async () => {
   const { dir, shell } = await pushProject();
   const target = await recorder((req, res) => res.writeHead(200).end("{}"));
   let location = "";
   const redirecting = await recorder((req, res) => res.writeHead(307, { location }).end());
   try {
-    for (const [value, shown] of [
-      [`https://u:${PW}@h/p?t=${QS}`, "https://h/p"],
-      [`//user:${PW}@h/x`, "http://h/x"],
-      [`user:${PW}@h/x`, "another address"],
-      [`http://127.0.0.1:${target.port}/ok?token=${QS}#f`, `http://127.0.0.1:${target.port}/ok`],
-    ]) {
+    for (const value of [`http:user:${PW}@h/p`, `//user:${PW}@h/x`, `https://u:${PW}@h/p?t=${QS}`, `http://127.0.0.1:${target.port}/ok?token=${QS}#f`]) {
       location = value;
       const r = await run(["push", "--match", "my-project", "--tools", "claude", "--endpoint", `http://127.0.0.1:${redirecting.port}`], { ...shell, EMISSIONS_TRACKER_TOKEN: "t" }, null, dir);
       assert.equal(r.code, 1, r.out);
-      assert.ok(r.out.includes(`answered with a redirect (307) to ${shown}. `), `${value}: ${r.out}`);
+      assert.ok(r.out.includes("answered with a redirect (307) to another address. Nothing more was sent."), `${value}: ${r.out}`);
       NO_SECRET(r.out, value);
-      assert.ok(!r.out.includes("token=") && !r.out.includes("#f"), r.out);
     }
     assert.deepEqual(target.seen, []);
   } finally {
     await redirecting.close();
     await target.close();
-  }
-});
-
-test("a redirect to an address that is not HTTP is shown as another address", async () => {
-  const redirecting = await recorder((req, res) => res.writeHead(302, { location: `javascript:user:${PW}@x` }).end());
-  const stateFile = join(await mkdtemp(join(tmpdir(), "et-cred-redirect-")), "pushed.json");
-  const row = { ...blankCall(), id: "x1", request_id: "r1", ts: "2026-03-01T00:00:00Z", model: "m1", tool: "claude-code", source: "claude-code", session: "s1", input: 1, output: 1 };
-  try {
-    const message = await pushCalls(new Map([["x1", row]]), { url: `http://127.0.0.1:${redirecting.port}/v1/calls`, token: "t", stateFile }).then(() => "", (err) => err.message);
-    assert.match(message, /answered with a redirect \(302\) to another address\./);
-    assert.ok(!message.includes("SECRET"), message);
-  } finally {
-    await redirecting.close();
   }
 });
 
@@ -323,12 +304,13 @@ test("setup --remove shows no secret and no command for these values of another 
   }
 });
 
-test("an @ in the path is not user info: setup saves it, and the printed command removes it", async () => {
+test("an @ in the path is not user info: setup checks and saves it, and the printed command removes it", async () => {
   const h = await home();
   const server = await recorder((req, res) => res.writeHead(200).end("{}"));
   try {
-    const ok = await setup(["--endpoint", `http://127.0.0.1:${server.port}/a@b`, "--no-check", "--tools", "claude"], h.env);
+    const ok = await setup(["--endpoint", `http://127.0.0.1:${server.port}/a@b`, "--tools", "claude"], h.env);
     assert.equal(ok.code, 0, ok.out);
+    assert.ok(server.seen.includes("/a@b/v1/logs"), JSON.stringify(server.seen));
     assert.equal(JSON.parse(await readFile(h.config, "utf8")).endpoint, `http://127.0.0.1:${server.port}/a@b`);
   } finally {
     await server.close();
@@ -355,8 +337,14 @@ test("--force over another service: backup copies drop its user info and query, 
     NO_SECRET(r.out, "setup");
     assert.ok(r.out.includes("the user name, password, query and fragment of the earlier address are not in the backup copy"), r.out);
     const text = await everything(h.root);
-    NO_SECRET(text.replace(/tok-[\w-]*/g, ""), "files and backups");
-    assert.ok(text.includes("https://other.example/v1/logs"), "the backup keeps scheme, host and path");
+    for (const bad of ["SECRET", "p@w"]) assert.ok(!text.includes(bad), `a file has ${bad}`);
+    const copies = [...text.matchAll(/== (\S+\.bak-\S+)\n([\s\S]*?)(?=\n== |$)/g)];
+    assert.equal(copies.length, 2, "one backup copy for each agent");
+    for (const [, name, body] of copies) {
+      assert.ok(body.includes('"<removed>"') || body.includes("Bearer <removed>"), `${name}: the header is not hidden`);
+      assert.ok(!body.includes("tok-"), `${name}: a token is in the copy`);
+      assert.ok(body.includes("https://other.example/v1/logs") || body.includes('"https://other.example/v1/logs"'), `${name}: the address is not kept without its parts`);
+    }
   } finally {
     await server.close();
   }
@@ -372,25 +360,84 @@ test("a full removal keeps no address when the saved address has user info, and 
   const geminiBefore = await readFile(h.gemini, "utf8");
   const first = await run(["setup", "--remove"], h.env);
   assert.equal(first.code, 0, first.out);
+  NO_SECRET(first.out, "first removal");
   const config = JSON.parse(await readFile(h.config, "utf8"));
   assert.ok(!("endpoint" in config) && !("removed_endpoint" in config) && !("token" in config), JSON.stringify(config));
   const second = await run(["setup", "--remove"], h.env);
   assert.equal(second.code, 0, second.out);
+  NO_SECRET(second.out, "second removal");
   assert.equal(await readFile(h.gemini, "utf8"), geminiBefore, "another service's setting changed");
   NO_SECRET(await everything(h.root), "files");
 });
 
-test("a removal with another --endpoint leaves config.json alone when the saved address has user info", async () => {
+const GUARD = "was not changed, because the saved address has a user name or password and --endpoint was given. Run setup --remove with no --endpoint to remove the settings for the saved address.";
+
+/** Removal with --endpoint while the saved address has user info: config.json stays, and a plain removal then clears everything. */
+async function guarded(h, endpoints) {
+  const configBefore = await readFile(h.config, "utf8");
+  for (const endpoint of endpoints) {
+    const r = await run(["setup", "--remove", "--endpoint", endpoint], h.env);
+    assert.equal(r.code, 0, `${endpoint}: ${r.out}`);
+    assert.ok(r.out.includes(GUARD), `${endpoint}: ${r.out}`);
+    NO_SECRET(r.out, endpoint);
+    assert.equal(await readFile(h.config, "utf8"), configBefore, `${endpoint}: config.json changed`);
+  }
+  const plain = await run(["setup", "--remove"], h.env);
+  assert.equal(plain.code, 0, plain.out);
+  NO_SECRET(plain.out, "plain removal");
+  return plain.out;
+}
+
+test("a removal with --endpoint leaves config.json alone while the saved address has user info", async () => {
   const h = await home();
   await install(h, { saved: U, claude: `${U}/v1/logs`, gemini: U });
-  const configBefore = await readFile(h.config, "utf8");
-  const first = await run(["setup", "--remove", "--endpoint", "http://127.0.0.1:9/other"], h.env);
-  assert.equal(first.code, 0, first.out);
-  assert.ok(first.out.includes("was not changed, because the saved address has a user name or password and --endpoint names another address. Run setup --remove with no --endpoint to remove the settings for the saved address."), first.out);
-  NO_SECRET(first.out, "first");
-  assert.equal(await readFile(h.config, "utf8"), configBefore);
-  const second = await run(["setup", "--remove"], h.env);
-  assert.equal(second.code, 0, second.out);
-  assert.match(second.out, /claude: removed/);
-  assert.ok(!(await everything(h.root)).includes("tok-old"));
+  const out = await guarded(h, ["http://127.0.0.1:9/other", "http://127.0.0.1:9/another"]);
+  assert.match(out, /claude: removed/);
+  assert.match(out, /gemini: removed/);
+  const text = await everything(h.root);
+  assert.ok(!text.includes("tok-old"), "the old token is left");
+  NO_SECRET(JSON.stringify(JSON.parse(await readFile(h.config, "utf8"))), "config.json");
+});
+
+test("a saved address that ends in /v1/logs with user info is cleared by a plain removal after guarded ones", async () => {
+  const h = await home();
+  await install(h, { saved: `${U}/v1/logs`, claude: `${U}/v1/logs/v1/logs`, gemini: `${U}/v1/logs` });
+  const out = await guarded(h, [`${U}/v1/logs`, "http://127.0.0.1:9/other"]);
+  assert.match(out, /claude: removed/);
+  assert.match(out, /gemini: removed/);
+  assert.ok(!(await everything(h.root)).includes("tok-old"), "the old token is left");
+  NO_SECRET(await readFile(h.config, "utf8"), "config.json");
+});
+
+test("a removed_endpoint with user info alone also keeps config.json while --endpoint is given", async () => {
+  const h = await home();
+  await mkdir(h.env.EMISSIONS_TRACKER_HOME, { recursive: true });
+  await writeFile(h.config, JSON.stringify({ removed_endpoint: U, match: "x" }));
+  await writeFile(h.claude, JSON.stringify({ env: { OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: `${U}/v1/logs`, OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Bearer tok-old" } }));
+  await writeFile(h.gemini, JSON.stringify({ telemetry: { enabled: true, otlpEndpoint: U, otlpHeaders: { Authorization: "Bearer tok-old" } } }));
+  const out = await guarded(h, ["http://127.0.0.1:9/other", "http://127.0.0.1:9/another"]);
+  assert.match(out, /claude: removed/);
+  assert.match(out, /gemini: removed/);
+  assert.ok(!(await everything(h.root)).includes("tok-old"), "the old token is left");
+  NO_SECRET(await readFile(h.config, "utf8"), "config.json");
+});
+
+test("--force over a value that is not text: backup copies show <removed> and no secret", async () => {
+  const h = await home();
+  await writeFile(h.claude, JSON.stringify({ env: { OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: [`https://u:${PW}@other.example/v1/logs`], OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Bearer tok-x" } }));
+  await writeFile(h.gemini, JSON.stringify({ telemetry: { otlpEndpoint: { url: `https://u:${PW}@other.example/g?k=${QS}` }, otlpHeaders: { Authorization: "Bearer tok-x" } } }));
+  const server = await recorder((req, res) => res.writeHead(200).end("{}"));
+  try {
+    const r = await setup(["--endpoint", `http://127.0.0.1:${server.port}/p`, "--no-check", "--force", "--tools", "claude,gemini"], h.env);
+    assert.equal(r.code, 0, r.out);
+    NO_SECRET(r.out, "setup");
+    const copies = [...(await everything(h.root)).matchAll(/== (\S+\.bak-\S+)\n([\s\S]*?)(?=\n== |$)/g)];
+    assert.equal(copies.length, 2);
+    for (const [, name, body] of copies) {
+      assert.ok(!body.includes("SECRET") && !body.includes("tok-x"), `${name}: a secret is in the copy`);
+      assert.ok(body.includes('"<removed>"'), `${name}: no <removed>`);
+    }
+  } finally {
+    await server.close();
+  }
 });
