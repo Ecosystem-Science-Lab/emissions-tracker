@@ -925,7 +925,7 @@ test("command line: report prints the note of an entries file where every date i
   assert.ok(out.includes("No emissions recorded up to 2026-12-13."), out.join("\n"));
 });
 
-test("report: a sum that ends in 5 rounds up although binary arithmetic gives 4999999", async () => {
+test("report: a sum that ends in 5 rounds up in spite of binary arithmetic error", async () => {
   const { text, pub } = await negativeReport([
     { date: "2026-03-01", category: "Hotel", kg_co2e: 0.1 },
     { date: "2026-04-01", category: "Hotel", kg_co2e: 99.85 },
