@@ -2,7 +2,9 @@
 //
 // Options: file (default "data/other.json"), keyPrefix (default none).
 import { otherByMonth } from "../other.mjs";
+import { monthOf } from "../util/dates.mjs";
 import { readJson } from "../util/files.mjs";
+import { MISSING, missingFileNote, undatedNote } from "./file-notes.mjs";
 
 /** A report key from a category name: "Hotel nights" -> "hotel_nights". */
 export const keyOf = (category) => String(category).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 50) || "other";
@@ -11,11 +13,18 @@ export default {
   name: "entries",
   options: ["file", "keyPrefix"],
   async load({ options, resolve, today }) {
-    const doc = await readJson(resolve(options.file ?? "data/other.json"), { missing: { entries: [] } });
-    return Object.entries(otherByMonth(doc, today)).map(([category, months]) => ({
+    const file = resolve(options.file ?? "data/other.json");
+    const read = await readJson(file, { missing: MISSING });
+    const doc = read === MISSING || read === null ? { entries: [] } : read;
+    const undated = (doc.entries ?? []).filter((e) => monthOf(String(e.date ?? "")) === null).length;
+    const notes = [read === MISSING && options.file ? missingFileNote(options.file, file) : null, undatedNote("undated_entries", undated, ["entry", "entries"], options.file ?? "data/other.json", file)].filter(Boolean);
+    const lines = Object.entries(otherByMonth(doc, today)).map(([category, months]) => ({
       key: `${options.keyPrefix ?? ""}${keyOf(category)}`,
       label: category,
       months,
     }));
+    // A line with no key holds the notes only. It does not enter the series, the text, the JSON or the page.
+    if (notes.length) lines.push({ label: "Other entries", notes });
+    return lines;
   },
 };

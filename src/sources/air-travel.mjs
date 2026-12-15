@@ -3,13 +3,19 @@
 // Options: file (default "data/travel.json"), flightFactors, airports (copies of the factor
 //          files), label, key.
 import { loadFlightFactors, summarizeTravel, travelByMonth } from "../travel/flights.mjs";
+import { dayOf } from "../util/dates.mjs";
 import { readJson } from "../util/files.mjs";
+import { MISSING, missingFileNote, undatedNote } from "./file-notes.mjs";
 
 export default {
   name: "air-travel",
   options: ["file", "flightFactors", "airports"],
   async load({ options, resolve, today }) {
-    const travel = await readJson(resolve(options.file ?? "data/travel.json"), { missing: { trips: [] } });
+    const file = resolve(options.file ?? "data/travel.json");
+    const read = await readJson(file, { missing: MISSING });
+    const travel = read === MISSING || read === null ? { trips: [] } : read;
+    const undated = (travel.trips ?? []).flatMap((trip) => trip.legs ?? []).filter((leg) => dayOf(String(leg.date)) === null).length;
+    const notes = [read === MISSING && options.file ? missingFileNote(options.file, file) : null, undatedNote("undated_legs", undated, ["flight leg", "flight legs"], options.file ?? "data/travel.json", file)].filter(Boolean);
     const factors = await loadFlightFactors({ flightFactors: resolve(options.flightFactors), airports: resolve(options.airports) });
     return [
       {
@@ -18,6 +24,7 @@ export default {
         months: travelByMonth(travel, factors, today),
         factors: { flights: factors.version },
         details: summarizeTravel(travel, factors, today),
+        notes,
       },
     ];
   },

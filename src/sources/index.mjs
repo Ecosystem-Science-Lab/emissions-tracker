@@ -24,6 +24,8 @@
 //   factors   optional, PUBLISHED: { name: version } of the factor sets used
 //   details   optional, kept private: anything useful to the owner (never published)
 //   notes     optional, kept private: [{ code, text, count?, file? }], one full sentence each, printed by `report`
+// A module can also return a notes-only line, { label?, notes }, with no key, months, info, factors or
+// details. Use it for a note that belongs to no report line (for example, a file with no usable rows).
 //
 // See docs/extending.md.
 import { pathToFileURL } from "node:url";
@@ -86,7 +88,13 @@ export async function loadSources(cfg, { today }) {
     const ctx = { options, today, config: cfg, resolve: resolverFor(cfg) };
     for (const line of (await mod.load(ctx)) ?? []) {
       const where = `source "${mod.name ?? spec.module ?? spec}"`;
-      if (!KEY.test(String(line.key))) throw new Error(`${where} returned an invalid key "${line.key}". A key has 1 to 60 letters, digits, hyphens or underscores.`);
+      if (line.key == null && Array.isArray(line.notes) && ["months", "info", "factors", "details"].every((f) => line[f] == null)) {
+        if (!line.notes.every((x) => x && typeof x.code === "string" && typeof x.text === "string")) throw new Error(`${where}: each note needs a "code" and a "text" (docs/extending.md)`);
+        lines.push({ key: null, label: line.label ?? null, months: {}, notes: line.notes });
+        continue;
+      }
+      if (typeof line.key !== "string") throw new Error(`${where} returned an invalid key: the value ${String(line.key)} is of type ${line.key === null ? "null" : typeof line.key}, and a key must be text.`);
+      if (!KEY.test(line.key)) throw new Error(`${where} returned an invalid key "${line.key}". A key has 1 to 60 letters, digits, hyphens or underscores.`);
       if (line.key === "__proto__") throw new Error(`${where} returned the key "__proto__", which is a reserved name`);
       if (seen.has(line.key)) throw new Error(`${where} returned the key "${line.key}", which another source already uses`);
       for (const [m, r] of Object.entries(line.months ?? {})) {

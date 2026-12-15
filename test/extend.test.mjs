@@ -52,6 +52,7 @@ test("custom sources: by path, as an object, and with checks on what they return
 
   const bad = (line) => loadSources({ sources: [{ name: "bad", load: () => [line] }] }, { today: "2026-12-13" });
   await assert.rejects(bad({ key: "has space", months: {} }), /invalid key/);
+  await assert.rejects(bad({ key: 2026, months: {} }), /invalid key: the value 2026 is of type number, and a key must be text/);
   await assert.rejects(bad({ key: "k", months: { "2026-1": { low: 1, central: 1, high: 1 } } }), /month/);
   await assert.rejects(bad({ key: "k", months: { "2026-01": { central: 1 } } }), /must have numbers for low, central and high/);
   await assert.rejects(loadSources({ sources: [inline, inline] }, { today: "2026-12-13" }), /already uses/);
@@ -88,6 +89,35 @@ test("custom sources: notes are collected by buildReport, printed by report and 
   assert.ok((await cli(argv, { env, cwd: dir })).out.includes(note.text));
   assert.ok((await cli([...argv, "--html", join(dir, "r.html")], { env, cwd: dir })).out.includes(note.text));
   assert.ok(!(await cli([...argv, "--json", "-"], { env, cwd: dir })).out.join("\n").includes("survey"), "no note in JSON on standard output");
+});
+
+test("custom sources: a line with no key or a key that is not text stops the report, unless it only has notes", async () => {
+  const dir = await tmp();
+  // The fixture modules are fixed text.
+  await writeFile(join(dir, "nokey.mjs"), `export default {
+  name: "nokey",
+  load: () => [{ months: { "2026-01": { low: 9, central: 9, high: 9 } } }],
+};
+`);
+  await writeFile(join(dir, "nullkey.mjs"), `export default {
+  name: "nullkey",
+  load: () => [{ key: null, months: { "2026-01": { low: 9, central: 9, high: 9 } } }],
+};
+`);
+  const env = homeEnv(join(dir, "home"));
+  for (const file of ["nokey.mjs", "nullkey.mjs"]) {
+    await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: `./${file}` }] }));
+    await assert.rejects(cli(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-14"], { env, cwd: dir }), /invalid key/, file);
+  }
+});
+
+test("custom sources: notes with the same code and file print once only when the text is the same too", async () => {
+  const month = { "2026-01": { low: 1, central: 1, high: 1 } };
+  const note = (text) => ({ code: "odd_rows", file: "/data/a.csv", text });
+  const same = note("The report leaves out 1 row in a.csv.");
+  const source = { name: "twice", load: () => [{ key: "a", months: month, notes: [same, note("The report leaves out 2 rows in a.csv."), { ...same }] }, { key: "b", months: month, notes: [{ ...same }] }] };
+  const r = await buildReport({ sources: [source] }, { today: "2026-12-14" });
+  assert.deepEqual(r.notes.map((n) => n.text), ["The report leaves out 1 row in a.csv.", "The report leaves out 2 rows in a.csv."]);
 });
 
 test("custom agents: loaded by path and gathered alongside the built-in ones", async () => {

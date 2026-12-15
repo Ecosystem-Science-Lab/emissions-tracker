@@ -30,7 +30,7 @@ The file is optional. It goes in the folder you run `emissions-tracker` from, or
 | `agents` | none | Extra agent modules for `collect` and `push`, as paths or package names. The built-in agents always run |
 | `collector` | none | `{ "endpoint": "https://example.org/ai-use" }`: where `push` and the cloud hook send calls. Never put the token here ([cloud.md](cloud.md)). The token that `setup` saved is sent only when this address is the saved endpoint |
 
-A missing data file counts as empty. A file that exists and cannot be read (for example, because of its permissions) stops the command with the system error. A settings file or a data file that exists and is not valid JSON stops the command with an error that names the file and gives the line and column of the first error.
+A data file that does not exist counts as empty. When a source gives the file with `file`, `report` prints a note that names the file. A default path that does not exist gives no note. A file that exists and cannot be read (for example, because of its permissions) stops the command with the system error. A settings file or a data file that exists and is not valid JSON stops the command with an error that names the file and gives the line and column of the first error.
 
 ## Sources
 
@@ -60,7 +60,7 @@ Each entry in `sources` has a `module` and that module's options. `module` is a 
 | `kg_co2e_per_unit` | Number or `{ "low", "central", "high" }`. A JSON entry can give its own |
 | `factor_name`, `factor_version` | Published with the report's factor versions |
 
-A date is a real calendar day `YYYY-MM-DD`. An entry can also give a month, `YYYY-MM`. The report leaves out an entry with any other date, for example `2026-02-30`.
+A date is a real calendar day `YYYY-MM-DD`. An entry can also give a month, `YYYY-MM`. The report leaves out an entry with any other date, for example `2026-02-30`. `report` prints a note with the number of entries that it leaves out in each file.
 
 When `sources` is left out, the report uses `ai-use`, `air-travel` and `entries` with their default paths.
 
@@ -117,7 +117,7 @@ Token fields follow one convention for every tool: `input` is fresh input, and `
 ```
 
 - Add one entry per trip after the trip is taken. One leg per flight, with its own date.
-- A date is a real calendar day `YYYY-MM-DD`. The report leaves out a leg with any other date, for example `2026-02-30`.
+- A date is a real calendar day `YYYY-MM-DD`. The report leaves out a leg with any other date, for example `2026-02-30`. `report` prints a note with the number of flight legs that it leaves out in each file.
 - `from` and `to` are IATA codes from `factors/airports.json` or from `airports` in this file. A leg can give `distance_km` instead.
 - `cabin` is `economy` (default), `premium_economy`, `business` or `first`.
 - `travellers` multiplies every leg of the trip.
@@ -134,6 +134,6 @@ Token fields follow one convention for every tool: `input` is fresh input, and `
 }
 ```
 
-A date is a real calendar day `YYYY-MM-DD`. An entry can also give a month, `YYYY-MM`. The report leaves out an entry with any other date.
+A date is a real calendar day `YYYY-MM-DD`. An entry can also give a month, `YYYY-MM`. The report leaves out an entry with any other date. `report` prints a note with the number of entries that it leaves out in each file.
 
 See [method-other.md](method-other.md).
