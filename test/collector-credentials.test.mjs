@@ -106,8 +106,8 @@ test("setup: an address with a user name or password is refused, and nothing is 
   assert.equal(ok.code, 0, ok.out);
   const before = await everything(h.root);
   try {
-    for (const info of [`user:${PW}@`, "user@", `:${PW}@`]) {
-      const address = `http://${info}${base}`;
+    for (const [prefix, info] of [["http://", `user:${PW}@`], ["http://", "user@"], ["http://", `:${PW}@`], ["http://\\/", `user:${PW}@`], ["http://\\\\", `user:${PW}@`]]) {
+      const address = `${prefix}${info}${base}`;
       for (const extra of [[], ["--no-check"], ["--no-check", "--force"]]) {
         const r = await setup(["--endpoint", address, "--tools", "claude,gemini", ...extra], h.env);
         const label = `${address} ${extra}`;
@@ -231,5 +231,18 @@ test("a redirect error shows the new address without user info, query or fragmen
   } finally {
     await redirecting.close();
     await target.close();
+  }
+});
+
+test("a redirect to an address that is not HTTP is shown as another address", async () => {
+  const redirecting = await recorder((req, res) => res.writeHead(302, { location: `javascript:user:${PW}@x` }).end());
+  const stateFile = join(await mkdtemp(join(tmpdir(), "et-cred-redirect-")), "pushed.json");
+  const row = { ...blankCall(), id: "x1", request_id: "r1", ts: "2026-03-01T00:00:00Z", model: "m1", tool: "claude-code", source: "claude-code", session: "s1", input: 1, output: 1 };
+  try {
+    const message = await pushCalls(new Map([["x1", row]]), { url: `http://127.0.0.1:${redirecting.port}/v1/calls`, token: "t", stateFile }).then(() => "", (err) => err.message);
+    assert.match(message, /answered with a redirect \(302\) to another address\./);
+    assert.ok(!message.includes("SECRET"), message);
+  } finally {
+    await redirecting.close();
   }
 });

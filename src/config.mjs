@@ -44,8 +44,11 @@ function parseCollector(url) {
   let valid = /^https?:\/\/[^/]+/i.test(base);
   if (valid) {
     try {
-      new URL(base);
-    } catch {
+      // The pattern above misses forms that the URL parser reads as user info, such as https:\/user:pw@host. The parsed fields catch them.
+      const parsed = new URL(base);
+      if (parsed.username || parsed.password) throw new Error(USER_INFO);
+    } catch (err) {
+      if (err.message === USER_INFO) throw err;
       valid = false;
     }
   }
@@ -63,7 +66,7 @@ const SLASH_BEFORE_SUFFIX = "Not a collector URL. Remove the slash before /v1/lo
 export function shownAddress(value) {
   if (typeof value !== "string") return { text: "a value that is not text", userInfo: false, cut: false };
   const cut = value.replace(/[?#][\s\S]*$/, "");
-  const text = /^[^:/?#]+:\/\//.test(cut) ? cut.replace(/^([^:/?#]+:\/\/)[^/\\]*@/, "$1") : cut.replace(/^[^/\\@]*@/, "");
+  const text = /^[^:/?#]+:\/\//.test(cut) ? cut.replace(/^([^:/?#]+:\/\/)[^/\\]*@/, "$1") : cut.replace(/^([/\\]*)[^/\\]*@/, "$1");
   return { text, userInfo: text !== cut, cut: cut !== value };
 }
 

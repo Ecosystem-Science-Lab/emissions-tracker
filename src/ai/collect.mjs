@@ -13,6 +13,7 @@ function redirectTarget(location, base) {
   if (!location) return "another address";
   try {
     const u = new URL(location, base);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return "another address";
     return `${u.protocol}//${u.host}${u.pathname}`;
   } catch {
     return "another address";
