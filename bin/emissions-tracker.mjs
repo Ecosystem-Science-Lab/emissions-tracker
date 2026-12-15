@@ -176,7 +176,7 @@ function collectDir(project) {
   try {
     dir = aiUseDir(options, resolve);
   } catch {
-    throw new Error(`The "ai-use" source in ${where} has "dir": ${JSON.stringify(options.dir)}. "dir" must be the path of a folder, as text.`);
+    throw new Error(`The first "ai-use" source in ${where} has "dir": ${JSON.stringify(options.dir)}. "dir" must be the path of a folder, as text.`);
   }
   if (!dir) throw new Error(`The first "ai-use" source in ${where} has "dir": ${JSON.stringify(options.dir)}, so it reads no folder and collect has no folder to write to. Give --dir <path>, or give that source a folder in "dir".`);
   return dir;
