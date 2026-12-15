@@ -319,6 +319,70 @@ test("Antigravity: collect applies --match to the recorded folder and still coun
   assert.ok(!JSON.stringify(rows).includes("/home/dev"), "the folder is not written to the AI use file");
 });
 
+test("collect --dir: one line says when no ai-use source of the settings reads the folder", async () => {
+  const root = await mkdtemp(join(tmpdir(), "el-unread-"));
+  const env = homeEnv(root);
+  const machine = join(root, ".emissions-tracker");
+  await mkdir(machine, { recursive: true });
+  const line = { ts: "2026-12-01T10:00:00.000Z", conversation: "c0", model: "Gemini 3.1 Pro (High)", input: 50, cache_write: 0, cache_read: 0, output: 5 };
+  await writeFile(join(machine, "antigravity.jsonl"), JSON.stringify(line) + "\n");
+  let n = 0;
+  // Each case has its own project folder with its own settings file (or none), and runs `collect` from `cwd` inside it.
+  const run = async (sources, argv, cwd = ".") => {
+    const project = join(root, `project${++n}`);
+    await mkdir(join(project, "sub"), { recursive: true });
+    // `sources` is a list, null for no settings file, or "default" for a settings file with no "sources" key.
+    if (sources) await writeFile(join(project, "emissions-tracker.json"), JSON.stringify(sources === "default" ? {} : { sources }));
+    const cfg = sources ? ["--config", join(project, "emissions-tracker.json")] : [];
+    const { out } = await cli(["collect", "--match", "x", "--tools", "antigravity", "--label", `l${n}`, ...cfg, ...argv], { env, cwd: join(project, cwd) });
+    return { project, notes: out.filter((l) => l.includes('"ai-use" source')), out };
+  };
+  const ai = (dir) => ({ module: "ai-use", dir });
+  const elsewhere = join(root, "elsewhere");
+
+  const other = await run([ai("data/ai-use")], ["--dir", elsewhere]);
+  assert.equal(other.notes.length, 1);
+  assert.ok(other.notes[0].includes(elsewhere) && other.notes[0].includes(join(other.project, "data", "ai-use")));
+
+  const same = await run([ai("data/ai-use")], ["--dir", "../data/ai-use/"], "sub");
+  assert.deepEqual(same.notes, [], "a final slash and .. resolve to the folder that the source reads");
+
+  const quiet = await run([ai("data/ai-use")], ["--dir", join(root, "elsewhere-quiet"), "--quiet"]);
+  assert.deepEqual(quiet.out, []);
+
+  const none = await run(null, ["--dir", join(root, "elsewhere2")]);
+  assert.equal(none.notes.length, 1);
+  assert.ok(none.notes[0].includes(join(root, "elsewhere2")) && none.notes[0].includes("There is no emissions-tracker.json"));
+
+  const second = await run([{ ...ai(false), key: "a" }, { ...ai("b"), key: "b" }], ["--dir", "b"]);
+  assert.deepEqual(second.notes, [], "a source with dir false is skipped; the next source reads b");
+  const counted = await cli(["report", "--config", join(second.project, "emissions-tracker.json"), "--today", "2026-12-13", "--json", "-"], { env, cwd: second.project });
+  assert.equal(JSON.parse(counted.out.join("\n")).info.b.model_requests, 1, "report counts the request in b");
+
+  const mixed = await run([{ ...ai(true), key: "a" }, { ...ai("b"), key: "b" }], ["--dir", join(root, "elsewhere3")]);
+  assert.equal(mixed.notes.length, 1, "a source with a bad dir does not stop the check of the next source");
+  assert.ok(mixed.notes[0].includes(join(mixed.project, "b")));
+
+  const defaults = await run("default", ["--dir", join(root, "elsewhere4")]);
+  assert.equal(defaults.notes.length, 1);
+  assert.ok(defaults.notes[0].includes("the default sources") && defaults.notes[0].includes(join(defaults.project, "data", "ai-use")));
+
+  const bad = await run([ai(true)], ["--dir", "out"]);
+  assert.equal(bad.notes.length, 1, "a dir that is not text counts as no folder; collect gives the note and no error");
+  assert.equal((await readdir(join(bad.project, "out", "requests"))).length, 1, "the file is written");
+
+  const empty = await run([ai("")], ["--dir", "."]);
+  assert.equal(empty.notes.length, 1, "a source with an empty dir reads no folder");
+  assert.ok(empty.notes[0].includes(empty.project) && empty.notes[0].includes("none of them reads a folder"));
+
+  const text = await run(["ai-use"], ["--dir", "data/ai-use"]);
+  assert.deepEqual(text.notes, [], "the text form of a source reads data/ai-use");
+
+  const missing = await run([{ module: "entries", file: "x.json" }], ["--dir", "out"]);
+  assert.equal(missing.notes.length, 1);
+  assert.ok(missing.notes[0].includes("The settings list no"));
+});
+
 test("push: rows are checked and reduced to the stored fields", () => {
   const ok = { id: "codex-resp:r1", model: "gpt-5.4", tool: "codex", ts: "2026-12-09T10:00:00.000Z", session: "s", input: 3003, cache_read: 6000, output: 300, keyless: true, cwd: "/home/dev/secret", prompt: "x" };
   const c = cleanPushedCall(ok);

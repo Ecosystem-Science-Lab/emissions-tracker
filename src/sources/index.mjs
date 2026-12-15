@@ -73,6 +73,9 @@ export function checkOptions(mod, options, name) {
   if (unknown.length) throw new Error(`source "${name}" does not accept the option "${unknown[0]}". It accepts: key, label, ${mod.options.join(", ")}`);
 }
 
+/** The path resolver that sources get as `ctx.resolve`: against the settings folder; null for an empty path. */
+export const resolverFor = (cfg) => (p) => (p ? resolvePath(cfg.baseDir ?? process.cwd(), p) : null);
+
 /** Run every source of a project and return its report lines, checked. */
 export async function loadSources(cfg, { today }) {
   const specs = cfg.sources ?? DEFAULT_SOURCES;
@@ -82,7 +85,7 @@ export async function loadSources(cfg, { today }) {
     const mod = await resolveSource(spec, cfg.baseDir ?? process.cwd());
     const options = typeof spec === "object" && typeof spec.load !== "function" ? Object.fromEntries(Object.entries(spec).filter(([k]) => k !== "module")) : {};
     checkOptions(mod, options, mod.name ?? spec.module);
-    const ctx = { options, today, config: cfg, resolve: (p) => (p ? resolvePath(cfg.baseDir ?? process.cwd(), p) : null) };
+    const ctx = { options, today, config: cfg, resolve: resolverFor(cfg) };
     for (const line of (await mod.load(ctx)) ?? []) {
       const where = `source "${mod.name ?? spec.module ?? spec}"`;
       if (line.key == null && Array.isArray(line.notes) && ["months", "info", "factors", "details"].every((f) => line[f] == null)) {
