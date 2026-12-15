@@ -52,7 +52,7 @@ const pub = publicReport(await buildReport(await loadProjectConfig()));
 // pub.sources, pub.labels, pub.totals, pub.years, pub.months, pub.equivalents, pub.info, pub.factors
 ```
 
-Pass only `publicReport` output to a browser. `buildReport` also returns each source's `notes` (a note can hold a file path) and `details`, which contain the full AI summary (including hourly totals) and the trip lines.
+Pass only `publicReport` output to a browser. `buildReport` also returns each source's `notes` (a note can hold a file path; `source` is null for a note from a line with no key) and `details`, which contain the full AI summary (including hourly totals) and the trip lines.
 
 **Sources in code.** A source can be an object instead of a module path, which suits a report built inside an app:
 

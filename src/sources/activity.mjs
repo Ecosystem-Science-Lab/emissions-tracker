@@ -11,7 +11,7 @@
 //   factor_name, factor_version   published with the report (e.g. "EPA car 2026", "2026-08")
 import { dayOf, monthOf } from "../util/dates.mjs";
 import { readJson, readTextIfExists } from "../util/files.mjs";
-import { missingFileNote, undatedNote } from "./file-notes.mjs";
+import { MISSING, missingFileNote, undatedNote } from "./file-notes.mjs";
 
 const range = (v) =>
   typeof v === "number" && Number.isFinite(v)
@@ -20,14 +20,14 @@ const range = (v) =>
       ? { low: v.low, central: v.central, high: v.high }
       : null;
 
-/** Rows from a JSON file or a CSV file with a header row, or null when the file does not exist. */
+/** Rows from a JSON file or a CSV file with a header row, or MISSING when the file does not exist. */
 export async function readActivity(file) {
   if (!file.toLowerCase().endsWith(".csv")) {
-    const doc = await readJson(file, { missing: null });
-    return doc === null ? null : Array.isArray(doc) ? doc : (doc.entries ?? []);
+    const doc = await readJson(file, { missing: MISSING });
+    return doc === MISSING ? MISSING : Array.isArray(doc) ? doc : (doc?.entries ?? []);
   }
   const text = await readTextIfExists(file);
-  if (text === null) return null;
+  if (text === null) return MISSING;
   const [head, ...lines] = text.split(/\r?\n/).filter((l) => l.trim());
   const cols = (head ?? "").split(",").map((c) => c.trim().toLowerCase());
   return lines.map((l) => {
@@ -47,7 +47,7 @@ export default {
     const file = resolve(options.file);
     const rows = await readActivity(file);
     let undated = 0;
-    for (const e of rows ?? []) {
+    for (const e of rows === MISSING ? [] : rows) {
       const date = String(e.date ?? "");
       const day = dayOf(date);
       const m = monthOf(date);
@@ -64,7 +64,7 @@ export default {
         key: options.key,
         label: options.label ?? options.key,
         months,
-        notes: [rows === null ? missingFileNote(options.file, file) : null, undatedNote("undated_entries", undated, ["entry", "entries"], options.file, file)].filter(Boolean),
+        notes: [rows === MISSING ? missingFileNote(options.file, file) : null, undatedNote("undated_entries", undated, ["entry", "entries"], options.file, file)].filter(Boolean),
         factors: options.factor_name ? { [options.factor_name]: String(options.factor_version ?? "") } : undefined,
       },
     ];

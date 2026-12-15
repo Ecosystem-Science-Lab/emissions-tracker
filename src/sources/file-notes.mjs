@@ -1,6 +1,9 @@
 // The notes that the file sources (air-travel, entries, activity) share.
 import { n } from "../report/text.mjs";
 
+/** What a reader returns for a file that does not exist. A file that holds JSON null is empty, not missing. */
+export const MISSING = Symbol("missing");
+
 /** The note for a data file that the settings name and that does not exist. `shown` is the path as written. */
 export const missingFileNote = (shown, file) => ({
   code: "missing_file",

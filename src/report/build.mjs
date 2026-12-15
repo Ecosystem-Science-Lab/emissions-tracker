@@ -3,13 +3,27 @@ import { monthlySeries, shownFigures } from "./series.mjs";
 import { equivalents } from "./equivalents.mjs";
 import { loadSources } from "../sources/index.mjs";
 
+/** The notes with only the first one for each pair of code and file (two sources can read one file). */
+function oneNotePerFile(notes) {
+  const seen = new Set();
+  return notes.filter((note) => {
+    if (!note.file) return true;
+    const id = `${note.code}\n${note.file}`;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
 /**
  * The report data for a project (settings from loadProjectConfig). `today` ("YYYY-MM-DD")
  * leaves out anything dated after it. The result includes each source's private `details`
  * (for AI use, the full summary with hourly totals) and the `notes` of every source: pass only publicReport(...) to a browser.
  */
 export async function buildReport(cfg, { today = new Date().toISOString().slice(0, 10) } = {}) {
-  const lines = await loadSources(cfg, { today });
+  const allLines = await loadSources(cfg, { today });
+  // A notes-only line has no key. It only gives notes.
+  const lines = allLines.filter((l) => l.key !== null);
   // A source with nothing recorded is left out of the series.
   const recorded = lines.filter((l) => Object.values(l.months).some((r) => r.central > 0));
   const series = monthlySeries(Object.fromEntries(recorded.map((l) => [l.key, l.months])), today.slice(0, 7));
@@ -23,7 +37,7 @@ export async function buildReport(cfg, { today = new Date().toISOString().slice(
     info: Object.fromEntries(lines.filter((l) => l.info).map((l) => [l.key, l.info])),
     factors: Object.assign({}, ...lines.map((l) => l.factors ?? {})),
     details: Object.fromEntries(lines.filter((l) => l.details).map((l) => [l.key, l.details])),
-    notes: lines.flatMap((l) => l.notes.map((note) => ({ ...note, source: l.key, label: l.label }))),
+    notes: oneNotePerFile(allLines.flatMap((l) => l.notes.map((note) => ({ ...note, source: l.key, label: l.label })))),
   };
 }
 

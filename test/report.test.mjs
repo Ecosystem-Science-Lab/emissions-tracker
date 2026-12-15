@@ -562,6 +562,8 @@ test("command line: report names a data file that the settings give and that doe
   assert.ok(![...b.out, ...b.err].some((l) => l.includes("does not exist")), [...b.out, ...b.err].join("\n"));
 });
 
+const AIR_KG = 62.9;
+
 test("command line: report counts the flight legs, activity rows and other entries that have no valid date, one note per file", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-undated-"));
   await mkdir(join(dir, "data"));
@@ -586,7 +588,61 @@ test("command line: report counts the flight legs, activity rows and other entri
   assert.deepEqual(pub.sources.sort(), ["air_travel", "car", "hotel_nights"]);
   assert.equal(pub.totals.hotel_nights.shown, 10);
   assert.equal(pub.totals.car.shown, 5);
+  assert.equal(pub.totals.air_travel.shown, AIR_KG, "only the good leg counts");
   assert.ok(!("entries-notes" in pub.totals));
   assert.doesNotMatch(json.out.join("\n"), /entries-notes|no valid date/);
   assert.equal(json.err.filter((l) => l.includes("no valid date")).length, 3);
+  // The report page holds no note text and no data file path.
+  const html = join(dir, "r.html");
+  await cli(["report", "--html", html, "--today", "2026-12-13"], { env, cwd: dir });
+  const page = await readFile(html, "utf8");
+  assert.doesNotMatch(page, /no valid date|does not exist|data\/travel\.json|data\/other\.json|data\/car\.csv|entries-notes/);
+});
+
+test("command line: report keeps the notes of sources whose notes would collide on a made-up key", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-collide-"));
+  await mkdir(join(dir, "data"));
+  const prefix = "p".repeat(48);
+  await writeFile(join(dir, "data", "bad.json"), JSON.stringify({ entries: [{ date: "2026-02-30", category: "Hotel", kg_co2e: 1 }] }));
+  const sources = [
+    { module: "entries", file: "data/a.json" },
+    { module: "entries", file: "data/b.json" },
+    { module: "entries", file: "data/bad.json", keyPrefix: prefix },
+    { module: "activity", key: "entries-notes", file: "data/none.csv", kg_co2e_per_unit: 1 },
+  ];
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources }));
+  const { out } = await cli(["report", "--today", "2026-12-13"], { env: homeEnv(join(dir, "home")), cwd: dir });
+  for (const f of ["data/a.json", "data/b.json", "data/none.csv"]) assert.ok(out.includes(`The file ${f} does not exist, so the report counts nothing from it.`), out.join("\n"));
+  assert.ok(out.includes("The report leaves out 1 entry in data/bad.json that has no valid date."), out.join("\n"));
+});
+
+test("command line: report treats a data file that holds JSON null as empty, not as missing", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-null-"));
+  await mkdir(join(dir, "data"));
+  for (const f of ["travel.json", "other.json", "car.json"]) await writeFile(join(dir, "data", f), "null");
+  const sources = [{ module: "air-travel", file: "data/travel.json" }, { module: "entries", file: "data/other.json" }, { module: "activity", key: "car", file: "data/car.json", kg_co2e_per_unit: 1 }];
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources }));
+  const { out, err } = await cli(["report", "--today", "2026-12-13"], { env: homeEnv(join(dir, "home")), cwd: dir });
+  assert.ok(![...out, ...err].some((l) => l.includes("does not exist")), out.join("\n"));
+  assert.ok(out.includes("No emissions recorded up to 2026-12-13."), out.join("\n"));
+});
+
+test("command line: report prints one note for a file that two activity sources read", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-twice-"));
+  await mkdir(join(dir, "data"));
+  await writeFile(join(dir, "data", "trips.csv"), "date,quantity\n2026-03-1,5\n2026-03-04,5\n");
+  const sources = ["car", "van"].map((key) => ({ module: "activity", key, file: "data/trips.csv", kg_co2e_per_unit: 1 }));
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources }));
+  const { out } = await cli(["report", "--today", "2026-12-13"], { env: homeEnv(join(dir, "home")), cwd: dir });
+  assert.equal(out.filter((l) => l.includes("no valid date")).length, 1, out.join("\n"));
+});
+
+test("command line: report prints the note of an entries file where every date is invalid", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-alldates-"));
+  await mkdir(join(dir, "data"));
+  await writeFile(join(dir, "data", "other.json"), JSON.stringify({ entries: [{ date: "2026-02-30", category: "Hotel", kg_co2e: 1 }, { date: "soon", category: "Hotel", kg_co2e: 1 }] }));
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "entries" }] }));
+  const { out } = await cli(["report", "--today", "2026-12-13"], { env: homeEnv(join(dir, "home")), cwd: dir });
+  assert.ok(out.includes("The report leaves out 2 entries in data/other.json that have no valid date."), out.join("\n"));
+  assert.ok(out.includes("No emissions recorded up to 2026-12-13."), out.join("\n"));
 });
