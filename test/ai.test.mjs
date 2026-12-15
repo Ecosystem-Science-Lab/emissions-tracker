@@ -319,6 +319,38 @@ test("Antigravity: collect applies --match to the recorded folder and still coun
   assert.ok(!JSON.stringify(rows).includes("/home/dev"), "the folder is not written to the AI use file");
 });
 
+test("collect --dir: one line says when no ai-use source of the settings reads the folder", async () => {
+  const root = await mkdtemp(join(tmpdir(), "el-unread-"));
+  const env = homeEnv(root);
+  const machine = join(root, ".emissions-tracker");
+  await mkdir(machine, { recursive: true });
+  const line = { ts: "2026-12-01T10:00:00.000Z", conversation: "c0", model: "Gemini 3.1 Pro (High)", input: 50, cache_write: 0, cache_read: 0, output: 5 };
+  await writeFile(join(machine, "antigravity.jsonl"), JSON.stringify(line) + "\n");
+  const project = join(root, "project");
+  await mkdir(join(project, "sub"), { recursive: true });
+  const settings = join(project, "emissions-tracker.json");
+  await writeFile(settings, JSON.stringify({ sources: [{ module: "ai-use", dir: "data/ai-use" }] }));
+  const run = (argv, cwd, label) => cli(["collect", "--match", "x", "--tools", "antigravity", "--label", label, ...argv], { env, cwd });
+  const warned = (out) => out.filter((l) => l.includes("does not count"));
+
+  const other = await run(["--config", settings, "--dir", join(root, "elsewhere")], project, "a");
+  assert.equal(warned(other.out).length, 1);
+  assert.ok(warned(other.out)[0].includes(join(root, "elsewhere")) && warned(other.out)[0].includes(join(project, "data", "ai-use")));
+
+  const same = await run(["--config", "../emissions-tracker.json", "--dir", "../data/ai-use/"], join(project, "sub"), "b");
+  assert.equal(warned(same.out).length, 0, "a final slash and .. resolve to the folder that the source reads");
+
+  const quiet = await run(["--config", settings, "--dir", join(root, "elsewhere-quiet"), "--quiet"], project, "c");
+  assert.deepEqual(quiet.out, []);
+
+  const empty = join(root, "empty");
+  await mkdir(empty);
+  const none = await run(["--dir", join(root, "elsewhere2")], empty, "d");
+  const note = none.out.filter((l) => l.includes("There is no emissions-tracker.json"));
+  assert.equal(note.length, 1);
+  assert.ok(note[0].includes(empty) && note[0].includes(join(root, "elsewhere2")));
+});
+
 test("push: rows are checked and reduced to the stored fields", () => {
   const ok = { id: "codex-resp:r1", model: "gpt-5.4", tool: "codex", ts: "2026-12-09T10:00:00.000Z", session: "s", input: 3003, cache_read: 6000, output: 300, keyless: true, cwd: "/home/dev/secret", prompt: "x" };
   const c = cleanPushedCall(ok);
