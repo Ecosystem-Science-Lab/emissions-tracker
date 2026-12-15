@@ -1,5 +1,5 @@
 // Run a project's source modules and build the report data.
-import { monthlySeries, shownFigures } from "./series.mjs";
+import { monthlySeries, shownFigures, ZERO_LIMIT } from "./series.mjs";
 import { equivalents } from "./equivalents.mjs";
 import { loadSources } from "../sources/index.mjs";
 
@@ -28,7 +28,7 @@ export async function buildReport(cfg, { today = new Date().toISOString().slice(
   // A notes-only line has no key. It only gives notes.
   const lines = allLines.filter((l) => l.key !== null);
   // A source with no value other than 0 is left out of the series.
-  const recorded = lines.filter((l) => Object.values(l.months).some((r) => Math.abs(r.central) > 0));
+  const recorded = lines.filter((l) => Object.values(l.months).some((r) => Math.abs(r.central) > ZERO_LIMIT));
   const series = monthlySeries(Object.fromEntries(recorded.map((l) => [l.key, l.months])), today.slice(0, 7));
   const shown = shownFigures(series);
   return {

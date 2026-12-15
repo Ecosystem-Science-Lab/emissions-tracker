@@ -11,7 +11,7 @@ Each category becomes its own source in the report, named as you write it. Recor
 
 An entry dated after the report date is left out until the report date reaches the date of the entry.
 
-An entry can have a negative value, for example a credit. The report counts every month with a value other than 0, of either sign. A category with only negative entries is its own line, and the Total is the sum of all lines.
+An entry can have a negative value, for example a credit. The report counts every month with a value other than 0, of either sign. A category with only negative entries is its own line, and the Total is the sum of all lines. Activity factors and sources of your own can also be negative and count the same way. A month with a value of 1e-9 kg or less, such as the leftover of 0.1 + 0.2 - 0.3, counts as 0.
 
 ## Rounding
 

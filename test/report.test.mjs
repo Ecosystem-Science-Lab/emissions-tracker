@@ -713,6 +713,23 @@ test("report: a report with only one negative entry shows it and a negative tota
   assert.deepEqual(pub.sources, ["offset"]);
   assert.equal(pub.totals.all.shown, -5.04);
   assert.match(html, /<b>-5\.04<\/b>/);
+  assert.doesNotMatch(html, /equal driving/);
+});
+
+test("report: a category whose entries cancel to a floating-point leftover has no line and no extra year", async () => {
+  const { text, pub } = await negativeReport([
+    { date: "2024-03-01", category: "Fix", kg_co2e: 0.3 },
+    { date: "2024-03-02", category: "Fix", kg_co2e: -0.1 },
+    { date: "2024-03-03", category: "Fix", kg_co2e: -0.2 },
+    { date: "2023-03-01", category: "Plus", kg_co2e: 0.1 },
+    { date: "2023-03-02", category: "Plus", kg_co2e: 0.2 },
+    { date: "2023-03-03", category: "Plus", kg_co2e: -0.3 },
+    { date: "2026-03-01", category: "Hotel", kg_co2e: 10 },
+  ]);
+  assert.doesNotMatch(text, /Fix|Plus/);
+  assert.deepEqual(pub.sources, ["hotel"]);
+  assert.deepEqual(pub.years.map((y) => y.year), ["2026"]);
+  assert.equal(pub.totals.all.shown, 10);
 });
 
 test("report: a year with no uncertainty has both range ends equal to its shown total", async () => {
