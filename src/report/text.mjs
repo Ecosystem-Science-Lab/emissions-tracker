@@ -2,12 +2,15 @@
 // published figures all take their digits from this module, so one rule exists in one place.
 // This module imports nothing from series.mjs (series.mjs imports it).
 
+/** `value` rounded to 12 significant figures. This removes the error of binary arithmetic from a sum (0.1 + 99.85 gives 99.95, not 99.94999999999999). */
+export const clean = (value) => (Number.isFinite(value) ? Number(value.toPrecision(12)) : value);
+
 /**
  * `value` rounded to `digits` decimal places, half away from zero, on the shortest decimal form of the number
  * (the rule of the printer below). The report uses this one rounding everywhere, so a printed figure and a published figure agree at a tie.
  */
 export const roundTo = (value, digits) =>
-  Number(new Intl.NumberFormat("en-US", { useGrouping: false, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value)) + 0;
+  Number(new Intl.NumberFormat("en-US", { useGrouping: false, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(clean(value))) + 0;
 
 const tier = (v, kind) =>
   kind === "kwh" ? (v === 0 ? 3 : v < 0.01 ? Math.min(20, 1 - Math.floor(Math.log10(v))) : v < 10 ? 3 : v < 100 ? 1 : 0) : v < 10 ? 2 : v < 100 ? 1 : 0;
@@ -37,7 +40,7 @@ export const rowDigits = (pub, value) => rowPlaces(Math.max(0, ...pub.sources.ma
 
 /** `value` with thousands separators and a fixed number of decimal places (default: `digitsFor(value, kind)`). */
 export const formatNumber = (value, kind = "kg", { digits = digitsFor(value, kind) } = {}) =>
-  value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  clean(value).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
 /** A whole number with thousands separators. */
 export const n = (x) => x.toLocaleString("en-US");

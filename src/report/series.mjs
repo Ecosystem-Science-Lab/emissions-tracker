@@ -3,7 +3,7 @@
 // A source is one line of the report: AI use, air travel, or a category of other emissions.
 // Each source is a map `{ "YYYY-MM": { low, central, high } }` in kg CO2e.
 
-import { digitsFor, roundTo, rowPlaces } from "./text.mjs";
+import { clean, digitsFor, roundTo, rowPlaces } from "./text.mjs";
 
 export { roundTo };
 
@@ -55,9 +55,9 @@ export function monthlySeries(sources, endMonth) {
  */
 export function roundToSum(values, digits, target) {
   const k = 10 ** digits;
-  const scaled = values.map((v) => v * k);
+  const scaled = values.map((v) => clean(v * k));
   const floors = scaled.map((v) => Math.floor(v + 1e-9));
-  const want = target ?? Math.round(scaled.reduce((a, b) => a + b, 0));
+  const want = target ?? roundTo(scaled.reduce((a, b) => a + b, 0), 0);
   let rest = want - floors.reduce((a, b) => a + b, 0);
   const byRemainder = scaled.map((v, i) => i).sort((a, b) => scaled[b] - floors[b] - (scaled[a] - floors[a]) || a - b);
   for (let round = 0; rest > 0 && round < 2; round++) {
