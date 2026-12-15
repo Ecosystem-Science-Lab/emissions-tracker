@@ -75,9 +75,9 @@ export function addressParts(value) {
     const userInfo = Boolean(u.username || u.password);
     return { text: userInfo || cut ? `${u.protocol}//${u.host}${u.pathname}` : t, userInfo, cut };
   }
-  // No host: the text has no scheme (user:pw@host/x, //user:pw@host/x), or a scheme that has no authority. Any @ before the query counts as user info.
-  const rest = t.replace(/[?#][\s\S]*$/, "");
-  return rest.includes("@") ? { text: null, userInfo: true, cut } : { text: rest, userInfo: false, cut };
+  // No host: the text has no scheme (user:pw@host/x, //user:pw@host/x), or a scheme that has no authority. Any @ in the text counts as user info, also one after a ? or #.
+  if (t.includes("@")) return { text: null, userInfo: true, cut };
+  return { text: t.replace(/[?#][\s\S]*$/, ""), userInfo: false, cut };
 }
 
 /**

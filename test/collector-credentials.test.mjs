@@ -48,6 +48,16 @@ async function everything(dir) {
   return all;
 }
 
+/** The one new backup copy of each agent file, parsed: { claude, gemini }. */
+async function backupsOf(h) {
+  const one = async (dir, file) => {
+    const names = (await readdir(dir)).filter((n) => n.startsWith(`${file}.bak-`));
+    assert.equal(names.length, 1, `${dir}: ${names}`);
+    return JSON.parse(await readFile(join(dir, names[0]), "utf8"));
+  };
+  return { claude: await one(h.env.CLAUDE_CONFIG_DIR, "settings.json"), gemini: await one(join(h.root, ".gemini"), "settings.json") };
+}
+
 async function install(h, { saved, claude, gemini, token = "tok-old" }) {
   if (saved !== null) {
     await mkdir(h.env.EMISSIONS_TRACKER_HOME, { recursive: true });
@@ -106,7 +116,7 @@ test("setup: an address with a user name or password is refused, and nothing is 
   assert.equal(ok.code, 0, ok.out);
   const before = await everything(h.root);
   try {
-    for (const [prefix, info] of [["http://", `user:${PW}@`], ["http://", "user@"], ["http://", `:${PW}@`], ["http://\\/", `user:${PW}@`], ["http://\\\\", `user:${PW}@`]]) {
+    for (const [prefix, info] of [["http://", `user:${PW}@`], ["http://", "user-SECRET2@"], ["http://", `:${PW}@`], ["http://\\/", `user:${PW}@`], ["http://\\\\", `user:${PW}@`]]) {
       const address = `${prefix}${info}${base}`;
       for (const extra of [[], ["--no-check"], ["--no-check", "--force"]]) {
         const r = await setup(["--endpoint", address, "--tools", "claude,gemini", ...extra], h.env);
@@ -115,6 +125,7 @@ test("setup: an address with a user name or password is refused, and nothing is 
         assert.ok(r.out.includes(NO_USER_INFO), `${label}: ${r.out}`);
         assert.ok(!r.out.includes("SECRET") && !r.out.includes("tok-"), label);
         assert.equal(await everything(h.root), before, `${label}: a file changed or was added`);
+        assert.ok(!before.includes("SECRET2"), `${label}: a file has the user name`);
       }
       // The same address as the answer to the question for the address.
       const fresh = await home();
@@ -232,23 +243,23 @@ test("push and the hook refuse an address with user info without showing it, in 
   }
 });
 
-test("a redirect shown by push never names the new address", async () => {
+test("a redirect shown by push never names the new address, and is not followed", async () => {
   const { dir, shell } = await pushProject();
-  const target = await recorder((req, res) => res.writeHead(200).end("{}"));
   let location = "";
   const redirecting = await recorder((req, res) => res.writeHead(307, { location }).end());
   try {
-    for (const value of [`http:user:${PW}@h/p`, `//user:${PW}@h/x`, `https://u:${PW}@h/p?t=${QS}`, `http://127.0.0.1:${target.port}/ok?token=${QS}#f`]) {
+    const at = `127.0.0.1:${redirecting.port}`;
+    for (const value of [`http://user:${PW}@${at}/followed`, `http:user:${PW}@${at}/followed`, `//user:${PW}@${at}/followed`, `https://u:${PW}@${at}/followed?t=${QS}`]) {
       location = value;
-      const r = await run(["push", "--match", "my-project", "--tools", "claude", "--endpoint", `http://127.0.0.1:${redirecting.port}`], { ...shell, EMISSIONS_TRACKER_TOKEN: "t" }, null, dir);
+      redirecting.seen.length = 0;
+      const r = await run(["push", "--match", "my-project", "--tools", "claude", "--endpoint", `http://${at}`], { ...shell, EMISSIONS_TRACKER_TOKEN: "t" }, null, dir);
       assert.equal(r.code, 1, r.out);
       assert.ok(r.out.includes("answered with a redirect (307) to another address. Nothing more was sent."), `${value}: ${r.out}`);
       NO_SECRET(r.out, value);
+      assert.deepEqual(redirecting.seen, ["/v1/calls"], `${value}: the redirect was followed`);
     }
-    assert.deepEqual(target.seen, []);
   } finally {
     await redirecting.close();
-    await target.close();
   }
 });
 
@@ -294,7 +305,7 @@ test("an earlier install saved with a backslash address: setup stops, nothing sh
 
 test("setup --remove shows no secret and no command for these values of another service", async () => {
   const h = await home();
-  for (const value of [`//user:${PW}@host/path`, `https://u:p@w-SECRET@h/p/v1/logs`, `user:p@w-SECRET@host/x`, `https:\\\\u:${PW}@h/p`, `https://\\/u:${PW}@h/p`]) {
+  for (const value of [`https://demo:${PW}?tail@other.example/p`, `//user:${PW}@host/path`, `https://u:p@w-SECRET@h/p/v1/logs`, `user:p@w-SECRET@host/x`, `https:\\\\u:${PW}@h/p`, `https://\\/u:${PW}@h/p`]) {
     await install(h, { saved: null, claude: value, gemini: "https://other.example/g" });
     const r = await run(["setup", "--remove", "--tools", "claude"], h.env);
     assert.equal(r.code, 0, r.out);
@@ -338,13 +349,11 @@ test("--force over another service: backup copies drop its user info and query, 
     assert.ok(r.out.includes("the user name, password, query and fragment of the earlier address are not in the backup copy"), r.out);
     const text = await everything(h.root);
     for (const bad of ["SECRET", "p@w"]) assert.ok(!text.includes(bad), `a file has ${bad}`);
-    const copies = [...text.matchAll(/== (\S+\.bak-\S+)\n([\s\S]*?)(?=\n== |$)/g)];
-    assert.equal(copies.length, 2, "one backup copy for each agent");
-    for (const [, name, body] of copies) {
-      assert.ok(body.includes('"<removed>"') || body.includes("Bearer <removed>"), `${name}: the header is not hidden`);
-      assert.ok(!body.includes("tok-"), `${name}: a token is in the copy`);
-      assert.ok(body.includes("https://other.example/v1/logs") || body.includes('"https://other.example/v1/logs"'), `${name}: the address is not kept without its parts`);
-    }
+    const copies = await backupsOf(h);
+    assert.equal(copies.claude.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, "https://other.example/v1/logs");
+    assert.equal(copies.claude.env.OTEL_EXPORTER_OTLP_HEADERS, "<removed>");
+    assert.equal(copies.gemini.telemetry.otlpEndpoint, "https://other.example/v1/logs");
+    assert.equal(copies.gemini.telemetry.otlpHeaders, "<removed>");
   } finally {
     await server.close();
   }
@@ -431,13 +440,38 @@ test("--force over a value that is not text: backup copies show <removed> and no
     const r = await setup(["--endpoint", `http://127.0.0.1:${server.port}/p`, "--no-check", "--force", "--tools", "claude,gemini"], h.env);
     assert.equal(r.code, 0, r.out);
     NO_SECRET(r.out, "setup");
-    const copies = [...(await everything(h.root)).matchAll(/== (\S+\.bak-\S+)\n([\s\S]*?)(?=\n== |$)/g)];
-    assert.equal(copies.length, 2);
-    for (const [, name, body] of copies) {
-      assert.ok(!body.includes("SECRET") && !body.includes("tok-x"), `${name}: a secret is in the copy`);
-      assert.ok(body.includes('"<removed>"'), `${name}: no <removed>`);
-    }
+    const text = await everything(h.root);
+    for (const bad of ["SECRET", "tok-x"]) assert.ok(!text.includes(bad), `a file has ${bad}`);
+    const copies = await backupsOf(h);
+    assert.equal(copies.claude.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, "<removed>");
+    assert.equal(copies.gemini.telemetry.otlpEndpoint, "<removed>");
   } finally {
     await server.close();
   }
+});
+
+test("an address with a ? before an @ shows no password: backup copies, the withheld notice and the removal message", async () => {
+  const tricky = `https://demo:${PW}?tail@other.example/p`;
+  const h = await home();
+  await install(h, { saved: null, claude: tricky, gemini: tricky });
+  const server = await recorder((req, res) => res.writeHead(200).end("{}"));
+  try {
+    const r = await setup(["--endpoint", `http://127.0.0.1:${server.port}/p`, "--no-check", "--force", "--tools", "claude,gemini"], h.env);
+    assert.equal(r.code, 0, r.out);
+    NO_SECRET(r.out, "setup");
+    const copies = await backupsOf(h);
+    assert.equal(copies.claude.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, "<removed>");
+    assert.equal(copies.gemini.telemetry.otlpEndpoint, "<removed>");
+    const text = await everything(h.root);
+    for (const bad of ["SECRET", "p@w"]) assert.ok(!text.includes(bad), `a file has ${bad}`);
+  } finally {
+    await server.close();
+  }
+  // The same text saved as the address: push says the saved token was not sent, without the password.
+  const { dir, home: tHome, shell } = await pushProject();
+  await writeFile(join(tHome, "config.json"), JSON.stringify({ endpoint: tricky, token: "tok-old", match: "x" }));
+  const other = await run(["push", "--match", "my-project", "--tools", "claude"], { ...shell, EMISSIONS_TRACKER_ENDPOINT: "http://127.0.0.1:9/q" }, null, dir);
+  assert.equal(other.code, 1, other.out);
+  assert.match(other.out, /The saved token was not sent\. It is for the saved address, /);
+  NO_SECRET(other.out, "withheld");
 });
