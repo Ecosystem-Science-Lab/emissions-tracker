@@ -55,12 +55,15 @@ function aiNotes({ undated, modelless, summary }) {
 /** A time is valid when it is text that starts with a real calendar day YYYY-MM-DD and that Date.parse reads. */
 const hasTime = (c) => dayOf(c.ts) !== null && !Number.isNaN(Date.parse(c.ts));
 
+/** The folder of AI use files that an ai-use source reads, or null when its dir is empty or false. */
+export const aiUseDir = (options, resolve) => resolve(options.dir ?? "data/ai-use");
+
 export default {
   name: "ai-use",
   options: ["dir", "liveStore", "factors", "modelClasses", "region"],
   async load({ options, resolve, today }) {
     const factors = await loadAiFactors(resolve(options.factors), options.modelClasses, options.region);
-    const { rows, live } = await readAiRows({ dir: resolve(options.dir ?? "data/ai-use"), liveStore: resolve(options.liveStore) });
+    const { rows, live } = await readAiRows({ dir: aiUseDir(options, resolve), liveStore: resolve(options.liveStore) });
     // A request with no valid time is in no month, so the report leaves it out and counts it. A request dated after
     // the report date is left out, like a flight or an entry dated after it. The date is the first 10 characters of the time.
     const modelless = rows.filter((r) => !r || !r.model).length;

@@ -20,8 +20,8 @@ import { renderHtml } from "../src/report/html.mjs";
 import { count, digitsFor, formatNumber, n, noteLines, reportText } from "../src/report/text.mjs";
 import { startServer } from "../src/collector/node-server.mjs";
 import { DEFAULT_SOURCES } from "../src/sources/defaults.mjs";
-import { BUILTIN_SOURCES, checkOptions } from "../src/sources/index.mjs";
-import { unplacedModelsNote } from "../src/sources/ai-use.mjs";
+import { BUILTIN_SOURCES, checkOptions, resolverFor } from "../src/sources/index.mjs";
+import { aiUseDir, unplacedModelsNote } from "../src/sources/ai-use.mjs";
 import { readJsonlDir, readTextIfExists } from "../src/util/files.mjs";
 
 const HELP = `emissions-tracker: record AI use and travel, and report the emissions.
@@ -148,11 +148,14 @@ function aiOptions(project) {
 function unreadNote(project, dir) {
   const readers = (project.sources ?? DEFAULT_SOURCES)
     .filter((s) => (typeof s === "string" ? s : s?.module) === "ai-use")
-    .map((s) => resolve(project.baseDir, s.dir ?? "data/ai-use"));
-  if (readers.includes(dir)) return null;
+    .map((s) => aiUseDir(typeof s === "string" ? {} : s, resolverFor(project)));
+  const folders = readers.filter(Boolean);
+  if (folders.includes(dir)) return null;
   if (!readers.length) return `The settings list no "ai-use" source, so \`report\` does not read ${dir}. Add { "module": "ai-use", "dir": "..." } to "sources". \`report\` reads only the folders that its sources name.`;
-  if (!project.file) return `There is no emissions-tracker.json in ${project.baseDir}. \`report\` in that folder reads ${readers[0]}, so it does not count the records in ${dir}.`;
-  return `No "ai-use" source in ${project.file} reads ${dir}, so \`report\` does not count the records in it. The "ai-use" source reads ${readers.join(" and ")}.`;
+  const where = project.file ?? "the default sources";
+  if (!folders.length) return `No "ai-use" source in ${where} reads ${dir}, and none of them reads a folder of AI use files.`;
+  if (!project.file) return `No "ai-use" source reads ${dir}. There is no emissions-tracker.json in ${project.baseDir}, so \`report\` in that folder reads ${folders.join(", ")}.`;
+  return `No "ai-use" source in ${project.file} reads ${dir}. Folders that \`report\` reads: ${folders.join(", ")}.`;
 }
 
 async function saveCalls(found, report, project, opts, say, match, cwd) {
