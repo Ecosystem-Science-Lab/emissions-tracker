@@ -7,8 +7,9 @@ import { digitsFor, formatNumber, roundTo, isAiInfo, rowDigits } from "./text.mj
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const fmt = (n, digits) => formatNumber(n, "kg", { digits });
 const kg = (n, digits) => fmt(n, digits);
-// One source in one year or one month: a shown 0 stays "0", unless the whole row totals 0.
-const cell = (n, digits, rowTotal) => (n === 0 && rowTotal !== 0 ? "0" : fmt(n, digits));
+// One source in one year or one month. A 0 shows as "0" when the source has no month value other than 0
+// in that period. A 0 that comes from months that cancel keeps its decimals, such as 0.00.
+const cell = (n, digits, active) => (n === 0 && !active ? "0" : fmt(n, digits));
 const monthName = (ym) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 const PART_NAMES = { electricity: "data center electricity", training: "model training", hardware: "the manufacture of the servers", construction: "the construction of the data centers" };
 
@@ -92,11 +93,11 @@ export function renderHtml(pub, { title = null, intro = null } = {}) {
     .join("");
   const head = pub.sources.map((s) => `<th scope="col">${esc(pub.labels[s])}</th>`).join("");
   const yearRows = pub.years
-    .map((y) => `<tr><th scope="row">${y.year}</th>${pub.sources.map((s) => `<td>${cell(y.values[s], y.digits[s], y.total)}</td>`).join("")}<td>${kg(y.total, rd(y.total))}</td><td>${kg(y.low, rd(y.total))} to ${kg(y.high, rd(y.total))}</td></tr>`)
+    .map((y) => `<tr><th scope="row">${y.year}</th>${pub.sources.map((s) => `<td>${cell(y.values[s], y.digits[s], pub.months.some((m) => m.month.startsWith(y.year) && Math.abs(m.values[s]) > ZERO_LIMIT))}</td>`).join("")}<td>${kg(y.total, rd(y.total))}</td><td>${kg(y.low, rd(y.total))} to ${kg(y.high, rd(y.total))}</td></tr>`)
     .join("");
   const monthRows = pub.months
     .filter((m) => pub.sources.some((s) => Math.abs(m.values[s]) > ZERO_LIMIT))
-    .map((m) => `<tr><th scope="row">${monthName(m.month)}</th>${pub.sources.map((s) => `<td>${cell(m.values[s], m.digits[s], m.total)}</td>`).join("")}<td>${kg(m.total, rd(m.total))}</td></tr>`)
+    .map((m) => `<tr><th scope="row">${monthName(m.month)}</th>${pub.sources.map((s) => `<td>${cell(m.values[s], m.digits[s], false)}</td>`).join("")}<td>${kg(m.total, rd(m.total))}</td></tr>`)
     .join("");
   const ai = Object.values(pub.info ?? {}).find(isAiInfo) ?? null;
   const kd = ai ? digitsFor(ai.kwh.central, "kwh") : 0;

@@ -732,7 +732,7 @@ test("report: two sources of opposite sign share one chart and one month table",
   assert.equal(credit.x + credit.width, offset.x, "the two negative bars meet with no gap");
   assert.match(html, /<th scope="row">April 2025<\/th>/);
   assert.match(html, /<th scope="row">May 2026<\/th>/);
-  assert.match(html, /<th scope="row">June 2026<\/th><td>5\.0<\/td><td>-5\.0<\/td><td>0\.00<\/td><td>0\.00<\/td>/);
+  assert.match(html, /<th scope="row">June 2026<\/th><td>5\.0<\/td><td>-5\.0<\/td><td>0<\/td><td>0\.00<\/td>/);
 });
 
 async function negativeReport(entries) {
