@@ -31,7 +31,7 @@ Usage: emissions-tracker <command> [options]
 Recording AI use on a machine
   collect     Read the agents' local files and add the model requests to an AI use file.
                 --label <name>    file name (default: this computer's name)
-                --dir <path>      AI use directory (default: dir of the ai-use source)
+                --dir <path>      AI use directory (default: dir of the first ai-use source that reads a folder)
                                   report reads only the folders of its ai-use sources
   push        Read the agents' local files and send new model requests to the collector.
   setup       Set up Claude Code, Gemini CLI, Codex and Antigravity to send AI use to a collector.
@@ -162,11 +162,35 @@ function unreadNote(project, dir) {
   return `No "ai-use" source in ${where} reads ${dir}. Folders that \`report\` reads: ${folders.join(", ")}.`;
 }
 
+/**
+ * The folder that `collect` writes to when --dir is not given: the folder of the first ai-use source that reads one,
+ * because `report` reads only those. With no ai-use source in the settings it is the default folder (unreadNote warns).
+ */
+function collectDir(project) {
+  const resolve = resolverFor(project);
+  const specs = (project.sources ?? DEFAULT_SOURCES).filter((s) => (typeof s === "string" ? s : s?.module) === "ai-use");
+  if (!specs.length) return resolve("data/ai-use");
+  const where = project.sources ? project.file : "the default sources";
+  const skipped = [];
+  for (const spec of specs) {
+    const options = typeof spec === "string" ? {} : spec;
+    let dir;
+    try {
+      dir = aiUseDir(options, resolve);
+    } catch {
+      throw new Error(`The "ai-use" source in ${where} has "dir": ${JSON.stringify(options.dir)}. "dir" must be the path of a folder, as text.`);
+    }
+    if (dir) return dir;
+    skipped.push(JSON.stringify(options.dir));
+  }
+  throw new Error(`No "ai-use" source in ${where} reads a folder ("dir": ${[...new Set(skipped)].join(", ")}). Give --dir <path> to choose the folder that collect writes to.`);
+}
+
 async function saveCalls(found, report, project, opts, say, match, cwd) {
   const ai = aiOptions(project);
   const named = Boolean(opts.dir && opts.dir !== true);
   // A --dir is relative to the current folder; the source's dir is relative to the settings file, where the report reads it.
-  const dir = named ? resolve(cwd, String(opts.dir)) : resolve(project.baseDir, ai.dir ?? "data/ai-use");
+  const dir = named ? resolve(cwd, String(opts.dir)) : collectDir(project);
   const { added, file, written } = await writeRecords(found, { dir, label: opts.label ?? hostname() });
   printFound(report, say);
   if (!found.size) say(`No session matched ${match.source}. --match is a regular expression for project folder paths.`);

@@ -26,7 +26,7 @@ The hook counts the folders matched by `match` in `emissions-tracker.json`. With
 
 ## Where the Hook Records
 
-**Without a collector**, the hook writes the session's calls to `<dir>/requests/cloud-<session>.jsonl` in the repository, where `<dir>` is set on the `ai-use` source (default `data/ai-use`). The agent must commit that file during the session, so add a line to the repository's agent instructions:
+**Without a collector**, the hook writes the session's calls to `<dir>/requests/cloud-<session>.jsonl` in the repository, where `<dir>` is set on the `ai-use` source (default `data/ai-use`). If no `ai-use` source reads a folder (for example, `dir` is false), the hook writes no file and prints a line that says so. The agent must commit that file during the session, so add a line to the repository's agent instructions:
 
 ```markdown
 - In a cloud session, commit and push the files in data/ai-use/requests/ before the session ends.
