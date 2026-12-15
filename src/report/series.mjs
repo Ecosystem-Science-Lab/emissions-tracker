@@ -101,6 +101,7 @@ function rangeEnds(shown, rawCentral, rawLow, rawHigh, digits) {
  */
 export function shownFigures(series, { digits = (n) => digitsFor(n, "kg") } = {}) {
   const sources = series.length ? Object.keys(series[0].values) : [];
+  if (sources.includes("all")) throw new Error('A source has the key "all", which shownFigures uses for the grand total');
   const years = [...new Set(series.map((r) => r.month.slice(0, 4)))];
   const sumOf = (rows, src, key = "central") => rows.reduce((n, r) => n + (src === null ? r.total[key] : r.values[src][key]), 0);
   const grand = {};
