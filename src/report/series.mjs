@@ -3,7 +3,9 @@
 // A source is one line of the report: AI use, air travel, or a category of other emissions.
 // Each source is a map `{ "YYYY-MM": { low, central, high } }` in kg CO2e.
 
-import { digitsFor } from "./text.mjs";
+import { digitsFor, roundTo, rowPlaces } from "./text.mjs";
+
+export { roundTo };
 
 const zero = () => ({ low: 0, central: 0, high: 0 });
 const plus = (a, b) => ({ low: a.low + b.low, central: a.central + b.central, high: a.high + b.high });
@@ -43,10 +45,6 @@ export function monthlySeries(sources, endMonth) {
   });
 }
 
-/** `n` rounded to `digits` decimal places. */
-export const roundTo = (n, digits) => Math.round(n * 10 ** digits) / 10 ** digits;
-const cents = (n) => Math.round(n * 100) / 100;
-
 /**
  * Round `values` to `digits` decimal places so that the rounded values add up to `target`
  * (largest-remainder rounding). `target` is in units of the last place; it defaults to the sum
@@ -71,13 +69,13 @@ export function roundToSum(values, digits, target) {
 
 /**
  * The shown ends of a range, rounded on one path with the shown central figure so that
- * low <= central <= high always holds. When the high end equals the central estimate by
- * construction (air travel has no upper scenario), the two shown numbers are equal.
+ * low <= central <= high always holds. When an end equals the central estimate (air travel has no
+ * upper scenario, and an entry can have no range), the two shown numbers are equal.
  */
 function rangeEnds(shown, rawCentral, rawLow, rawHigh, digits) {
-  const low = Math.min(roundTo(rawLow, digits), shown);
-  const same = Math.abs(rawHigh - rawCentral) <= 1e-9 * Math.max(1, Math.abs(rawCentral));
-  const high = same ? shown : Math.max(roundTo(rawHigh, digits), shown);
+  const equal = (end) => Math.abs(end - rawCentral) <= 1e-9 * Math.max(1, Math.abs(rawCentral));
+  const low = equal(rawLow) ? shown : Math.min(roundTo(rawLow, digits), shown);
+  const high = equal(rawHigh) ? shown : Math.max(roundTo(rawHigh, digits), shown);
   return { low, high };
 }
 
@@ -123,17 +121,18 @@ export function shownFigures(series, { digits = (n) => digitsFor(n, "kg") } = {}
       });
     });
   }
-  const sumShown = (values) => cents(sources.reduce((n, s) => n + values[s], 0));
+  const sumShown = (values) => roundTo(sources.reduce((n, s) => n + values[s], 0), 2);
+  const all = sumShown(grand);
+  const sumPlaces = Math.max(0, ...Object.values(places));
   yearIdx.forEach(({ idx }, y) => {
     const row = yearRows[y];
     row.total = sumShown(row.values);
     for (const i of idx) monthRows[i].total = sumShown(monthRows[i].values);
     const rows = idx.map((i) => series[i]);
-    Object.assign(row, rangeEnds(row.total, sumOf(rows, null), sumOf(rows, null, "low"), sumOf(rows, null, "high"), digits(row.total)));
+    Object.assign(row, rangeEnds(row.total, sumOf(rows, null), sumOf(rows, null, "low"), sumOf(rows, null, "high"), rowPlaces(sumPlaces, row.total, all, digits)));
   });
   const totals = {};
   for (const s of sources) totals[s] = { shown: grand[s], ...rangeEnds(grand[s], sumOf(series, s), sumOf(series, s, "low"), sumOf(series, s, "high"), places[s]) };
-  const all = sumShown(grand);
-  totals.all = { shown: all, ...rangeEnds(all, sumOf(series, null), sumOf(series, null, "low"), sumOf(series, null, "high"), digits(all)) };
+  totals.all = { shown: all, ...rangeEnds(all, sumOf(series, null), sumOf(series, null, "low"), sumOf(series, null, "high"), rowPlaces(sumPlaces, all, all, digits)) };
   return { sources, totals, years: yearRows, months: monthRows };
 }

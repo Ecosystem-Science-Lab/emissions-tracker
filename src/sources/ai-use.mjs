@@ -16,6 +16,7 @@ import { dedupeCalls } from "../ai/calls.mjs";
 import { summarize } from "../ai/energy.mjs";
 import { loadAiFactors } from "../ai/factors.mjs";
 import { roundTo, roundToSum } from "../report/series.mjs";
+import { digitsFor } from "../report/text.mjs";
 import { dayOf } from "../util/dates.mjs";
 import { readJsonl, readJsonlDir } from "../util/files.mjs";
 
@@ -80,7 +81,7 @@ export default {
         info: {
           model_requests: s.total.calls,
           tokens: s.total.tokens,
-          kwh: Object.fromEntries(Object.entries(s.total.kwh).map(([k, v]) => [k, roundTo(v, 3)])),
+          kwh: Object.fromEntries(Object.entries(s.total.kwh).map(([k, v]) => [k, roundTo(v, digitsFor(s.total.kwh.central, "kwh"))])),
           kg_co2e_parts: Object.fromEntries(Object.entries(s.total.kg_co2e_parts).map(([k, v]) => [k, roundTo(v, 3)])),
           kg_co2e_share_percent: sharePercent(s.total.kg_co2e_parts),
           grid: { id: factors.grid.id, name: factors.grid.name ?? null, g_co2e_per_kwh: roundTo(factors.grid.kg_co2e_per_kwh * 1000, 1), year: factors.grid.year ?? null },

@@ -3,10 +3,37 @@
 // This module imports nothing from series.mjs (series.mjs imports it).
 
 /**
- * Decimal places shown for a value of this size. For `kg`: two below 10, one below 100, none from 100.
- * For `kwh`: three below 10, one below 100, none from 100.
+ * `value` rounded to `digits` decimal places, half away from zero, on the shortest decimal form of the number
+ * (the rule of the printer below). The report uses this one rounding everywhere, so a printed figure and a published figure agree at a tie.
  */
-export const digitsFor = (value, kind = "kg") => (kind === "kwh" ? (value < 10 ? 3 : value < 100 ? 1 : 0) : value < 10 ? 2 : value < 100 ? 1 : 0);
+export const roundTo = (value, digits) =>
+  Number(new Intl.NumberFormat("en-US", { useGrouping: false, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value)) + 0;
+
+const tier = (v, kind) =>
+  kind === "kwh" ? (v === 0 ? 3 : v < 0.01 ? Math.min(20, 1 - Math.floor(Math.log10(v))) : v < 10 ? 3 : v < 100 ? 1 : 0) : v < 10 ? 2 : v < 100 ? 1 : 0;
+
+/**
+ * Decimal places shown for a value. The places come from the size of the value after rounding, so 99.95 kWh
+ * (which rounds to 100) has none, and 9.996 kg (which rounds to 10.0) has one.
+ * For `kg`: two below 10, one below 100, none from 100.
+ * For `kwh`: three below 10, one below 100, none from 100. Below 0.01 the figure has two significant figures,
+ * so a small request does not show as 0.000. A value of 0 has three.
+ */
+export const digitsFor = (value, kind = "kg") => {
+  const v = Math.abs(value);
+  return tier(roundTo(v, tier(v, kind)), kind);
+};
+
+/**
+ * Decimal places for the total of a row (a year, a month, or the whole report), by this rule: at most
+ * `sumPlaces`, the most places of any source, because the row is a sum of shown source figures; and at least
+ * the places of the grand total `all`, so that rows with a negative part still add up to it. Between these
+ * limits the row has the places of its own size. `digits` gives the places for a size (default: kg).
+ */
+export const rowPlaces = (sumPlaces, value, all, digits = digitsFor) => Math.min(sumPlaces, Math.max(digits(value), digits(all)));
+
+/** `rowPlaces` for a public report `pub`: the sources' places come from their shown totals. */
+export const rowDigits = (pub, value) => rowPlaces(Math.max(0, ...pub.sources.map((s) => digitsFor(pub.totals[s].shown))), value, pub.totals.all.shown);
 
 /** `value` with thousands separators and a fixed number of decimal places (default: `digitsFor(value, kind)`). */
 export const formatNumber = (value, kind = "kg", { digits = digitsFor(value, kind) } = {}) =>
@@ -25,12 +52,13 @@ export const isAiInfo = (i) => i?.model_requests > 0 && Number.isFinite(i.tokens
 export function reportText(pub) {
   if (!pub.sources.length) return [`No emissions recorded up to ${pub.as_of}.`];
   const t = pub.totals;
-  const kg = (x) => `${formatNumber(x)} kg CO2e`;
-  const range = (r) => (r.low === r.high ? "" : ` (${formatNumber(r.low, "kg", { digits: digitsFor(r.shown) })} to ${formatNumber(r.high, "kg", { digits: digitsFor(r.shown) })})`);
+  const kg = (x, digits = digitsFor(x)) => `${formatNumber(x, "kg", { digits })} kg CO2e`;
+  const rd = (x) => rowDigits(pub, x);
+  const range = (r, d = digitsFor(r.shown)) => (r.low === r.high ? "" : ` (${formatNumber(r.low, "kg", { digits: d })} to ${formatNumber(r.high, "kg", { digits: d })})`);
   const lines = [`Up to ${pub.as_of}`];
   for (const s of pub.sources) lines.push(`  ${pub.labels[s]}: ${kg(t[s].shown)}${range(t[s])}`);
-  if (t.all) lines.push(`  Total: ${kg(t.all.shown)}${range(t.all)}`);
-  for (const y of pub.years) lines.push(`  ${y.year}: ${kg(y.total)}`);
+  if (t.all) lines.push(`  Total: ${kg(t.all.shown, rd(t.all.shown))}${range(t.all, rd(t.all.shown))}`);
+  for (const y of pub.years) lines.push(`  ${y.year}: ${kg(y.total, rd(y.total))}`);
   if (pub.equivalents) lines.push(pub.equivalents);
   // Each source that publishes model requests, whatever its key.
   for (const ai of Object.values(pub.info ?? {})) {
