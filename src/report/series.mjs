@@ -28,15 +28,18 @@ export function monthsBetween(from, to) {
   return out;
 }
 
+/** A month with a central value at or below this size counts as 0, so rounding leftovers such as 0.1 + 0.2 - 0.3 add no line. */
+export const ZERO_LIMIT = 1e-9;
+
 /**
- * One row per month, from January of the earliest year with any emissions to the later of
- * `endMonth` and the last month with emissions: `{ month, values: { [source]: range }, total }`.
+ * One row per month, from January of the earliest year with a value other than 0 to the later of
+ * `endMonth` and the last month with a value other than 0: `{ month, values: { [source]: range }, total }`.
  * @param {Record<string, Record<string, { low: number, central: number, high: number }>>} sources
  * @param {string} endMonth "YYYY-MM"
  */
 export function monthlySeries(sources, endMonth) {
   const keys = Object.keys(sources);
-  const months = keys.flatMap((k) => Object.entries(sources[k]).filter(([m, r]) => isMonth(m) && r && r.central > 0).map(([m]) => m)).sort();
+  const months = keys.flatMap((k) => Object.entries(sources[k]).filter(([m, r]) => isMonth(m) && r && Math.abs(r.central) > ZERO_LIMIT).map(([m]) => m)).sort();
   if (!months.length) return [];
   const end = months.at(-1) > endMonth ? months.at(-1) : endMonth;
   return monthsBetween(`${months[0].slice(0, 4)}-01`, end).map((month) => {
@@ -92,12 +95,13 @@ function rangeEnds(shown, rawCentral, rawLow, rawHigh, digits) {
  * to the places of their total.
  *
  * Returns `{ sources, totals, years, months }`:
- *  - `totals`: `{ [source]: { shown, low, high }, all: { shown, low, high } }`;
+ *  - `totals`: `{ [source]: { shown, low, high }, all: { shown, low, high } }` (no source has the key `all`);
  *  - `years`: `{ year, values: { [source]: n }, total, low, high, digits: { [source]: n } }`;
  *  - `months`: `{ month, values, total, digits }`.
  */
 export function shownFigures(series, { digits = (n) => digitsFor(n, "kg") } = {}) {
   const sources = series.length ? Object.keys(series[0].values) : [];
+  if (sources.includes("all")) throw new Error('A source has the key "all", which shownFigures uses for the grand total');
   const years = [...new Set(series.map((r) => r.month.slice(0, 4)))];
   const sumOf = (rows, src, key = "central") => rows.reduce((n, r) => n + (src === null ? r.total[key] : r.values[src][key]), 0);
   const grand = {};

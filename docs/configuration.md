@@ -30,7 +30,7 @@ The file is optional. It goes in the folder you run `emissions-tracker` from, or
 | `agents` | none | Extra agent modules for `collect` and `push`, as paths or package names. The built-in agents always run |
 | `collector` | none | `{ "endpoint": "https://example.org/ai-use" }`: where `push` and the cloud hook send calls. Never put the token here ([cloud.md](cloud.md)). The token that `setup` saved is sent only when this address is the saved endpoint |
 
-A data file that does not exist counts as empty. When a source gives the file with `file`, `report` prints a note that names the file. A default path that does not exist gives no note. A file that exists and cannot be read (for example, because of its permissions) stops the command with the system error. A settings file or a data file that exists and is not valid JSON stops the command with an error that names the file and gives the line and column of the first error.
+A data file that does not exist counts as empty. When a source gives the file with `file`, `report` prints a note that names the file. A default path that does not exist gives no note. The same is true for the folder of an `ai-use` source: when the source gives `dir` and `<dir>/requests` is not a folder, `report` prints a note that names that folder. A file that exists and cannot be read (for example, because of its permissions) stops the command with the system error. A settings file or a data file that exists and is not valid JSON stops the command with an error that names the file and gives the line and column of the first error.
 
 ## Sources
 
@@ -40,7 +40,7 @@ Each entry in `sources` has a `module` and that module's options. `module` is a 
 
 | Option | Default | Meaning |
 |---|---|---|
-| `dir` | `data/ai-use` | `collect` writes `<dir>/requests/<label>.jsonl`; the report reads every file there. A relative path starts at the settings file, and an absolute path is used as it is |
+| `dir` | `data/ai-use` | `collect` writes `<dir>/requests/<label>.jsonl`; the report reads every file there. A relative path starts at the settings file, and an absolute path is used as it is. When the source gives `dir` and `<dir>/requests` is not a folder, `report` prints a note. The default folder gives no note. When `dir` is false, 0 or empty, the source reads no folder. If it is the first ai-use source, `collect` stops and asks for `--dir`. |
 | `liveStore` | none | A collector store directory to read as well (`report --live` sets it for one run) |
 | `factors` | `factors/ai-energy.json` | Your own copy of the AI factor file |
 | `modelClasses` | none | Extra model classes as a list, checked before every other pattern: `[{ "match": "^my-model", "class": "small" }]`. `class` is `small`, `mid` or `frontier`. An entry with `multiplier`, or a `match` that is not a regular expression, stops the report |
@@ -48,7 +48,7 @@ Each entry in `sources` has a `module` and that module's options. `module` is a 
 
 **`air-travel`**: flights. Options: `file` (default `data/travel.json`), `flightFactors` and `airports` (your own copies of the factor files).
 
-**`entries`**: entries that include their own factor, one report line per category. Options: `file` (default `data/other.json`), `keyPrefix` (put before each category's key). A category's key is its name in lower case, with `_` in place of spaces and punctuation: "Hotel nights" becomes `hotel_nights`.
+**`entries`**: entries that include their own factor, one report line per category. Options: `file` (default `data/other.json`), `keyPrefix` (put before each category's key). A category's key is its name in lower case, with `_` in place of spaces and punctuation: "Hotel nights" becomes `hotel_nights`. A category whose key would be `all` gets the key `all_category`, because `all` is the key of the grand total.
 
 **`activity`**: one activity measured in a unit, times a factor per unit. Use it for car miles, train kilometres, fuel, electricity or anything else with a quantity and a factor. List it once per activity.
 

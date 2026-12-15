@@ -11,6 +11,13 @@ export const missingFileNote = (shown, file) => ({
   text: `The file ${shown} does not exist, so the report counts nothing from it.`,
 });
 
+/** The note for a folder that the settings name and that is not there. `shown` is the path as written. */
+export const missingFolderNote = (shown, file) => ({
+  code: "missing_file",
+  file,
+  text: `There is no folder ${shown}, so the report counts nothing from it.`,
+});
+
 /** The note for rows that have no valid date, or null when there are none. `what` is [one, many], for example ["entry", "entries"]. */
 export function undatedNote(code, count, [one, many], shown, file) {
   if (count === 0) return null;

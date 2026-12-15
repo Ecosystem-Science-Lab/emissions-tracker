@@ -17,7 +17,7 @@
 //   ctx.config    the whole project settings object
 // and returns one or more report lines (a module may return several, as "entries" does, one
 // per category):
-//   key       stable identifier, letters, digits, "_" or "-"; unique across the report
+//   key       stable identifier, letters, digits, "_" or "-"; unique across the report, never "all"
 //   label     shown in reports
 //   months    { "YYYY-MM": { low, central, high } } in kg CO2e
 //   info      optional, PUBLISHED as is: only totals that reveal nothing private
@@ -96,6 +96,7 @@ export async function loadSources(cfg, { today }) {
       if (typeof line.key !== "string") throw new Error(`${where} returned an invalid key: the value ${String(line.key)} is of type ${line.key === null ? "null" : typeof line.key}, and a key must be text.`);
       if (!KEY.test(line.key)) throw new Error(`${where} returned an invalid key "${line.key}". A key has 1 to 60 letters, digits, hyphens or underscores.`);
       if (line.key === "__proto__") throw new Error(`${where} returned the key "__proto__", which is a reserved name`);
+      if (line.key === "all") throw new Error(`${where} returned the key "all", which the report uses for the grand total`);
       if (seen.has(line.key)) throw new Error(`${where} returned the key "${line.key}", which another source already uses`);
       for (const [m, r] of Object.entries(line.months ?? {})) {
         if (!/^\d{4}-\d{2}$/.test(m) || ![r?.low, r?.central, r?.high].every(Number.isFinite)) throw new Error(`${where}, key "${line.key}": month "${m}" must be YYYY-MM and must have numbers for low, central and high`);

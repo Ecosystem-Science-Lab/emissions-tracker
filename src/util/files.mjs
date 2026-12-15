@@ -17,6 +17,16 @@ export async function* walkFiles(dir, exts = [".jsonl"], since = 0) {
   }
 }
 
+/** True when `p` is a folder. False when it does not exist or a part of its path is a file. Other errors are thrown. */
+export async function isFolder(p) {
+  try {
+    return (await stat(p)).isDirectory();
+  } catch (err) {
+    if (err.code === "ENOENT" || err.code === "ENOTDIR") return false;
+    throw err;
+  }
+}
+
 /** The text of a file, or null when it cannot be read. */
 export async function readText(p) {
   try {

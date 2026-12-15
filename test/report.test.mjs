@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -515,12 +515,13 @@ test("command line: push with a collector URL that ends in very many slashes fai
   assert.ok(Date.now() - started < 5000, `took ${Date.now() - started} ms`);
 });
 
-test("command line: the source key __proto__ stops the report with a clear error, and constructor still reports", async () => {
+test("command line: the source keys __proto__ and all stop the report with a clear error, and constructor still reports", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-key-"));
   await writeFile(join(dir, "car.csv"), "date,quantity\n2026-03-01,10\n");
   const run = (key) => writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "activity", key, label: "Car", file: "car.csv", unit: "mile", kg_co2e_per_unit: 0.4 }] }))
     .then(() => cli(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13"], { env: homeEnv(join(dir, "home")), cwd: dir }));
   await assert.rejects(run("__proto__"), /"__proto__".*reserved/);
+  await assert.rejects(run("all"), /"all".*grand total/);
   assert.match((await run("constructor")).out.join("\n"), /Car: 4\.00 kg CO2e/);
 });
 
@@ -561,7 +562,7 @@ async function kwhRun(output, kwh = null) {
   const pub = JSON.parse(await readFile(join(dir, "r.json"), "utf8"));
   const html = await readFile(join(dir, "r.html"), "utf8");
   const page = html.match(/tokens and (.*?) kWh of data center electricity \(range (.*?) to (.*?)\)/);
-  return { collect: collect.out.find((l) => l.startsWith("Electricity, kWh")), page: `${page[1]} (${page[2]} to ${page[3]})`, json: pub.info.ai_use.kwh };
+  return { collect: collect.out.find((l) => l.startsWith("Electricity, kWh")), kg: collect.out.find((l) => l.startsWith("Emissions, kg CO2e")), page: `${page[1]} (${page[2]} to ${page[3]})`, json: pub.info.ai_use.kwh };
 }
 
 test("kWh: collect, the report page and the JSON print the same digits, chosen from the rounded value", async () => {
@@ -616,6 +617,19 @@ test("kWh: collect, the page and the JSON round a tie the same way", async () =>
   }
 });
 
+test("kg: collect prints the kg line with the digits of the kWh line", async () => {
+  const cases = [
+    [[500], "0.00017 (0.00006 to 0.00028)"],
+    [[152488281], "52.4 (18.8 to 84.5)"],
+    // The central kg is between 9.9995 and 10, so it rounds to 10.0 and has one decimal.
+    [[1e6, { low: 1, central: 20.63, high: 40 }], "10.0 (0.5 to 19.4)"],
+  ];
+  for (const [args, text] of cases) {
+    const r = await kwhRun(...args);
+    assert.ok(r.kg.startsWith(`Emissions, kg CO2e: ${text};`), r.kg);
+  }
+});
+
 test("report: a small year of a report with two sources keeps its decimals", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-two-"));
   const entry = (date, category, kg) => ({ date, category, kg_co2e: kg });
@@ -638,7 +652,21 @@ test("report: a small year of a report with two sources keeps its decimals", asy
   assert.match(html, /<th scope="row">March 2024<\/th><td>0\.49<\/td><td>0<\/td><td>0\.49<\/td>/);
   assert.match(html, />0\.49 kg<\/text>/);
   assert.match(html, /<b>101<\/b>/);
+  const svg = html.match(/<svg[\s\S]*?<\/svg>/)[0];
+  assert.doesNotMatch(svg, /class="zero"/);
+  assert.doesNotMatch(svg, /text-anchor/);
+  chartBox(html);
 });
+
+/** Reads the chart of a page. Fails when a bar or a label lies outside the chart. */
+function chartBox(html) {
+  const W = Number(html.match(/<svg viewBox="0 0 (\d+) \d+"/)[1]);
+  const rects = [...html.matchAll(/<rect x="([-\d.]+)" y="[\d.]+" width="([-\d.]+)"[^>]*><title>([^<]*)<\/title>/g)].map((m) => ({ x: Number(m[1]), width: Number(m[2]), title: m[3] }));
+  const labels = [...html.matchAll(/<text x="([-\d.]+)" y="[\d.]+" class="num"( text-anchor="end")?>([^<]*)<\/text>/g)].map((m) => ({ x: Number(m[1]), end: Boolean(m[2]), text: m[3] }));
+  for (const r of rects) assert.ok(r.x >= 0 && r.width > 0 && r.x + r.width <= W, `bar outside the chart: ${JSON.stringify(r)}`);
+  for (const l of labels) assert.ok(l.end ? l.x >= 90 && l.x <= W : l.x >= 0 && l.x <= W - 90, `label outside the chart: ${JSON.stringify(l)}`);
+  return { W, rects, labels };
+}
 
 test("report: years with a negative entry add up to the shown total", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-neg-"));
@@ -657,6 +685,166 @@ test("report: years with a negative entry add up to the shown total", async () =
   const html = await readFile(join(dir, "r.html"), "utf8");
   assert.match(html, /<th scope="row">2026<\/th><td>-10\.04<\/td><td>-10\.04<\/td>/);
   assert.match(html, />-10\.04 kg<\/text>/);
+  const { rects, labels } = chartBox(html);
+  assert.ok(rects.some((r) => r.title === "Hotel: -10.04 kg"));
+  assert.ok(labels.some((l) => l.text === "-10.04 kg" && l.end));
+  assert.match(html, /<line [^>]*class="zero"/);
+  assert.match(html, /<th scope="row">March 2026<\/th><td>-10\.04<\/td><td>-10\.04<\/td>/);
+});
+
+test("report: a source with +1 kg and -1 kg in two months of one year shows both months and a total of 0.00 everywhere", async () => {
+  const { text, html } = await negativeReport([
+    { date: "2026-03-01", category: "Hotel", kg_co2e: 1 },
+    { date: "2026-04-01", category: "Hotel", kg_co2e: -1 },
+  ]);
+  assert.match(text, /Total: 0\.00 kg CO2e/);
+  assert.match(text, /Hotel: 0\.00 kg CO2e/);
+  assert.match(text, /2026: 0\.00 kg CO2e/);
+  assert.equal(html.match(/<b>0\.00<\/b>/g).length, 2);
+  assert.match(html, /<th scope="row">Hotel<\/th><td>0\.00<\/td>/);
+  assert.match(html, /<th scope="row">2026<\/th><td>0\.00<\/td><td>0\.00<\/td><td>0\.00 to 0\.00<\/td>/);
+  assert.match(html, /<th scope="row">March 2026<\/th><td>1\.00<\/td><td>1\.00<\/td>/);
+  assert.match(html, /<th scope="row">April 2026<\/th><td>-1\.00<\/td><td>-1\.00<\/td>/);
+  const { rects, labels } = chartBox(html);
+  assert.equal(rects.length, 0);
+  assert.deepEqual(labels.map((l) => l.text), ["0.00 kg"]);
+});
+
+test("report: two sources of opposite sign share one chart and one month table", async () => {
+  const { html } = await negativeReport([
+    { date: "2025-03-01", category: "Hotel", kg_co2e: 20 },
+    { date: "2025-04-01", category: "Offset", kg_co2e: -30 },
+    { date: "2026-03-01", category: "Hotel", kg_co2e: 12.5 },
+    { date: "2026-04-01", category: "Offset", kg_co2e: -2 },
+    { date: "2026-05-01", category: "Hotel", kg_co2e: 5 },
+    { date: "2026-06-01", category: "Hotel", kg_co2e: 5 },
+    { date: "2026-06-01", category: "Offset", kg_co2e: -5 },
+    { date: "2025-05-01", category: "Credit", kg_co2e: -3 },
+  ]);
+  const { rects } = chartBox(html);
+  const zero = Number(html.match(/<line x1="([\d.]+)" x2="\1"[^>]*class="zero"/)[1]);
+  const hotel = rects.find((r) => r.title.startsWith("Hotel: 20"));
+  const offset = rects.find((r) => r.title.startsWith("Offset: -30"));
+  const credit = rects.find((r) => r.title.startsWith("Credit: -3"));
+  assert.ok(hotel && offset && credit, JSON.stringify(rects));
+  assert.equal(hotel.x, zero, "the positive bar starts at the zero line");
+  assert.equal(offset.x + offset.width, zero, "the right negative bar ends at the zero line");
+  assert.equal(credit.x + credit.width, offset.x, "the two negative bars meet with no gap");
+  assert.match(html, /<th scope="row">April 2025<\/th>/);
+  assert.match(html, /<th scope="row">May 2026<\/th>/);
+  assert.match(html, /<th scope="row">June 2026<\/th><td>5\.0<\/td><td>-5\.0<\/td><td>0<\/td><td>0\.00<\/td>/);
+});
+
+async function negativeReport(entries) {
+  const dir = await mkdtemp(join(tmpdir(), "el-negs-"));
+  await writeFile(join(dir, "other.json"), JSON.stringify({ entries }));
+  const config = join(dir, "emissions-tracker.json");
+  await writeFile(config, JSON.stringify({ sources: [{ module: "entries", file: "other.json" }] }));
+  const env = homeEnv(join(dir, "home"));
+  const args = ["report", "--config", config, "--today", "2026-12-13"];
+  const { out } = await cli(args, { env, cwd: dir });
+  await cli([...args, "--json", join(dir, "r.json"), "--html", join(dir, "r.html")], { env, cwd: dir });
+  return {
+    text: out.join("\n"),
+    pub: JSON.parse(await readFile(join(dir, "r.json"), "utf8")),
+    html: await readFile(join(dir, "r.html"), "utf8"),
+  };
+}
+
+test("report: a category named All keeps its own figure, and the Total is the sum of all lines", async () => {
+  const { text, pub, html } = await negativeReport([
+    { date: "2026-03-01", category: "Hotel", kg_co2e: 10 },
+    { date: "2026-03-05", category: "All", kg_co2e: -3 },
+  ]);
+  assert.match(text, /  All: -3\.00 kg CO2e/);
+  assert.match(text, /Total: 7\.00 kg CO2e/);
+  assert.deepEqual(pub.sources, ["hotel", "all_category"]);
+  assert.equal(pub.labels.all_category, "All");
+  assert.equal(pub.totals.all_category.shown, -3);
+  assert.equal(pub.totals.all.shown, 7);
+  assert.match(html, /<th scope="row">All<\/th><td>-3\.00<\/td>/);
+});
+
+test("report: a category with only negative entries is its own line and counts in the total", async () => {
+  const { text, pub, html } = await negativeReport([
+    { date: "2025-03-01", category: "Hotel", kg_co2e: 50.26 },
+    { date: "2026-02-01", category: "Offset", kg_co2e: -5.044 },
+    { date: "2026-03-01", category: "Hotel", kg_co2e: 3.3 },
+  ]);
+  assert.match(text, /  Offset: -5\.04 kg CO2e/);
+  assert.match(text, /Total: 48\.6 kg CO2e/);
+  assert.match(text, /2026: -1\.74 kg CO2e/);
+  assert.deepEqual(pub.sources, ["hotel", "offset"]);
+  assert.equal(pub.totals.offset.shown, -5.04);
+  assert.equal(pub.totals.all.shown, 48.56);
+  assert.match(html, /<b>48\.6<\/b>/);
+  assert.match(html, /<th scope="row">Offset<\/th><td>-5\.04<\/td>/);
+});
+
+test("report: a negative month before the first positive month starts the series", async () => {
+  const { text, pub, html } = await negativeReport([
+    { date: "2025-03-01", category: "Hotel", kg_co2e: -200.4 },
+    { date: "2026-03-01", category: "Hotel", kg_co2e: 50.2 },
+  ]);
+  assert.match(text, /Total: -150 kg CO2e/);
+  assert.match(text, /2025: -200 kg CO2e/);
+  assert.match(text, /2026: 50 kg CO2e/);
+  assert.deepEqual(pub.years.map((y) => [y.year, y.total]), [["2025", -200], ["2026", 50]]);
+  assert.equal(pub.totals.all.shown, -150);
+  assert.match(html, /<b>-150<\/b>/);
+  assert.match(html, /<th scope="row">2025<\/th><td>-200<\/td>/);
+});
+
+test("report: a report with only one negative entry shows it and a negative total", async () => {
+  const { text, pub, html } = await negativeReport([{ date: "2026-03-01", category: "Offset", kg_co2e: -5.044 }]);
+  assert.match(text, /  Offset: -5\.04 kg CO2e/);
+  assert.match(text, /Total: -5\.04 kg CO2e/);
+  assert.doesNotMatch(text, /equal driving/);
+  assert.deepEqual(pub.sources, ["offset"]);
+  assert.equal(pub.totals.all.shown, -5.04);
+  assert.match(html, /<b>-5\.04<\/b>/);
+  assert.doesNotMatch(html, /equal driving/);
+  const { rects, labels } = chartBox(html);
+  assert.equal(rects.length, 1);
+  assert.ok(labels[0].end);
+  assert.match(html, /<th scope="row">March 2026<\/th><td>-5\.04<\/td><td>-5\.04<\/td>/);
+});
+
+test("report: a small and a large source in one year keep the bar widths of the shown total", async () => {
+  const { html } = await negativeReport([
+    { date: "2026-03-01", category: "A", kg_co2e: 0.09 },
+    { date: "2026-03-01", category: "B", kg_co2e: 1.83 },
+  ]);
+  assert.match(html, /width="22\.88"[^>]*><title>A: 0\.09 kg<\/title>/);
+  assert.match(html, /width="465\.13"[^>]*><title>B: 1\.83 kg<\/title>/);
+});
+
+test("report: a total of 0 prints the same in the text and on the page", async () => {
+  const { text, html } = await negativeReport([
+    { date: "2025-03-01", category: "Hotel", kg_co2e: 5 },
+    { date: "2026-03-01", category: "Hotel", kg_co2e: -5 },
+  ]);
+  const total = text.match(/Total: (\S+) kg CO2e/)[1];
+  assert.equal(total, "0.00");
+  assert.equal(text.match(/Hotel: (\S+) kg CO2e/)[1], total);
+  assert.equal(html.match(new RegExp(`<b>${total}</b>`, "g")).length, 2);
+  assert.match(html, new RegExp(`<th scope="row">Hotel</th><td>${total}</td>`));
+});
+
+test("report: a category whose entries cancel to a floating-point leftover has no line and no extra year", async () => {
+  const { text, pub } = await negativeReport([
+    { date: "2024-03-01", category: "Fix", kg_co2e: 0.3 },
+    { date: "2024-03-02", category: "Fix", kg_co2e: -0.1 },
+    { date: "2024-03-03", category: "Fix", kg_co2e: -0.2 },
+    { date: "2023-03-01", category: "Plus", kg_co2e: 0.1 },
+    { date: "2023-03-02", category: "Plus", kg_co2e: 0.2 },
+    { date: "2023-03-03", category: "Plus", kg_co2e: -0.3 },
+    { date: "2026-03-01", category: "Hotel", kg_co2e: 10 },
+  ]);
+  assert.doesNotMatch(text, /Fix|Plus/);
+  assert.deepEqual(pub.sources, ["hotel"]);
+  assert.deepEqual(pub.years.map((y) => y.year), ["2026"]);
+  assert.equal(pub.totals.all.shown, 10);
 });
 
 test("report: a year with no uncertainty has both range ends equal to its shown total", async () => {
@@ -701,6 +889,43 @@ test("command line: report names a data file that the settings give and that doe
   await writeFile(join(none, "emissions-tracker.json"), "{}");
   const b = await cli(["report", "--today", "2026-12-13"], { env, cwd: none });
   assert.ok(![...b.out, ...b.err].some((l) => l.includes("does not exist")), [...b.out, ...b.err].join("\n"));
+});
+
+test("command line: report names an ai-use folder that the settings give and that does not exist, and says nothing for the default folder", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-ai-missing-"));
+  const env = homeEnv(join(dir, "home"));
+  const setDir = (value) => writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use", ...(value === undefined ? {} : { dir: value }) }] }));
+  const note = (shown) => `There is no folder ${shown}, so the report counts nothing from it.`;
+  await setDir("data/ai-usee");
+  const text = await cli(["report", "--today", "2026-12-13"], { env, cwd: dir });
+  assert.equal(text.out.filter((l) => l === note("data/ai-usee/requests")).length, 1, text.out.join("\n"));
+  assert.deepEqual(text.err, []);
+  const json = await cli(["report", "--json", "-", "--today", "2026-12-13"], { env, cwd: dir });
+  JSON.parse(json.out.join("\n"));
+  assert.ok(json.err.includes(note("data/ai-usee/requests")), json.err.join("\n"));
+  assert.doesNotMatch(json.out.join("\n"), /ai-usee/);
+  // A path that is a file.
+  await mkdir(join(dir, "data"));
+  await writeFile(join(dir, "data", "ai-file"), "x");
+  await setDir("data/ai-file");
+  const file = await cli(["report", "--today", "2026-12-13"], { env, cwd: dir });
+  assert.ok(file.out.includes(note("data/ai-file/requests")), file.out.join("\n"));
+  // Cases with no note.
+  const silent = async (label, args = []) => {
+    const r = await cli(["report", "--today", "2026-12-13", ...args], { env, cwd: dir });
+    assert.ok(![...r.out, ...r.err].some((l) => l.includes("There is no folder")), `${label}: ${[...r.out, ...r.err].join("\n")}`);
+  };
+  await setDir(undefined);
+  await silent("source without dir");
+  await setDir("");
+  await silent("empty dir");
+  await mkdir(join(dir, "data", "ai-use", "requests"), { recursive: true });
+  await setDir("data/ai-use");
+  await silent("folder is there");
+  await rm(join(dir, "emissions-tracker.json"));
+  await rm(join(dir, "data"), { recursive: true });
+  await silent("no settings file");
+  await silent("no settings file, --live", ["--live", await mkdtemp(join(tmpdir(), "el-ai-live-"))]);
 });
 
 const AIR_KG = 62.9;
