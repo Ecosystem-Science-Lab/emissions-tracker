@@ -19,8 +19,9 @@ import { buildReport, publicReport } from "../src/report/build.mjs";
 import { renderHtml } from "../src/report/html.mjs";
 import { count, digitsFor, formatNumber, n, noteLines, reportText } from "../src/report/text.mjs";
 import { startServer } from "../src/collector/node-server.mjs";
-import { BUILTIN_SOURCES, checkOptions } from "../src/sources/index.mjs";
-import { unplacedModelsNote } from "../src/sources/ai-use.mjs";
+import { DEFAULT_SOURCES } from "../src/sources/defaults.mjs";
+import { BUILTIN_SOURCES, checkOptions, resolverFor } from "../src/sources/index.mjs";
+import { aiUseDir, unplacedModelsNote } from "../src/sources/ai-use.mjs";
 import { readJsonlDir, readTextIfExists } from "../src/util/files.mjs";
 
 const HELP = `emissions-tracker: record AI use and travel, and report the emissions.
@@ -31,6 +32,7 @@ Recording AI use on a machine
   collect     Read the agents' local files and add the model requests to an AI use file.
                 --label <name>    file name (default: this computer's name)
                 --dir <path>      AI use directory (default: dir of the ai-use source)
+                                  report reads only the folders of its ai-use sources
   push        Read the agents' local files and send new model requests to the collector.
   setup       Set up Claude Code, Gemini CLI, Codex and Antigravity to send AI use to a collector.
                 --endpoint <url>  collector's base URL
@@ -143,6 +145,23 @@ function aiOptions(project) {
   return ai;
 }
 
+/** A line for `collect` when no ai-use source of the settings reads `dir`, or null. */
+function unreadNote(project, dir) {
+  const resolve = resolverFor(project);
+  const readers = (project.sources ?? DEFAULT_SOURCES)
+    .filter((s) => (typeof s === "string" ? s : s?.module) === "ai-use")
+    .map((s) => {
+      try { return aiUseDir(typeof s === "string" ? {} : s, resolve); } catch { return null; } // a source with a bad dir reads no folder
+    });
+  const folders = readers.filter(Boolean);
+  if (folders.includes(dir)) return null;
+  if (!readers.length) return `The settings list no "ai-use" source, so \`report\` does not read ${dir}. Add { "module": "ai-use", "dir": "..." } to "sources". \`report\` reads only the folders that its sources name.`;
+  const where = project.sources ? project.file : "the default sources";
+  if (!folders.length) return `No "ai-use" source in ${where} reads ${dir}, and none of them reads a folder of AI use files.`;
+  if (!project.file) return `No "ai-use" source reads ${dir}. There is no emissions-tracker.json in ${project.baseDir}, so \`report\` in that folder reads ${folders.join(", ")}.`;
+  return `No "ai-use" source in ${where} reads ${dir}. Folders that \`report\` reads: ${folders.join(", ")}.`;
+}
+
 async function saveCalls(found, report, project, opts, say, match, cwd) {
   const ai = aiOptions(project);
   const named = Boolean(opts.dir && opts.dir !== true);
@@ -160,7 +179,9 @@ async function saveCalls(found, report, project, opts, say, match, cwd) {
   if (modelless > 0) say(`The AI use directory has ${count(modelless, "record", "records")} with no model name. The report leaves them out.`);
   say(`Wrote ${file}`);
   printTotals(summary, say);
-  if (project.sources && !sourceOptions(project, "ai-use") && !named) say(`The settings list no "ai-use" source, so \`report\` does not read ${dir}. Add { "module": "ai-use", "dir": "..." } to "sources". \`report\` reads only the folders that its sources name.`);
+  let unread = null;
+  try { unread = unreadNote(project, dir); } catch { /* report gives its own error for a bad dir */ }
+  if (unread) say(unread);
 }
 
 const notAccepted = (rejected) => `The collector did not accept ${n(rejected)} records. The next run sends them again. One possible cause: a collector accepts a tool that is not built in only with --tools.`;
