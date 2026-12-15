@@ -51,13 +51,15 @@ List it in `emissions-tracker.json`. The package passes every key other than `mo
 
 Rules the loader checks:
 
-- `key` must match `^[A-Za-z0-9_-]{1,60}$` and be unique across all sources.
+- `key` must match `^[A-Za-z0-9_-]{1,60}$` and be unique across all sources. A line without `key` is allowed only as a notes-only line (see Notes).
 - Each month is `YYYY-MM` and each value has numeric `low`, `central` and `high`. Use the same number three times when you have no range.
 - A source can return several lines (the `entries` source returns one per category) or none.
 - `notes`, when given, is a list of objects that each have a string `code` and a string `text`. The loader does not check `count` or `file`.
 - A module can list the option names it accepts as `options: ["survey"]`. The loader then stops on any other option, which catches a misspelled name. The built-in sources do this.
 
-**Notes.** The loader cannot check the wording of a note, so write each `text` as one full sentence that names the thing and states the number. `report` prints it. With `--json -` and with `--json` and no file name, notes go to standard error, so standard output holds only the JSON. `count` (a number) and `file` (a path) are optional.
+**Notes.** The loader cannot check the wording of a note, so write each `text` as one full sentence that names the thing and states the number. `report` prints it. With `--json -` and with `--json` and no file name, notes go to standard error, so standard output holds only the JSON. `count` (a number) and `file` (a path) are optional. When two notes have the same `code`, `file` and `text`, `report` prints the first one only.
+
+A module can also return a line with only `notes` (and a `label`), and no `key`, `months`, `info`, `factors` or `details`. Use it for a note that belongs to no report line, for example a file with no usable rows. Such a line never appears in the report.
 
 **Published fields.** The public report contains `months` (rounded, see [method-other.md](method-other.md)), `label`, `info` and `factors`. `details` and `notes` stay in `buildReport` output for your own use, and `report` prints each note. Put nothing in `info` that you would not publish. The command line and the report page treat an `info` as AI use when it has `model_requests` above 0, a number `tokens`, and numbers `kwh.low`, `kwh.central` and `kwh.high`; an `info` of your own with `model_requests` and no `tokens` or `kwh` is not shown as AI use.
 

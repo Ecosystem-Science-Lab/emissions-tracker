@@ -129,16 +129,18 @@ export interface SourceContext {
   options: Record<string, unknown>; today: string; config: ProjectConfig;
   resolve(path: string | null | undefined): string | null;
 }
+/** A line with only notes: it belongs to no report line and never appears in the report. */
+export interface NotesOnlyLine { key?: null; label?: string; notes: ReportNote[] }
 /** A source module: turns some activity into kg CO2e by month. */
-export interface SourceModule { name?: string; /** Option names the module accepts besides `key` and `label`. When given, any other option is an error. */ options?: string[]; load(ctx: SourceContext): Promise<SourceLine[]> | SourceLine[] }
+export interface SourceModule { name?: string; /** Option names the module accepts besides `key` and `label`. When given, any other option is an error. */ options?: string[]; load(ctx: SourceContext): Promise<Array<SourceLine | NotesOnlyLine>> | Array<SourceLine | NotesOnlyLine> }
 export const BUILTIN_SOURCES: Record<string, SourceModule>;
 export function resolveSource(spec: SourceSpec, baseDir: string): Promise<SourceModule>;
-export function loadSources(cfg: Partial<ProjectConfig>, opts: { today: string }): Promise<Array<SourceLine & { label: string; notes: ReportNote[] }>>;
+export function loadSources(cfg: Partial<ProjectConfig>, opts: { today: string }): Promise<Array<(SourceLine & { label: string; notes: ReportNote[] }) | { key: null; label: string | null; months: {}; notes: ReportNote[] }>>;
 export interface Report {
   name: string | null; today: string; labels: Record<string, string>; shown: Shown;
   equivalents: ReturnType<typeof equivalents> | null;
   info: Record<string, Record<string, unknown>>; factors: Record<string, string>; details: Record<string, unknown>;
-  notes?: Array<ReportNote & { source: string; label: string }>;
+  notes?: Array<ReportNote & { source: string | null; label: string | null }>;
 }
 export interface PublicReport {
   name: string | null; as_of: string; unit: "kg CO2e"; sources: string[]; labels: Record<string, string>;
