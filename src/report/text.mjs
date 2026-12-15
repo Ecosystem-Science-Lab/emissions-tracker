@@ -2,6 +2,13 @@
 // published figures all take their digits from this module, so one rule exists in one place.
 // This module imports nothing from series.mjs (series.mjs imports it).
 
+/**
+ * `value` rounded to `digits` decimal places, half away from zero, on the shortest decimal form of the number
+ * (the rule of the printer below). The report uses this one rounding everywhere, so a printed figure and a published figure agree at a tie.
+ */
+export const roundTo = (value, digits) =>
+  Number(new Intl.NumberFormat("en-US", { useGrouping: false, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value)) + 0;
+
 const tier = (v, kind) =>
   kind === "kwh" ? (v === 0 ? 3 : v < 0.01 ? Math.min(20, 1 - Math.floor(Math.log10(v))) : v < 10 ? 3 : v < 100 ? 1 : 0) : v < 10 ? 2 : v < 100 ? 1 : 0;
 
@@ -14,8 +21,14 @@ const tier = (v, kind) =>
  */
 export const digitsFor = (value, kind = "kg") => {
   const v = Math.abs(value);
-  return tier(Number(v.toFixed(tier(v, kind))), kind);
+  return tier(roundTo(v, tier(v, kind)), kind);
 };
+
+/**
+ * Decimal places for the total of a row (a year, a month, or the whole report). The row is a sum of the shown
+ * source figures, so it has at most the places of its sources, and at most the places of its own size.
+ */
+export const rowDigits = (pub, value) => Math.min(Math.max(0, ...pub.sources.map((s) => digitsFor(pub.totals[s].shown))), digitsFor(value));
 
 /** `value` with thousands separators and a fixed number of decimal places (default: `digitsFor(value, kind)`). */
 export const formatNumber = (value, kind = "kg", { digits = digitsFor(value, kind) } = {}) =>
@@ -34,12 +47,13 @@ export const isAiInfo = (i) => i?.model_requests > 0 && Number.isFinite(i.tokens
 export function reportText(pub) {
   if (!pub.sources.length) return [`No emissions recorded up to ${pub.as_of}.`];
   const t = pub.totals;
-  const kg = (x) => `${formatNumber(x)} kg CO2e`;
-  const range = (r) => (r.low === r.high ? "" : ` (${formatNumber(r.low, "kg", { digits: digitsFor(r.shown) })} to ${formatNumber(r.high, "kg", { digits: digitsFor(r.shown) })})`);
+  const kg = (x, digits = digitsFor(x)) => `${formatNumber(x, "kg", { digits })} kg CO2e`;
+  const rd = (x) => rowDigits(pub, x);
+  const range = (r, d = digitsFor(r.shown)) => (r.low === r.high ? "" : ` (${formatNumber(r.low, "kg", { digits: d })} to ${formatNumber(r.high, "kg", { digits: d })})`);
   const lines = [`Up to ${pub.as_of}`];
   for (const s of pub.sources) lines.push(`  ${pub.labels[s]}: ${kg(t[s].shown)}${range(t[s])}`);
-  if (t.all) lines.push(`  Total: ${kg(t.all.shown)}${range(t.all)}`);
-  for (const y of pub.years) lines.push(`  ${y.year}: ${formatNumber(y.total, "kg", { digits: digitsFor(t.all.shown) })} kg CO2e`);
+  if (t.all) lines.push(`  Total: ${kg(t.all.shown, rd(t.all.shown))}${range(t.all, rd(t.all.shown))}`);
+  for (const y of pub.years) lines.push(`  ${y.year}: ${kg(y.total, rd(y.total))}`);
   if (pub.equivalents) lines.push(pub.equivalents);
   // Each source that publishes model requests, whatever its key.
   for (const ai of Object.values(pub.info ?? {})) {

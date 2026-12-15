@@ -537,7 +537,7 @@ test("command line: an airport or cabin named like an Object.prototype member is
 });
 
 /** Write one Claude Code log line with this many output tokens into a temporary home, and run `collect` and `report` on it. */
-async function kwhRun(output) {
+async function kwhRun(output, kwh = null) {
   const dir = await mkdtemp(join(tmpdir(), "el-kwh-"));
   const env = homeEnv(join(dir, "home"));
   const proj = join(env.CLAUDE_CONFIG_DIR, "projects", "-home-dev-code-my-project");
@@ -546,7 +546,16 @@ async function kwhRun(output) {
   const line = { type: "assistant", requestId: "req_1", timestamp: "2026-03-01T10:00:00.000Z", sessionId: "s1", cwd: "/home/dev/code/my-project", message: { id: "m1", model: "claude-opus-5-5", role: "assistant", usage } };
   await writeFile(join(proj, "s1.jsonl"), JSON.stringify(line) + "\n");
   const config = join(dir, "emissions-tracker.json");
-  await writeFile(config, JSON.stringify({ match: "my-project", sources: [{ module: "ai-use" }] }));
+  const source = { module: "ai-use" };
+  if (kwh) {
+    // A copy of the factors where one million output tokens are exactly one million effective tokens, and every class has these kWh per million.
+    const factors = JSON.parse(await readFile(fileURLToPath(new URL("../factors/ai-energy.json", import.meta.url)), "utf8"));
+    factors.token_weights.divisor = 1;
+    for (const c of Object.values(factors.classes).filter((c) => typeof c === "object")) c.kwh_per_million_effective_tokens = kwh;
+    source.factors = join(dir, "factors.json");
+    await writeFile(source.factors, JSON.stringify(factors));
+  }
+  await writeFile(config, JSON.stringify({ match: "my-project", sources: [source] }));
   const collect = await cli(["collect", "--config", config, "--tools", "claude", "--label", "a"], { env, cwd: dir });
   await cli(["report", "--config", config, "--today", "2026-12-13", "--json", join(dir, "r.json"), "--html", join(dir, "r.html")], { env, cwd: dir });
   const pub = JSON.parse(await readFile(join(dir, "r.json"), "utf8"));
@@ -578,11 +587,53 @@ test("report: a total that rounds up to 10 kg shows its years with one decimal",
   const env = homeEnv(join(dir, "home"));
   const args = ["report", "--config", config, "--today", "2026-12-13"];
   const { out } = await cli(args, { env, cwd: dir });
-  await cli([...args, "--json", join(dir, "r.json")], { env, cwd: dir });
+  await cli([...args, "--json", join(dir, "r.json"), "--html", join(dir, "r.html")], { env, cwd: dir });
   const text = out.join("\n");
   assert.match(text, /Total: 10\.0 kg CO2e/);
   assert.match(text, /2025: 4\.3 kg CO2e/);
   assert.match(text, /2026: 5\.7 kg CO2e/);
   const pub = JSON.parse(await readFile(join(dir, "r.json"), "utf8"));
   assert.deepEqual(pub.years.map((y) => y.total), [4.3, 5.7]);
+  const html = await readFile(join(dir, "r.html"), "utf8");
+  assert.match(html, /<th scope="row">2025<\/th><td>4\.3<\/td><td>4\.3<\/td>/);
+  assert.match(html, /<th scope="row">March 2026<\/th><td>5\.7<\/td><td>5\.7<\/td>/);
+  assert.match(html, />5\.7 kg<\/text>/);
+  assert.doesNotMatch(html, /4\.30|5\.70/);
+});
+
+test("kWh: collect, the page and the JSON round a tie the same way", async () => {
+  const cases = [
+    [{ low: 3, central: 9.9995, high: 12 }, "10.0 (3.0 to 12.0)", { low: 3, central: 10, high: 12 }],
+    [{ low: 0.5005, central: 1, high: 4.0005 }, "1.000 (0.501 to 4.001)", { low: 0.501, central: 1, high: 4.001 }],
+  ];
+  for (const [kwh, text, json] of cases) {
+    const r = await kwhRun(1e6, kwh);
+    assert.equal(r.collect, `Electricity, kWh: ${text}`);
+    assert.equal(r.page, text);
+    assert.deepEqual(r.json, json);
+  }
+});
+
+test("report: a small year of a report with two sources keeps its decimals", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-two-"));
+  const entry = (date, category, kg) => ({ date, category, kg_co2e: kg });
+  const entries = [entry("2024-03-01", "Hotel", 0.49), entry("2025-03-01", "Hotel", 0.49), entry("2026-03-01", "Hotel", 0.02), entry("2026-03-01", "Train", 100)];
+  await writeFile(join(dir, "other.json"), JSON.stringify({ entries }));
+  const config = join(dir, "emissions-tracker.json");
+  await writeFile(config, JSON.stringify({ sources: [{ module: "entries", file: "other.json" }] }));
+  const env = homeEnv(join(dir, "home"));
+  const args = ["report", "--config", config, "--today", "2026-12-13"];
+  const { out } = await cli(args, { env, cwd: dir });
+  await cli([...args, "--json", join(dir, "r.json"), "--html", join(dir, "r.html")], { env, cwd: dir });
+  const text = out.join("\n");
+  assert.match(text, /Total: 101 kg CO2e/);
+  assert.match(text, /2024: 0\.49 kg CO2e/);
+  assert.match(text, /2025: 0\.49 kg CO2e/);
+  assert.match(text, /2026: 100 kg CO2e/);
+  const html = await readFile(join(dir, "r.html"), "utf8");
+  assert.match(html, /<th scope="row">2024<\/th><td>0\.49<\/td><td>0<\/td><td>0\.49<\/td>/);
+  assert.match(html, /<th scope="row">2026<\/th><td>0\.02<\/td><td>100<\/td><td>100<\/td>/);
+  assert.match(html, /<th scope="row">March 2024<\/th><td>0\.49<\/td><td>0<\/td><td>0\.49<\/td>/);
+  assert.match(html, />0\.49 kg<\/text>/);
+  assert.match(html, /<b>101<\/b>/);
 });

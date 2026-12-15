@@ -3,7 +3,9 @@
 // A source is one line of the report: AI use, air travel, or a category of other emissions.
 // Each source is a map `{ "YYYY-MM": { low, central, high } }` in kg CO2e.
 
-import { digitsFor } from "./text.mjs";
+import { digitsFor, roundTo } from "./text.mjs";
+
+export { roundTo };
 
 const zero = () => ({ low: 0, central: 0, high: 0 });
 const plus = (a, b) => ({ low: a.low + b.low, central: a.central + b.central, high: a.high + b.high });
@@ -43,9 +45,6 @@ export function monthlySeries(sources, endMonth) {
   });
 }
 
-/** `n` rounded to `digits` decimal places. */
-export const roundTo = (n, digits) => Math.round(n * 10 ** digits) / 10 ** digits;
-const cents = (n) => Math.round(n * 100) / 100;
 
 /**
  * Round `values` to `digits` decimal places so that the rounded values add up to `target`
@@ -123,17 +122,18 @@ export function shownFigures(series, { digits = (n) => digitsFor(n, "kg") } = {}
       });
     });
   }
-  const sumShown = (values) => cents(sources.reduce((n, s) => n + values[s], 0));
+  const sumShown = (values) => roundTo(sources.reduce((n, s) => n + values[s], 0), 2);
   const all = sumShown(grand);
+  const sumPlaces = Math.max(0, ...Object.values(places));
   yearIdx.forEach(({ idx }, y) => {
     const row = yearRows[y];
     row.total = sumShown(row.values);
     for (const i of idx) monthRows[i].total = sumShown(monthRows[i].values);
     const rows = idx.map((i) => series[i]);
-    Object.assign(row, rangeEnds(row.total, sumOf(rows, null), sumOf(rows, null, "low"), sumOf(rows, null, "high"), digits(all)));
+    Object.assign(row, rangeEnds(row.total, sumOf(rows, null), sumOf(rows, null, "low"), sumOf(rows, null, "high"), Math.min(sumPlaces, digits(row.total))));
   });
   const totals = {};
   for (const s of sources) totals[s] = { shown: grand[s], ...rangeEnds(grand[s], sumOf(series, s), sumOf(series, s, "low"), sumOf(series, s, "high"), places[s]) };
-  totals.all = { shown: all, ...rangeEnds(all, sumOf(series, null), sumOf(series, null, "low"), sumOf(series, null, "high"), digits(all)) };
+  totals.all = { shown: all, ...rangeEnds(all, sumOf(series, null), sumOf(series, null, "low"), sumOf(series, null, "high"), Math.min(sumPlaces, digits(all))) };
   return { sources, totals, years: yearRows, months: monthRows };
 }
