@@ -383,6 +383,41 @@ test("collect --dir: one line says when no ai-use source of the settings reads t
   assert.ok(missing.notes[0].includes("The settings list no"));
 });
 
+test("collect without --dir: stops before it writes when the first ai-use source reads no folder", async () => {
+  const root = await mkdtemp(join(tmpdir(), "el-nodir-"));
+  const env = homeEnv(root);
+  const machine = join(root, ".emissions-tracker");
+  await mkdir(machine, { recursive: true });
+  const line = { ts: "2026-12-01T10:00:00.000Z", conversation: "c0", model: "Gemini 3.1 Pro (High)", input: 50, cache_write: 0, cache_read: 0, output: 5 };
+  await writeFile(join(machine, "antigravity.jsonl"), JSON.stringify(line) + "\n");
+  let n = 0;
+  const setup = async (sources) => {
+    const project = join(root, `project${++n}`);
+    await mkdir(project, { recursive: true });
+    const config = join(project, "emissions-tracker.json");
+    await writeFile(config, JSON.stringify({ sources }));
+    return { project, config, collect: () => cli(["collect", "--match", "x", "--tools", "antigravity", "--label", `l${n}`, "--config", config], { env, cwd: project }) };
+  };
+  const ai = (dir) => ({ module: "ai-use", dir });
+  const nothing = async (project) => assert.deepEqual(await readdir(project), ["emissions-tracker.json"], "nothing is written");
+
+  for (const dir of [false, 0, ""]) {
+    const c = await setup([ai(dir)]);
+    await assert.rejects(c.collect(), new RegExp(`The first "ai-use" source in .* has "dir": ${JSON.stringify(dir)}, so it reads no folder and collect has no folder to write to\\. Give --dir <path>`));
+    await nothing(c.project);
+  }
+
+  for (const dir of [true, 5]) {
+    const c = await setup([ai(dir)]);
+    await assert.rejects(c.collect(), /The first "ai-use" source in .* has "dir": (true|5)\. "dir" must be the path of a folder, as text\./);
+    await nothing(c.project);
+  }
+
+  const second = await setup([{ ...ai(false), key: "a" }, { ...ai("b"), key: "b" }]);
+  await assert.rejects(second.collect(), /The first "ai-use" source in .* has "dir": false, so it reads no folder/);
+  await nothing(second.project);
+});
+
 test("push: rows are checked and reduced to the stored fields", () => {
   const ok = { id: "codex-resp:r1", model: "gpt-5.4", tool: "codex", ts: "2026-12-09T10:00:00.000Z", session: "s", input: 3003, cache_read: 6000, output: 300, keyless: true, cwd: "/home/dev/secret", prompt: "x" };
   const c = cleanPushedCall(ok);
