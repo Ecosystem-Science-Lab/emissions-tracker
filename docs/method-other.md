@@ -11,6 +11,8 @@ Each category becomes its own source in the report, named as you write it. Recor
 
 An entry dated after the report date is left out until the report date reaches the date of the entry.
 
+An entry can have a negative value, for example a credit. The report counts every month with a value other than 0, of either sign. A category with only negative entries is its own line, and the Total is the sum of all lines. Activity factors and sources of your own can also be negative and count the same way. A month with a value of 1e-9 kg or less, such as the leftover of 0.1 + 0.2 - 0.3, counts as 0.
+
 ## Rounding
 
 A report shows each source's grand total rounded once, to two decimals below 10 kg, one decimal below 100 kg, and whole kilograms from 100 kg. The report then rounds the years with largest-remainder rounding, so that the shown years add up to the shown total. It rounds the months of each year in the same way, so that they add up to the shown year. Plain rounding does not do this: three years of 6,332.61, 1,583.15 and 1,604.71 kg show 6,333 + 1,583 + 1,605 = 9,521 when rounded one by one, against a total of 9,520.
