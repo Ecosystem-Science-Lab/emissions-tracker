@@ -534,3 +534,59 @@ test("command line: an airport or cabin named like an Object.prototype member is
   await assert.rejects(run({ to: "toString" }), /Unknown airport toString/);
   await assert.rejects(run({ cabin: "toString" }), /Unknown cabin "toString"/);
 });
+
+test("command line: report names a data file that the settings give and that does not exist, and says nothing for a default path", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-missing-"));
+  const settings = { sources: [{ module: "air-travel", file: "data/travle.json" }, { module: "entries", file: "data/othr.json" }, { module: "activity", key: "car", file: "data/car.csv", kg_co2e_per_unit: 1 }] };
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify(settings));
+  const env = homeEnv(join(dir, "home"));
+  const texts = [
+    "The file data/travle.json does not exist, so the report counts nothing from it.",
+    "The file data/othr.json does not exist, so the report counts nothing from it.",
+    "The file data/car.csv does not exist, so the report counts nothing from it.",
+  ];
+  const text = await cli(["report", "--today", "2026-12-13"], { env, cwd: dir });
+  for (const t of texts) assert.ok(text.out.includes(t), text.out.join("\n"));
+  assert.deepEqual(text.err, []);
+  const json = await cli(["report", "--json", "-", "--today", "2026-12-13"], { env, cwd: dir });
+  const pub = JSON.parse(json.out.join("\n"));
+  for (const t of texts) assert.ok(json.err.includes(t), json.err.join("\n"));
+  assert.doesNotMatch(json.out.join("\n"), /travle|othr|entries-notes/);
+  assert.ok(!pub.sources.includes("entries-notes") && !("entries-notes" in pub.labels));
+  // No settings file, and settings with no sources: the default paths give no note.
+  const none = await mkdtemp(join(tmpdir(), "el-missing-none-"));
+  const a = await cli(["report", "--today", "2026-12-13"], { env, cwd: none });
+  assert.ok(![...a.out, ...a.err].some((l) => l.includes("does not exist")), [...a.out, ...a.err].join("\n"));
+  await writeFile(join(none, "emissions-tracker.json"), "{}");
+  const b = await cli(["report", "--today", "2026-12-13"], { env, cwd: none });
+  assert.ok(![...b.out, ...b.err].some((l) => l.includes("does not exist")), [...b.out, ...b.err].join("\n"));
+});
+
+test("command line: report counts the flight legs, activity rows and other entries that have no valid date, one note per file", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-undated-"));
+  await mkdir(join(dir, "data"));
+  const leg = (date) => ({ date, from: "PHX", to: "LAX", cabin: "economy", distance_km: 500 });
+  await writeFile(join(dir, "data", "travel.json"), JSON.stringify({ trips: [{ legs: [leg("2026-02-30"), leg("2026-03-02")] }] }));
+  const entry = (date) => ({ date, category: "Hotel nights", kg_co2e: 10 });
+  await writeFile(join(dir, "data", "other.json"), JSON.stringify({ entries: [entry("2026-02-30"), entry("2026-03 "), entry("2026-03-05")] }));
+  await writeFile(join(dir, "data", "car.csv"), "date,quantity\n2026-03-1,5\n,5\n2026-03-04,5\n");
+  const sources = [{ module: "air-travel" }, { module: "entries" }, { module: "activity", key: "car", file: "data/car.csv", kg_co2e_per_unit: 1 }];
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources }));
+  const env = homeEnv(join(dir, "home"));
+  const { out, err } = await cli(["report", "--today", "2026-12-13"], { env, cwd: dir });
+  for (const t of [
+    "The report leaves out 1 flight leg in data/travel.json that has no valid date.",
+    "The report leaves out 2 entries in data/other.json that have no valid date.",
+    "The report leaves out 2 entries in data/car.csv that have no valid date.",
+  ]) assert.ok(out.includes(t), out.join("\n"));
+  assert.deepEqual(err, []);
+  // Only the good rows count, and the note line is not in the public report.
+  const json = await cli(["report", "--json", "-", "--today", "2026-12-13"], { env, cwd: dir });
+  const pub = JSON.parse(json.out.join("\n"));
+  assert.deepEqual(pub.sources.sort(), ["air_travel", "car", "hotel_nights"]);
+  assert.equal(pub.totals.hotel_nights.shown, 10);
+  assert.equal(pub.totals.car.shown, 5);
+  assert.ok(!("entries-notes" in pub.totals));
+  assert.doesNotMatch(json.out.join("\n"), /entries-notes|no valid date/);
+  assert.equal(json.err.filter((l) => l.includes("no valid date")).length, 3);
+});
