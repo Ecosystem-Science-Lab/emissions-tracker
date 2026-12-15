@@ -658,3 +658,21 @@ test("report: years with a negative entry add up to the shown total", async () =
   assert.match(html, /<th scope="row">2026<\/th><td>-10\.04<\/td><td>-10\.04<\/td>/);
   assert.match(html, />-10\.04 kg<\/text>/);
 });
+
+test("report: a year with no uncertainty has both range ends equal to its shown total", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-flat-"));
+  const entry = (date, kg) => ({ date, category: "Hotel", kg_co2e: kg });
+  await writeFile(join(dir, "other.json"), JSON.stringify({ entries: [entry("2025-03-01", 4.349), entry("2026-03-01", 5.647)] }));
+  const config = join(dir, "emissions-tracker.json");
+  await writeFile(config, JSON.stringify({ sources: [{ module: "entries", file: "other.json" }] }));
+  const env = homeEnv(join(dir, "home"));
+  const args = ["report", "--config", config, "--today", "2026-12-13"];
+  await cli([...args, "--json", join(dir, "r.json"), "--html", join(dir, "r.html")], { env, cwd: dir });
+  const { out } = await cli(args, { env, cwd: dir });
+  assert.match(out.join("\n"), /2025: 4\.4 kg CO2e\n/);
+  const pub = JSON.parse(await readFile(join(dir, "r.json"), "utf8"));
+  const y = pub.years.find((r) => r.year === "2025");
+  assert.deepEqual([y.low, y.total, y.high], [4.4, 4.4, 4.4]);
+  const html = await readFile(join(dir, "r.html"), "utf8");
+  assert.match(html, /<th scope="row">2025<\/th><td>4\.4<\/td><td>4\.4<\/td><td>4\.4 to 4\.4<\/td>/);
+});

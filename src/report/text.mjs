@@ -25,10 +25,15 @@ export const digitsFor = (value, kind = "kg") => {
 };
 
 /**
- * Decimal places for the total of a row (a year, a month, or the whole report). The row is a sum of the shown
- * source figures, so it has at most the places of its sources, and at most the places of its own size.
+ * Decimal places for the total of a row (a year, a month, or the whole report), by this rule: at most
+ * `sumPlaces`, the most places of any source, because the row is a sum of shown source figures; and at least
+ * the places of the grand total `all`, so that rows with a negative part still add up to it. Between these
+ * limits the row has the places of its own size. `digits` gives the places for a size (default: kg).
  */
-export const rowDigits = (pub, value) => Math.min(Math.max(0, ...pub.sources.map((s) => digitsFor(pub.totals[s].shown))), Math.max(digitsFor(value), digitsFor(pub.totals.all.shown)));
+export const rowPlaces = (sumPlaces, value, all, digits = digitsFor) => Math.min(sumPlaces, Math.max(digits(value), digits(all)));
+
+/** `rowPlaces` for a public report `pub`: the sources' places come from their shown totals. */
+export const rowDigits = (pub, value) => rowPlaces(Math.max(0, ...pub.sources.map((s) => digitsFor(pub.totals[s].shown))), value, pub.totals.all.shown);
 
 /** `value` with thousands separators and a fixed number of decimal places (default: `digitsFor(value, kind)`). */
 export const formatNumber = (value, kind = "kg", { digits = digitsFor(value, kind) } = {}) =>
