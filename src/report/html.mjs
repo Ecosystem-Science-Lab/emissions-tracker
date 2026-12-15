@@ -1,11 +1,14 @@
 // A self-contained HTML page from the public report (publicReport in build.mjs). It uses only
 // the shown, rounded figures, so it can be published as it is. Restyle it through the CSS
 // variables at the top of the page, or build your own page from the JSON.
+import { ZERO_LIMIT } from "./series.mjs";
 import { digitsFor, formatNumber, isAiInfo, rowDigits } from "./text.mjs";
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const fmt = (n, digits) => formatNumber(n, "kg", { digits });
-const kg = (n, digits) => (n === 0 ? "0" : fmt(n, digits));
+const kg = (n, digits) => fmt(n, digits);
+// One source in one year or one month: a shown 0 stays "0", unless the whole row totals 0.
+const cell = (n, digits, rowTotal) => (n === 0 && rowTotal !== 0 ? "0" : fmt(n, digits));
 const monthName = (ym) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 const PART_NAMES = { electricity: "data center electricity", training: "model training", hardware: "the manufacture of the servers", construction: "the construction of the data centers" };
 
@@ -21,31 +24,55 @@ function aiParts(ai) {
 
 const PALETTE = ["#3b6e8f", "#6a9a5b", "#c08a3e", "#8c5d8f", "#5f7f7a", "#a65d57", "#7d7d7d"];
 
-/** A horizontal stacked bar per year, drawn from the shown values. */
+/**
+ * A horizontal stacked bar per year, drawn from the shown values. Values above 0 stack to the
+ * right of the zero position and values below 0 stack to the left of it. When a value is below 0,
+ * a zero line marks the zero position.
+ */
 function yearChart(pub, colors) {
   const rd = (x) => rowDigits(pub, x);
   const rows = pub.years;
   if (!rows.length) return "";
-  const max = Math.max(...rows.map((r) => r.total), 1e-9);
+  const r2 = (x) => Math.round(x * 100) / 100;
+  const sum = (r, pick) => pub.sources.reduce((a, s) => a + pick(r.values[s]), 0);
+  const hi = Math.max(0, ...rows.map((r) => sum(r, (v) => Math.max(v, 0))));
+  const lo = Math.min(0, ...rows.map((r) => sum(r, (v) => Math.min(v, 0))));
+  const span = Math.max(hi - lo, 1e-9);
   const W = 640;
   const label = 56;
   const value = 96;
-  const plot = W - label - value;
+  const left = lo < 0 ? value : 0;
+  const plot = W - label - left - value;
+  const zero = r2(label + left + (-lo / span) * plot);
   const bar = 22;
   const gap = 12;
   const H = rows.length * (bar + gap) + gap;
   const parts = rows.map((r, i) => {
     const y = gap + i * (bar + gap);
-    let x = label;
+    let right = zero;
+    let leftEnd = zero;
     const rects = pub.sources.map((s) => {
-      const w = Math.round((r.values[s] / max) * plot * 100) / 100;
-      const rect = w > 0 ? `<rect x="${x}" y="${y}" width="${w}" height="${bar}" fill="${colors[s]}"><title>${esc(pub.labels[s])}: ${kg(r.values[s], r.digits[s])} kg</title></rect>` : "";
-      x = Math.round((x + w) * 100) / 100;
-      return rect;
+      const v = r.values[s];
+      const w = r2((Math.abs(v) / span) * plot);
+      if (!(w > 0)) return "";
+      let x;
+      if (v > 0) {
+        x = right;
+        right = r2(right + w);
+      } else {
+        leftEnd = r2(leftEnd - w);
+        x = leftEnd;
+      }
+      return `<rect x="${x}" y="${y}" width="${w}" height="${bar}" fill="${colors[s]}"><title>${esc(pub.labels[s])}: ${kg(v, r.digits[s])} kg</title></rect>`;
     });
-    return `<text x="0" y="${y + bar * 0.7}" class="axis">${esc(r.year)}</text>${rects.join("")}<text x="${Math.round((x + 6) * 100) / 100}" y="${y + bar * 0.7}" class="num">${kg(r.total, rd(r.total))} kg</text>`;
+    const text = `${fmt(r.total, rd(r.total))} kg`;
+    const num = r.total < 0
+      ? `<text x="${r2(leftEnd - 6)}" y="${y + bar * 0.7}" class="num" text-anchor="end">${text}</text>`
+      : `<text x="${r2(right + 6)}" y="${y + bar * 0.7}" class="num">${text}</text>`;
+    return `<text x="0" y="${y + bar * 0.7}" class="axis">${esc(r.year)}</text>${rects.join("")}${num}`;
   });
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Emissions by year and source">${parts.join("")}</svg>`;
+  const line = lo < 0 ? `<line x1="${zero}" x2="${zero}" y1="0" y2="${H}" class="zero"/>` : "";
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Emissions by year and source">${parts.join("")}${line}</svg>`;
 }
 
 /**
@@ -63,11 +90,11 @@ export function renderHtml(pub, { title = null, intro = null } = {}) {
     .join("");
   const head = pub.sources.map((s) => `<th scope="col">${esc(pub.labels[s])}</th>`).join("");
   const yearRows = pub.years
-    .map((y) => `<tr><th scope="row">${y.year}</th>${pub.sources.map((s) => `<td>${kg(y.values[s], y.digits[s])}</td>`).join("")}<td>${kg(y.total, rd(y.total))}</td><td>${kg(y.low, rd(y.total))} to ${kg(y.high, rd(y.total))}</td></tr>`)
+    .map((y) => `<tr><th scope="row">${y.year}</th>${pub.sources.map((s) => `<td>${cell(y.values[s], y.digits[s], y.total)}</td>`).join("")}<td>${kg(y.total, rd(y.total))}</td><td>${kg(y.low, rd(y.total))} to ${kg(y.high, rd(y.total))}</td></tr>`)
     .join("");
   const monthRows = pub.months
-    .filter((m) => m.total > 0)
-    .map((m) => `<tr><th scope="row">${monthName(m.month)}</th>${pub.sources.map((s) => `<td>${kg(m.values[s], m.digits[s])}</td>`).join("")}<td>${kg(m.total, rd(m.total))}</td></tr>`)
+    .filter((m) => pub.sources.some((s) => Math.abs(m.values[s]) > ZERO_LIMIT))
+    .map((m) => `<tr><th scope="row">${monthName(m.month)}</th>${pub.sources.map((s) => `<td>${cell(m.values[s], m.digits[s], m.total)}</td>`).join("")}<td>${kg(m.total, rd(m.total))}</td></tr>`)
     .join("");
   const ai = Object.values(pub.info ?? {}).find(isAiInfo) ?? null;
   const kd = ai ? digitsFor(ai.kwh.central, "kwh") : 0;
@@ -98,6 +125,7 @@ td { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .scroll { overflow-x: auto; }
 svg { width: 100%; height: auto; display: block; margin: 8px 0; }
 svg .axis { font: 13px system-ui, sans-serif; fill: var(--muted); }
+svg .zero { stroke: var(--muted); stroke-width: 1; }
 svg .num { font: 13px var(--mono); fill: var(--ink); }
 .key { display: inline-flex; align-items: center; gap: 6px; margin-right: 16px; font-size: 0.9rem; }
 .key i { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
@@ -126,7 +154,7 @@ ${yearChart(pub, colors)}
 <tbody>${sourceRows}</tbody>
 </table></div>
 <h2>Emissions by Month</h2>
-<p class="muted">Months with no emissions are left out.</p>
+<p class="muted">Months in which every source shows 0 are left out.</p>
 <div class="scroll"><table>
 <thead><tr><th scope="col">Month</th>${head}<th scope="col">Total</th></tr></thead>
 <tbody>${monthRows}</tbody>
