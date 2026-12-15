@@ -28,7 +28,7 @@ export const digitsFor = (value, kind = "kg") => {
  * Decimal places for the total of a row (a year, a month, or the whole report). The row is a sum of the shown
  * source figures, so it has at most the places of its sources, and at most the places of its own size.
  */
-export const rowDigits = (pub, value) => Math.min(Math.max(0, ...pub.sources.map((s) => digitsFor(pub.totals[s].shown))), digitsFor(value));
+export const rowDigits = (pub, value) => Math.min(Math.max(0, ...pub.sources.map((s) => digitsFor(pub.totals[s].shown))), Math.max(digitsFor(value), digitsFor(pub.totals.all.shown)));
 
 /** `value` with thousands separators and a fixed number of decimal places (default: `digitsFor(value, kind)`). */
 export const formatNumber = (value, kind = "kg", { digits = digitsFor(value, kind) } = {}) =>

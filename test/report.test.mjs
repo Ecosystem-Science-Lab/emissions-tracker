@@ -605,6 +605,8 @@ test("kWh: collect, the page and the JSON round a tie the same way", async () =>
   const cases = [
     [{ low: 3, central: 9.9995, high: 12 }, "10.0 (3.0 to 12.0)", { low: 3, central: 10, high: 12 }],
     [{ low: 0.5005, central: 1, high: 4.0005 }, "1.000 (0.501 to 4.001)", { low: 0.501, central: 1, high: 4.001 }],
+    // Two significant figures give 0.0100 here, which is in the three-decimal tier.
+    [{ low: 0.005, central: 0.00995, high: 0.02 }, "0.010 (0.005 to 0.020)", { low: 0.005, central: 0.01, high: 0.02 }],
   ];
   for (const [kwh, text, json] of cases) {
     const r = await kwhRun(1e6, kwh);
@@ -636,4 +638,23 @@ test("report: a small year of a report with two sources keeps its decimals", asy
   assert.match(html, /<th scope="row">March 2024<\/th><td>0\.49<\/td><td>0<\/td><td>0\.49<\/td>/);
   assert.match(html, />0\.49 kg<\/text>/);
   assert.match(html, /<b>101<\/b>/);
+});
+
+test("report: years with a negative entry add up to the shown total", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-neg-"));
+  const entry = (date, kg) => ({ date, category: "Hotel", kg_co2e: kg });
+  await writeFile(join(dir, "other.json"), JSON.stringify({ entries: [entry("2025-03-01", 1.01), entry("2026-03-01", -10.04)] }));
+  const config = join(dir, "emissions-tracker.json");
+  await writeFile(config, JSON.stringify({ sources: [{ module: "entries", file: "other.json" }] }));
+  const env = homeEnv(join(dir, "home"));
+  const args = ["report", "--config", config, "--today", "2026-12-13"];
+  const { out } = await cli(args, { env, cwd: dir });
+  await cli([...args, "--html", join(dir, "r.html")], { env, cwd: dir });
+  const text = out.join("\n");
+  assert.match(text, /2025: 1\.01 kg CO2e/);
+  assert.match(text, /2026: -10\.04 kg CO2e/);
+  assert.match(text, /Total: -9\.03 kg CO2e/);
+  const html = await readFile(join(dir, "r.html"), "utf8");
+  assert.match(html, /<th scope="row">2026<\/th><td>-10\.04<\/td><td>-10\.04<\/td>/);
+  assert.match(html, />-10\.04 kg<\/text>/);
 });

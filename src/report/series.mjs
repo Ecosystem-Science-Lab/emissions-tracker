@@ -45,7 +45,6 @@ export function monthlySeries(sources, endMonth) {
   });
 }
 
-
 /**
  * Round `values` to `digits` decimal places so that the rounded values add up to `target`
  * (largest-remainder rounding). `target` is in units of the last place; it defaults to the sum
@@ -130,7 +129,7 @@ export function shownFigures(series, { digits = (n) => digitsFor(n, "kg") } = {}
     row.total = sumShown(row.values);
     for (const i of idx) monthRows[i].total = sumShown(monthRows[i].values);
     const rows = idx.map((i) => series[i]);
-    Object.assign(row, rangeEnds(row.total, sumOf(rows, null), sumOf(rows, null, "low"), sumOf(rows, null, "high"), Math.min(sumPlaces, digits(row.total))));
+    Object.assign(row, rangeEnds(row.total, sumOf(rows, null), sumOf(rows, null, "low"), sumOf(rows, null, "high"), Math.min(sumPlaces, Math.max(digits(row.total), digits(all)))));
   });
   const totals = {};
   for (const s of sources) totals[s] = { shown: grand[s], ...rangeEnds(grand[s], sumOf(series, s), sumOf(series, s, "low"), sumOf(series, s, "high"), places[s]) };
