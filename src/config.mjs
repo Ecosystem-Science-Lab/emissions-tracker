@@ -36,7 +36,7 @@ function parseCollector(url) {
   // The calls and logs paths are added to the end, so a query or fragment would swallow them.
   if (/[?#]/.test(text)) throw new Error("Not a collector URL. A collector URL has no query and no fragment.");
   // A user name or password in the address would be written to settings files and backup copies, and Node's fetch refuses to send to it with an error that repeats it.
-  if (/^https?:\/\/[^/]*@/i.test(text)) throw new Error(USER_INFO);
+  if (addressParts(text).userInfo) throw new Error(USER_INFO);
   const raw = trimSlashes(text).replace(/\/v1\/(logs|calls)$/, "");
   const base = trimSlashes(raw);
   // One suffix is removed. A second one would be a path of the collector, and reading the saved address again would remove it.
@@ -44,11 +44,8 @@ function parseCollector(url) {
   let valid = /^https?:\/\/[^/]+/i.test(base);
   if (valid) {
     try {
-      // The pattern above misses forms that the URL parser reads as user info, such as https:\/user:pw@host. The parsed fields catch them.
-      const parsed = new URL(base);
-      if (parsed.username || parsed.password) throw new Error(USER_INFO);
-    } catch (err) {
-      if (err.message === USER_INFO) throw err;
+      new URL(base);
+    } catch {
       valid = false;
     }
   }
@@ -59,15 +56,28 @@ function parseCollector(url) {
 const SLASH_BEFORE_SUFFIX = "Not a collector URL. Remove the slash before /v1/logs or /v1/calls, or give the base URL, for example https://example.org/ai-use.";
 
 /**
- * `value` as a message may show it: from the first ? or # on, and any user name and password, are removed. `text` is the address that is left.
- * `userInfo` and `cut` say whether user info, or a query or fragment, was removed. A value with no scheme (user:pw@host/x) loses its user info too.
- * A value that is not text gives a fixed text.
+ * One rule for the parts of an address that a message or a backup copy must not show, read the way the URL parser that `fetch` and the agents use reads it.
+ * Returns { text, userInfo, cut }. `userInfo` is true when the address has a user name or password, and `cut` when it has a query or fragment.
+ * `text` is the address as written when it has neither. Otherwise it is the scheme, host, port and path only, or null when those cannot be told
+ * (no scheme, or text that is not a URL). `text` is null for a value that is not text.
  */
-export function shownAddress(value) {
-  if (typeof value !== "string") return { text: "a value that is not text", userInfo: false, cut: false };
-  const cut = value.replace(/[?#][\s\S]*$/, "");
-  const text = /^[^:/?#]+:\/\//.test(cut) ? cut.replace(/^([^:/?#]+:\/\/)[^/\\]*@/, "$1") : cut.replace(/^([/\\]*)[^/\\]*@/, "$1");
-  return { text, userInfo: text !== cut, cut: cut !== value };
+export function addressParts(value) {
+  if (typeof value !== "string") return { text: null, userInfo: false, cut: false };
+  const t = value.trim();
+  const cut = /[?#]/.test(t);
+  let u = null;
+  try {
+    u = new URL(t);
+  } catch {
+    // Not an absolute URL: read it as text below.
+  }
+  if (u?.host) {
+    const userInfo = Boolean(u.username || u.password);
+    return { text: userInfo || cut ? `${u.protocol}//${u.host}${u.pathname}` : t, userInfo, cut };
+  }
+  // No host: the text has no scheme (user:pw@host/x, //user:pw@host/x), or a scheme that has no authority. Any @ before the query counts as user info.
+  const rest = t.replace(/[?#][\s\S]*$/, "");
+  return rest.includes("@") ? { text: null, userInfo: true, cut } : { text: rest, userInfo: false, cut };
 }
 
 /**
@@ -146,7 +156,7 @@ export function tokenFor(dest, machine, env = process.env) {
   } catch {
     // No usable saved endpoint, or a destination that is not an address: the token cannot be matched.
     // The notice names the saved text, without any user name, password, query or fragment.
-    if (typeof machine.endpoint === "string" && machine.endpoint.trim()) saved = shownAddress(machine.endpoint.trim()).text;
+    if (typeof machine.endpoint === "string" && machine.endpoint.trim()) saved = addressParts(machine.endpoint).text ?? "the saved address";
   }
   return { token: null, withheld: true, saved };
 }

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { mergeCall, toStoredRow } from "./calls.mjs";
 import { BUILTIN_AGENTS, defaultPaths } from "./agents.mjs";
 import { readJson, readJsonl } from "../util/files.mjs";
-import { sendEndpoints } from "../config.mjs";
+import { addressParts, sendEndpoints } from "../config.mjs";
 
 /** Where a redirect points, as a message may show it: scheme, host, port and path only. A Location can carry user info or a token. */
 function redirectTarget(location, base) {
@@ -14,7 +14,7 @@ function redirectTarget(location, base) {
   try {
     const u = new URL(location, base);
     if (u.protocol !== "http:" && u.protocol !== "https:") return "another address";
-    return `${u.protocol}//${u.host}${u.pathname}`;
+    return addressParts(u.href).text ?? "another address";
   } catch {
     return "another address";
   }
