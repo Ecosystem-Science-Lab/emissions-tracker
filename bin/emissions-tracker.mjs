@@ -31,7 +31,8 @@ Usage: emissions-tracker <command> [options]
 Recording AI use on a machine
   collect     Read the agents' local files and add the model requests to an AI use file.
                 --label <name>    file name (default: this computer's name)
-                --dir <path>      AI use directory (default: dir of the ai-use source; report reads only the folders of its ai-use sources)
+                --dir <path>      AI use directory (default: dir of the ai-use source)
+                                  report reads only the folders of its ai-use sources
   push        Read the agents' local files and send new model requests to the collector.
   setup       Set up Claude Code, Gemini CLI, Codex and Antigravity to send AI use to a collector.
                 --endpoint <url>  collector's base URL
@@ -146,16 +147,19 @@ function aiOptions(project) {
 
 /** A line for `collect` when no ai-use source of the settings reads `dir`, or null. */
 function unreadNote(project, dir) {
+  const resolve = resolverFor(project);
   const readers = (project.sources ?? DEFAULT_SOURCES)
     .filter((s) => (typeof s === "string" ? s : s?.module) === "ai-use")
-    .map((s) => aiUseDir(typeof s === "string" ? {} : s, resolverFor(project)));
+    .map((s) => {
+      try { return aiUseDir(typeof s === "string" ? {} : s, resolve); } catch { return null; } // a source with a bad dir reads no folder
+    });
   const folders = readers.filter(Boolean);
   if (folders.includes(dir)) return null;
   if (!readers.length) return `The settings list no "ai-use" source, so \`report\` does not read ${dir}. Add { "module": "ai-use", "dir": "..." } to "sources". \`report\` reads only the folders that its sources name.`;
-  const where = project.file ?? "the default sources";
+  const where = project.sources ? project.file : "the default sources";
   if (!folders.length) return `No "ai-use" source in ${where} reads ${dir}, and none of them reads a folder of AI use files.`;
   if (!project.file) return `No "ai-use" source reads ${dir}. There is no emissions-tracker.json in ${project.baseDir}, so \`report\` in that folder reads ${folders.join(", ")}.`;
-  return `No "ai-use" source in ${project.file} reads ${dir}. Folders that \`report\` reads: ${folders.join(", ")}.`;
+  return `No "ai-use" source in ${where} reads ${dir}. Folders that \`report\` reads: ${folders.join(", ")}.`;
 }
 
 async function saveCalls(found, report, project, opts, say, match, cwd) {
