@@ -924,3 +924,18 @@ test("command line: report prints the note of an entries file where every date i
   assert.ok(out.includes("The report leaves out 2 entries in data/other.json that have no valid date."), out.join("\n"));
   assert.ok(out.includes("No emissions recorded up to 2026-12-13."), out.join("\n"));
 });
+
+test("report: a sum that ends in 5 rounds up although binary arithmetic gives 4999999", async () => {
+  const { text, pub } = await negativeReport([
+    { date: "2026-03-01", category: "Hotel", kg_co2e: 0.1 },
+    { date: "2026-04-01", category: "Hotel", kg_co2e: 99.85 },
+    { date: "2026-05-01", category: "Taxi", kg_co2e: 0.1 },
+    { date: "2026-05-02", category: "Taxi", kg_co2e: 99.85 },
+  ]);
+  assert.match(text, /Hotel: 100 kg CO2e/);
+  assert.match(text, /Taxi: 100 kg CO2e/);
+  assert.match(text, /Total: 200 kg CO2e/);
+  assert.equal(pub.totals.hotel.shown, 100);
+  assert.equal(pub.totals.taxi.shown, 100);
+  assert.equal(pub.years[0].values.hotel, 100);
+});
