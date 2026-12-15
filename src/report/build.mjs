@@ -5,12 +5,13 @@ import { loadSources } from "../sources/index.mjs";
 
 /** The notes with only the first one for each pair of code and file (two sources can read one file). */
 function oneNotePerFile(notes) {
-  const seen = new Set();
+  const seen = new Map();
   return notes.filter((note) => {
     if (!note.file) return true;
-    const id = `${note.code}\n${note.file}`;
-    if (seen.has(id)) return false;
-    seen.add(id);
+    const files = seen.get(note.code) ?? new Set();
+    seen.set(note.code, files);
+    if (files.has(note.file)) return false;
+    files.add(note.file);
     return true;
   });
 }

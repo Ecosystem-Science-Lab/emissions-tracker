@@ -90,6 +90,26 @@ test("custom sources: notes are collected by buildReport, printed by report and 
   assert.ok(!(await cli([...argv, "--json", "-"], { env, cwd: dir })).out.join("\n").includes("survey"), "no note in JSON on standard output");
 });
 
+test("custom sources: a line with no key or a key that is not text stops the report, unless it only has notes", async () => {
+  const dir = await tmp();
+  // The fixture modules are fixed text.
+  await writeFile(join(dir, "nokey.mjs"), `export default {
+  name: "nokey",
+  load: () => [{ months: { "2026-01": { low: 9, central: 9, high: 9 } } }],
+};
+`);
+  await writeFile(join(dir, "nullkey.mjs"), `export default {
+  name: "nullkey",
+  load: () => [{ key: null, months: { "2026-01": { low: 9, central: 9, high: 9 } } }],
+};
+`);
+  const env = homeEnv(join(dir, "home"));
+  for (const file of ["nokey.mjs", "nullkey.mjs"]) {
+    await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: `./${file}` }] }));
+    await assert.rejects(cli(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-14"], { env, cwd: dir }), /invalid key/, file);
+  }
+});
+
 test("custom agents: loaded by path and gathered alongside the built-in ones", async () => {
   const agents = await loadAgents(["./agents/fixture-agent.mjs"], projectDir);
   assert.equal(agents.at(-1).id, "fixture");

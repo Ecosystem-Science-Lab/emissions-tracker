@@ -51,7 +51,7 @@ List it in `emissions-tracker.json`. The package passes every key other than `mo
 
 Rules the loader checks:
 
-- `key` must match `^[A-Za-z0-9_-]{1,60}$` and be unique across all sources.
+- `key` must match `^[A-Za-z0-9_-]{1,60}$` and be unique across all sources. A line without `key` is allowed only as a notes-only line (see Notes).
 - Each month is `YYYY-MM` and each value has numeric `low`, `central` and `high`. Use the same number three times when you have no range.
 - A source can return several lines (the `entries` source returns one per category) or none.
 - `notes`, when given, is a list of objects that each have a string `code` and a string `text`. The loader does not check `count` or `file`.

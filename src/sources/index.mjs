@@ -90,7 +90,7 @@ export async function loadSources(cfg, { today }) {
         lines.push({ key: null, label: line.label ?? null, months: {}, notes: line.notes });
         continue;
       }
-      if (!KEY.test(String(line.key))) throw new Error(`${where} returned an invalid key "${line.key}". A key has 1 to 60 letters, digits, hyphens or underscores.`);
+      if (typeof line.key !== "string" || !KEY.test(line.key)) throw new Error(`${where} returned an invalid key "${line.key}". A key has 1 to 60 letters, digits, hyphens or underscores.`);
       if (line.key === "__proto__") throw new Error(`${where} returned the key "__proto__", which is a reserved name`);
       if (seen.has(line.key)) throw new Error(`${where} returned the key "${line.key}", which another source already uses`);
       for (const [m, r] of Object.entries(line.months ?? {})) {
