@@ -515,12 +515,13 @@ test("command line: push with a collector URL that ends in very many slashes fai
   assert.ok(Date.now() - started < 5000, `took ${Date.now() - started} ms`);
 });
 
-test("command line: the source key __proto__ stops the report with a clear error, and constructor still reports", async () => {
+test("command line: the source keys __proto__ and all stop the report with a clear error, and constructor still reports", async () => {
   const dir = await mkdtemp(join(tmpdir(), "el-key-"));
   await writeFile(join(dir, "car.csv"), "date,quantity\n2026-03-01,10\n");
   const run = (key) => writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "activity", key, label: "Car", file: "car.csv", unit: "mile", kg_co2e_per_unit: 0.4 }] }))
     .then(() => cli(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13"], { env: homeEnv(join(dir, "home")), cwd: dir }));
   await assert.rejects(run("__proto__"), /"__proto__".*reserved/);
+  await assert.rejects(run("all"), /"all".*grand total/);
   assert.match((await run("constructor")).out.join("\n"), /Car: 4\.00 kg CO2e/);
 });
 
@@ -687,6 +688,20 @@ async function negativeReport(entries) {
     html: await readFile(join(dir, "r.html"), "utf8"),
   };
 }
+
+test("report: a category named All keeps its own figure, and the Total is the sum of all lines", async () => {
+  const { text, pub, html } = await negativeReport([
+    { date: "2026-03-01", category: "Hotel", kg_co2e: 10 },
+    { date: "2026-03-05", category: "All", kg_co2e: -3 },
+  ]);
+  assert.match(text, /  All: -3\.00 kg CO2e/);
+  assert.match(text, /Total: 7\.00 kg CO2e/);
+  assert.deepEqual(pub.sources, ["hotel", "all_category"]);
+  assert.equal(pub.labels.all_category, "All");
+  assert.equal(pub.totals.all_category.shown, -3);
+  assert.equal(pub.totals.all.shown, 7);
+  assert.match(html, /<th scope="row">All<\/th><td>-3\.00<\/td>/);
+});
 
 test("report: a category with only negative entries is its own line and counts in the total", async () => {
   const { text, pub, html } = await negativeReport([
