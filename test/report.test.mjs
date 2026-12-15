@@ -561,7 +561,7 @@ async function kwhRun(output, kwh = null) {
   const pub = JSON.parse(await readFile(join(dir, "r.json"), "utf8"));
   const html = await readFile(join(dir, "r.html"), "utf8");
   const page = html.match(/tokens and (.*?) kWh of data center electricity \(range (.*?) to (.*?)\)/);
-  return { collect: collect.out.find((l) => l.startsWith("Electricity, kWh")), page: `${page[1]} (${page[2]} to ${page[3]})`, json: pub.info.ai_use.kwh };
+  return { collect: collect.out.find((l) => l.startsWith("Electricity, kWh")), kg: collect.out.find((l) => l.startsWith("Emissions, kg CO2e")), page: `${page[1]} (${page[2]} to ${page[3]})`, json: pub.info.ai_use.kwh };
 }
 
 test("kWh: collect, the report page and the JSON print the same digits, chosen from the rounded value", async () => {
@@ -613,6 +613,19 @@ test("kWh: collect, the page and the JSON round a tie the same way", async () =>
     assert.equal(r.collect, `Electricity, kWh: ${text}`);
     assert.equal(r.page, text);
     assert.deepEqual(r.json, json);
+  }
+});
+
+test("kg: collect prints the kg line with the digits of the kWh line", async () => {
+  const cases = [
+    [[500], "0.00017 (0.00006 to 0.00028)"],
+    [[152488281], "52.4 (18.8 to 84.5)"],
+    // The central kg is between 9.9995 and 10, so it rounds to 10.0 and has one decimal.
+    [[1e6, { low: 1, central: 20.63, high: 40 }], "10.0 (0.5 to 19.4)"],
+  ];
+  for (const [args, text] of cases) {
+    const r = await kwhRun(...args);
+    assert.ok(r.kg.startsWith(`Emissions, kg CO2e: ${text};`), r.kg);
   }
 });
 

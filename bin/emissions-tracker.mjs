@@ -123,7 +123,7 @@ function printFound(report, say) {
 function printTotals(summary, say) {
   const t = summary.total;
   const kwh = (x) => formatNumber(x, "kwh", { digits: digitsFor(t.kwh.central, "kwh") });
-  const kg = (x) => formatNumber(x, "kg", { digits: 3 });
+  const kg = (x) => formatNumber(x, "kg", { digits: digitsFor(t.kg_co2e.central, "kwh") });
   say(`Electricity, kWh: ${kwh(t.kwh.central)} (${kwh(t.kwh.low)} to ${kwh(t.kwh.high)})`);
   say(`Emissions, kg CO2e: ${kg(t.kg_co2e.central)} (${kg(t.kg_co2e.low)} to ${kg(t.kg_co2e.high)}); AI factors ${summary.factors_version}, grid ${summary.grid_id}`);
   for (const line of noteLines([unplacedModelsNote(summary)].filter(Boolean))) say(line);
