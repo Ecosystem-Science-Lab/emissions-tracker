@@ -383,7 +383,7 @@ test("collect --dir: one line says when no ai-use source of the settings reads t
   assert.ok(missing.notes[0].includes("The settings list no"));
 });
 
-test("collect without --dir: writes to a folder that report reads, or stops before it writes", async () => {
+test("collect without --dir: stops before it writes when the first ai-use source reads no folder", async () => {
   const root = await mkdtemp(join(tmpdir(), "el-nodir-"));
   const env = homeEnv(root);
   const machine = join(root, ".emissions-tracker");
@@ -403,7 +403,7 @@ test("collect without --dir: writes to a folder that report reads, or stops befo
 
   for (const dir of [false, 0, ""]) {
     const c = await setup([ai(dir)]);
-    await assert.rejects(c.collect(), new RegExp(`No "ai-use" source in .* reads a folder \\("dir": ${JSON.stringify(dir)}\\)\\. Give --dir <path>`));
+    await assert.rejects(c.collect(), new RegExp(`The first "ai-use" source in .* has "dir": ${JSON.stringify(dir)}, so it reads no folder and collect has no folder to write to\\. Give --dir <path>`));
     await nothing(c.project);
   }
 
@@ -414,15 +414,8 @@ test("collect without --dir: writes to a folder that report reads, or stops befo
   }
 
   const second = await setup([{ ...ai(false), key: "a" }, { ...ai("b"), key: "b" }]);
-  const { out } = await second.collect();
-  assert.equal((await readdir(join(second.project, "b", "requests"))).length, 1, "the next source that reads a folder gets the file");
-  assert.ok(!out.some((l) => l.includes('"ai-use" source')), "report reads that folder, so there is no note");
-  const counted = await cli(["report", "--config", second.config, "--today", "2026-12-13", "--json", "-"], { env, cwd: second.project });
-  assert.equal(JSON.parse(counted.out.join("\n")).info.b.model_requests, 1);
-
-  const mixed = await setup([ai(false), ai(true)]);
-  await assert.rejects(mixed.collect(), /"dir" must be the path of a folder/);
-  await nothing(mixed.project);
+  await assert.rejects(second.collect(), /The first "ai-use" source in .* has "dir": false, so it reads no folder/);
+  await nothing(second.project);
 });
 
 test("push: rows are checked and reduced to the stored fields", () => {
