@@ -27,8 +27,8 @@ export async function buildReport(cfg, { today = new Date().toISOString().slice(
   const allLines = await loadSources(cfg, { today });
   // A notes-only line has no key. It only gives notes.
   const lines = allLines.filter((l) => l.key !== null);
-  // A source with nothing recorded is left out of the series.
-  const recorded = lines.filter((l) => Object.values(l.months).some((r) => r.central > 0));
+  // A source with no value other than 0 is left out of the series.
+  const recorded = lines.filter((l) => Object.values(l.months).some((r) => Math.abs(r.central) > 0));
   const series = monthlySeries(Object.fromEntries(recorded.map((l) => [l.key, l.months])), today.slice(0, 7));
   const shown = shownFigures(series);
   return {

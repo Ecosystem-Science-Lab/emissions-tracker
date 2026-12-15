@@ -29,14 +29,14 @@ export function monthsBetween(from, to) {
 }
 
 /**
- * One row per month, from January of the earliest year with any emissions to the later of
- * `endMonth` and the last month with emissions: `{ month, values: { [source]: range }, total }`.
+ * One row per month, from January of the earliest year with a value other than 0 to the later of
+ * `endMonth` and the last month with a value other than 0: `{ month, values: { [source]: range }, total }`.
  * @param {Record<string, Record<string, { low: number, central: number, high: number }>>} sources
  * @param {string} endMonth "YYYY-MM"
  */
 export function monthlySeries(sources, endMonth) {
   const keys = Object.keys(sources);
-  const months = keys.flatMap((k) => Object.entries(sources[k]).filter(([m, r]) => isMonth(m) && r && r.central > 0).map(([m]) => m)).sort();
+  const months = keys.flatMap((k) => Object.entries(sources[k]).filter(([m, r]) => isMonth(m) && r && Math.abs(r.central) > 0).map(([m]) => m)).sort();
   if (!months.length) return [];
   const end = months.at(-1) > endMonth ? months.at(-1) : endMonth;
   return monthsBetween(`${months[0].slice(0, 4)}-01`, end).map((month) => {
