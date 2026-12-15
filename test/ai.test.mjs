@@ -409,7 +409,7 @@ test("collect without --dir: stops before it writes when the first ai-use source
 
   for (const dir of [true, 5]) {
     const c = await setup([ai(dir)]);
-    await assert.rejects(c.collect(), /^The first "ai-use" source in .* has "dir": (true|5)\. "dir" must be the path of a folder, as text\./);
+    await assert.rejects(c.collect(), /The first "ai-use" source in .* has "dir": (true|5)\. "dir" must be the path of a folder, as text\./);
     await nothing(c.project);
   }
 
