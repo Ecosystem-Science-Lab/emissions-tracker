@@ -95,7 +95,7 @@ Collecting and reporting
   option that it does not take. It also stops when an option shown with <...> has no
   value or an empty value. There are two exceptions: report --json with no value writes
   to standard output, and push and hook send nothing with --endpoint "" (setup then
-  uses the saved address or asks). --help works with every command.
+  uses the saved address or asks). --help works with every command except statusline, which ignores it.
   Docs: https://github.com/Ecosystem-Science-Lab/emissions-tracker
 `;
 
@@ -141,7 +141,9 @@ export function parseArgs(argv, command = null) {
     if (accepted && !accepted.includes(key)) {
       if (!key) throw new Error("An option has no name before its =. Give --name=value.");
       const names = ACCEPTS[command].map((k) => `--${k}`);
-      throw new Error(`${command} does not accept --${key}. It accepts ${names.slice(0, -1).join(", ")} and ${names.at(-1)}.`);
+      // Show only the leading letters, digits and hyphens of the name: `--token:abc` can hold a token.
+      const shown = key.match(/^[A-Za-z0-9-]*/)[0];
+      throw new Error(`${command} does not accept ${shown ? `--${shown}` : "this option"}. It accepts ${names.slice(0, -1).join(", ")} and ${names.at(-1)}.`);
     }
     const next = argv[i + 1];
     const value = eq >= 0 ? arg.slice(eq + 1) : FLAGS.has(key) || next === undefined || next.startsWith("--") ? true : argv[++i];

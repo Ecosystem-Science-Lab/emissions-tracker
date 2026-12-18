@@ -432,7 +432,7 @@ test("options: --key=value, empty values, and options that a command does not ta
       [["setup", "--remove=no", "--remove"], "--remove takes no value. Give --remove alone."],
       [["report", "--help=no"], "--help takes no value. Give --help alone."],
       [["report", "--=secret"], "An option has no name before its =. Give --name=value."],
-      [["report", "--__proto__=x"], "report does not accept --__proto__. It accepts --html, --json, --live, --today and --config."],
+      [["report", "--__proto__=x"], "report does not accept this option. It accepts --html, --json, --live, --today and --config."],
       [["--token=secret", "setup"], "Give the command before its options, for example `emissions-tracker setup --token <token>`. Run `emissions-tracker help`."],
     ];
     for (const [argv, message] of cases) await assert.rejects(cli(argv, { env, cwd }), { message }, argv.join(" "));
