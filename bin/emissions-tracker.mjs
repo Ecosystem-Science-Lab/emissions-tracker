@@ -89,10 +89,26 @@ Collecting and reporting
                 --today <date>    count entries up to this date (YYYY-MM-DD)
 
   Commands other than estimate accept --config <file> (default: emissions-tracker.json in this directory).
+  An option shown with <...> needs a value. Without one the command stops,
+  except report --json, which then writes to standard output.
   Docs: https://github.com/Ecosystem-Science-Lab/emissions-tracker
 `;
 
 const FLAGS = new Set(["push", "quiet", "force", "no-check", "remove", "report", "help", "cloud", "remove-cloud", "always"]);
+
+/** Options that take a value, with the text that `help` shows for the value. A bare --json means standard output, and setup checks --token itself. */
+const VALUES = {
+  days: "<n>", match: "<regex>", tools: "<list>", label: "<name>", dir: "<path>", recent: "<hours>",
+  endpoint: "<url>", project: "<name>", "hook-command": "<command>", "send-timeout": "<seconds>",
+  store: "<dir>", port: "<n>", host: "<addr>", html: "<file>", live: "<dir>", today: "<date>", config: "<file>",
+};
+
+/** Stop when an option that takes a value has none, for example `--tools` at the end of the line. */
+function needValues(opts) {
+  for (const [key, value] of Object.entries(opts)) {
+    if (value === true && Object.hasOwn(VALUES, key)) throw new Error(`--${key} needs a value. Give --${key} ${VALUES[key]}.`);
+  }
+}
 
 /** --key value pairs; known flags take no value. Other words (such as the JSON that Codex's notify hook appends) are ignored. */
 export function parseArgs(argv) {
@@ -152,6 +168,7 @@ async function estimate(opts, say, io) {
   for (const key of Object.keys(opts)) {
     if (!["days", "match", "tools"].includes(key)) throw new Error(`estimate does not accept --${key}. Use --days, --match or --tools.`);
   }
+  needValues(opts);
   const days = Number(opts.days ?? 7);
   if (opts.days === true || !Number.isSafeInteger(days) || days <= 0) throw new Error("Give --days a positive whole number.");
   const tools = toolsOf(opts);
@@ -344,6 +361,7 @@ const SEND_END_MS = 80_000;
 async function runHook(opts, say, io) {
   const { env } = io;
   if (!opts.always && !isCloudSession(env)) return;
+  needValues(opts);
   const input = await hookInput(io.stdin);
   const dir = env.CLAUDE_PROJECT_DIR || input.cwd || io.cwd;
   const { machine, project } = await context(opts, { env, cwd: dir });
@@ -575,6 +593,7 @@ export async function main(argv, io = {}) {
   const [command, ...rest] = argv;
   const opts = parseArgs(rest);
   const quiet = opts.quiet ? () => {} : say;
+  if (["collect", "push", "setup", "tag", "serve", "report"].includes(command)) needValues(opts);
   switch (command) {
     case "estimate":
       return opts.help ? say(HELP) : estimate(opts, say, io);
