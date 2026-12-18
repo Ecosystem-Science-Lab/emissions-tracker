@@ -408,6 +408,46 @@ test("each command stops when an option that takes a value has no value", async 
   });
 });
 
+test("options: --key=value, empty values, and options that a command does not take", async () => {
+  const root = await mkdtemp(join(tmpdir(), "et-opts-"));
+  const cwd = join(root, "work");
+  await mkdir(cwd);
+  const env = homeEnv(root);
+  await withEnv(env, async () => {
+    const read = await cli(["collect", "--match", "x", "--tools=codex", "--dir", join(root, "d")], { env, cwd });
+    assert.deepEqual(read.out.filter((l) => / from \d+ files?$/.test(l)), ["codex: 0 records from 0 files"], "--tools=codex reads only codex");
+    const est = await cli(["estimate", "--tools=codex", "--days=3"], { env, cwd });
+    assert.equal(est.out[0], "AI use on this computer in the last 3 days");
+    const help = await cli(["collect", "--help"], { env, cwd });
+    assert.match(help.out[0], /^emissions-tracker: record AI use/);
+    const cases = [
+      [["estimate", "--tools", ""], "--tools needs a value. Give --tools <list>."],
+      [["collect", "--match", "x", "--tools="], "--tools needs a value. Give --tools <list>."],
+      [["collect", "--match", "x", "--tools", " "], "--tools needs a value. Give --tools <list>."],
+      [["serve", "--store", "s", "--project", "p", "--port", "0", "--host", ""], "--host needs a value. Give --host <addr>."],
+      [["setup", "--remove=no"], "--remove takes no value. Give --remove alone."],
+      [["report", "--tools", "codex"], "report does not accept --tools. It accepts --html, --json, --live, --today and --config."],
+      [["report", "--jsn", "out.json"], "report does not accept --jsn. It accepts --html, --json, --live, --today and --config."],
+      [["push", "--match", "x", "--endpoint", ""], "No collector address. Run `emissions-tracker setup`, or give --endpoint."],
+      [["setup", "--remove=no", "--remove"], "--remove takes no value. Give --remove alone."],
+      [["report", "--help=no"], "--help takes no value. Give --help alone."],
+      [["report", "--=secret"], "An option has no name before its =. Give --name=value."],
+      [["report", "--__proto__=x"], "report does not accept this option. It accepts --html, --json, --live, --today and --config."],
+      [["--token=secret", "setup"], "Give the command before its options, for example `emissions-tracker setup --token <token>`. Run `emissions-tracker help`."],
+    ];
+    for (const [argv, message] of cases) await assert.rejects(cli(argv, { env, cwd }), { message }, argv.join(" "));
+    // An empty --endpoint means no collector, also when EMISSIONS_TRACKER_ENDPOINT names one.
+    await assert.rejects(cli(["push", "--match", "x", "--endpoint", ""], { env: { ...env, EMISSIONS_TRACKER_ENDPOINT: "http://127.0.0.1:9" }, cwd }), { message: "No collector address. Run `emissions-tracker setup`, or give --endpoint." });
+    const ended = await cli(["estimate", "--", "--days", "2", "--"], { env, cwd });
+    assert.equal(ended.out[0], "AI use on this computer in the last 2 days", "an argument that is exactly -- is skipped");
+    const hook = await cli(["hook", "--always", "--match", "x", "--tools", ""], { env, cwd });
+    assert.deepEqual(hook.out, ["emissions-tracker hook: --tools needs a value. Give --tools <list>."]);
+    const quiet = await cli(["hook", "--always", "--quiet=no", "--match", "x"], { env, cwd });
+    assert.deepEqual(quiet.out, ["emissions-tracker hook: --quiet takes no value. Give --quiet alone."]);
+    assert.deepEqual(await readdir(cwd), [], "no file written");
+  });
+});
+
 test("collect without --dir: stops before it writes when the first ai-use source reads no folder", async () => {
   const root = await mkdtemp(join(tmpdir(), "el-nodir-"));
   const env = homeEnv(root);

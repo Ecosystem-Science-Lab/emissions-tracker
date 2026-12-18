@@ -147,8 +147,22 @@ test("setup refuses the token from the flag, the environment and the prompt, wit
     const h = await home();
     const r = await run(["setup", "--endpoint", c.base, "--match", "x", "--token", "--no-check"], h.env, "");
     assert.equal(r.code, 1, `${r.out}${r.err}`);
-    assert.equal(r.err, "--token needs a value. Give --token <token>, or set EMISSIONS_TRACKER_TOKEN. A token that starts with -- can be given only in EMISSIONS_TRACKER_TOKEN or at the prompt.\n");
+    assert.equal(r.err, "--token needs a value. Give --token <token>, or set EMISSIONS_TRACKER_TOKEN. Give a token that starts with -- as --token=<token>, in EMISSIONS_TRACKER_TOKEN or at the prompt.\n");
     assert.equal(await exists(h.config), false, "config.json written");
+    // A token that starts with -- after a bare --token is not read as an option, so no message shows it.
+    const dashed = await run(["setup", "--endpoint", c.base, "--match", "x", "--token", "--Zq9-dashed-token", "--no-check"], h.env, "");
+    assert.equal(dashed.code, 1, `${dashed.out}${dashed.err}`);
+    assert.equal(dashed.err, r.err);
+    assert.ok(!`${dashed.out}${dashed.err}`.includes("Zq9"), "the token is not shown");
+    assert.equal(await exists(h.config), false, "config.json written");
+    // An unknown option such as --token:SECRET-x shows only its leading name, on both streams.
+    const colon = await run(["setup", "--endpoint", c.base, "--match", "x", "--token:SECRET-x", "--no-check"], h.env, "");
+    assert.equal(colon.code, 1, `${colon.out}${colon.err}`);
+    assert.match(colon.err, /^setup does not accept --token\. /);
+    noToken(colon, "setup --token:SECRET-x");
+    const cloud = await run(["hook", "--always", "--token:SECRET-y"], { ...h.env, CLAUDE_CODE_REMOTE: "true" }, "");
+    assert.match(cloud.out, /^emissions-tracker hook: hook does not accept --token\. /);
+    noToken(cloud, "hook --token:SECRET-y");
     assert.deepEqual(c.seen, [], "the collector got no request");
   } finally {
     await c.close();
