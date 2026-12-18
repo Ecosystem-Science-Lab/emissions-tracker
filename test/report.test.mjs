@@ -314,19 +314,28 @@ test("command line: two or more ai-use sources each give their own AI use line a
   await put("lab", ["l1"]);
   await put("home", ["h1", "h2"]);
   await put("cloud", ["c1", "c2", "c3"]);
+  await put("blank", ["b1"]);
+  // A source of the user's whose key is an inherited property name and which has requests and no emissions.
+  await writeFile(join(dir, "ai-like.mjs"), 'export default { name: "ai-like", async load() { return [{ key: "constructor", label: "Mine", months: {}, info: { model_requests: 2, tokens: 10, kwh: { low: 0, central: 0, high: 0 } } }]; } };\n');
   // ai_home and ai_cloud have no label, so both have the default label "AI use" and each line adds its key.
   await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [
     { module: "ai-use", dir: "lab", key: "ai_lab", label: "Lab AI use" },
     { module: "ai-use", dir: "home", key: "ai_home" },
     { module: "ai-use", dir: "cloud", key: "ai_cloud" },
+    { module: "ai-use", dir: "blank", key: "ai_blank", label: "" },
+    { module: "./ai-like.mjs" },
   ] }));
   const args = ["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13"];
   const { out } = await cli(args, ctx);
   assert.ok(out.includes("Lab AI use: 1 model request, 1,500 tokens."), out.join("\n"));
   assert.ok(out.includes("AI use (ai_home): 2 model requests, 3,000 tokens."), out.join("\n"));
   assert.ok(out.includes("AI use (ai_cloud): 3 model requests, 4,500 tokens."), out.join("\n"));
+  assert.ok(out.includes("ai_blank: 1 model request, 1,500 tokens."), out.join("\n"));
+  assert.ok(out.includes("constructor: 2 model requests, 10 tokens."), out.join("\n"));
+  assert.ok(!out.some((l) => l.includes("native code")), out.join("\n"));
   await cli([...args, "--html", join(dir, "r.html")], ctx);
   const html = await readFile(join(dir, "r.html"), "utf8");
+  assert.ok(html.includes("<p>ai_blank was 1 model request"));
   assert.equal(html.split("<h2>AI Use</h2>").length - 1, 1);
   assert.match(html, /<p>Lab AI use was 1 model request, 1,500 tokens and .*Of the emissions from Lab AI use, /);
   assert.match(html, /<p>AI use \(ai_home\) was 2 model requests, 3,000 tokens and .*Of the emissions from AI use \(ai_home\), /);

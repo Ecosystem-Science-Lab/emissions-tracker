@@ -58,7 +58,10 @@ export const isAiInfo = (i) => i?.model_requests > 0 && Number.isFinite(i.tokens
  */
 export function aiSources(pub) {
   const ais = Object.entries(pub.info ?? {}).filter(([, i]) => isAiInfo(i));
-  const name = (k) => pub.labels?.[k] ?? k;
+  const name = (k) => {
+    const own = pub.labels && Object.hasOwn(pub.labels, k) ? pub.labels[k] : null;
+    return own != null && String(own).trim() ? String(own) : k;
+  };
   return ais.map(([key, info]) => {
     if (ais.length === 1) return { key, label: null, info };
     const shared = ais.some(([other]) => other !== key && name(other) === name(key));
