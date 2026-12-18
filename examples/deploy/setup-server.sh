@@ -37,11 +37,15 @@ systemctl restart emissions-tracker
 
 code=000
 for _ in $(seq 1 20); do
-  code="$(printf 'header = "authorization: Bearer %s"\n' "$TOKEN" | curl -s -o /dev/null -w '%{http_code}' --config - \
-    -X POST -H 'content-type: application/json' --data '{"resourceLogs":[]}' "http://127.0.0.1:$PORT/v1/logs" || true)"
+  rc=0
+  code="$(printf 'header = "authorization: Bearer %s"\n' "$TOKEN" | curl -s -o /dev/null -w '%{http_code}' --max-time 15 --config - \
+    -X POST -H 'content-type: application/json' --data '{"resourceLogs":[]}' "http://127.0.0.1:$PORT/v1/logs")" || rc=$?
+  [ "$rc" = 28 ] && { echo "The collector did not answer within 15 seconds. See: journalctl -u emissions-tracker -e"; exit 1; }
+  [ "$rc" != 0 ] && [ "$rc" != 7 ] && { echo "The collector check failed with curl exit code $rc. See: journalctl -u emissions-tracker -e"; exit 1; }
   [ "$code" != "000" ] && break
   sleep 1
 done
+[ "$code" = "000" ] && { echo "The collector did not answer after 20 tries. See: journalctl -u emissions-tracker -e"; exit 1; }
 [ "$code" = "200" ] || { echo "The collector answered $code. See: journalctl -u emissions-tracker -e"; exit 1; }
 
 cat <<MSG
