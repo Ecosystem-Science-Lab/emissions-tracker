@@ -22,11 +22,19 @@ import { startServer } from "../src/collector/node-server.mjs";
 import { DEFAULT_SOURCES } from "../src/sources/defaults.mjs";
 import { BUILTIN_SOURCES, checkOptions, resolverFor } from "../src/sources/index.mjs";
 import { aiUseDir, unplacedModelsNote } from "../src/sources/ai-use.mjs";
+import { dayOf } from "../src/util/dates.mjs";
 import { readJsonlDir, readTextIfExists } from "../src/util/files.mjs";
 
 const HELP = `emissions-tracker: record AI use and travel, and report the emissions.
 
 Usage: emissions-tracker <command> [options]
+
+Quick estimate
+  estimate    Estimate AI emissions from local requests in the last 7 days.
+              Reads all projects by default. Saves and sends nothing.
+                --days <n>        use the last n days
+                --match <regex>   limit to matching project folders
+                --tools <list>    some of ${TOOLS.join(",")}
 
 Recording AI use on a machine
   collect     Read the agents' local files and add the model requests to an AI use file.
@@ -78,7 +86,7 @@ Collecting and reporting
                 --live <dir>      also read a collector store directory
                 --today <date>    count entries up to this date (YYYY-MM-DD)
 
-  Every command accepts --config <file> (default: emissions-tracker.json in this directory).
+  Commands other than estimate accept --config <file> (default: emissions-tracker.json in this directory).
   Docs: https://github.com/Ecosystem-Science-Lab/emissions-tracker
 `;
 
@@ -129,6 +137,46 @@ function printTotals(summary, say) {
   say(`Electricity, kWh: ${kwh(t.kwh.central)} (${kwh(t.kwh.low)} to ${kwh(t.kwh.high)})`);
   say(`Emissions, kg CO2e: ${kg(t.kg_co2e.central)} (${kg(t.kg_co2e.low)} to ${kg(t.kg_co2e.high)}); AI factors ${summary.factors_version}, grid ${summary.grid_id}`);
   for (const line of noteLines([unplacedModelsNote(summary)].filter(Boolean))) say(line);
+}
+
+/** A one-time estimate. Never load settings or project modules from the current directory. */
+async function estimate(opts, say, io) {
+  for (const key of Object.keys(opts)) {
+    if (!["days", "match", "tools"].includes(key)) throw new Error(`estimate does not accept --${key}. Use --days, --match or --tools.`);
+  }
+  const days = Number(opts.days ?? 7);
+  if (opts.days === true || !Number.isSafeInteger(days) || days <= 0) throw new Error("Give --days a positive whole number.");
+  const tools = toolsOf(opts);
+  if (tools?.some((t) => !TOOLS.includes(t))) throw new Error(`Choose --tools from ${TOOLS.join(", ")}.`);
+  const match = opts.match === undefined ? /.*/ : matchOf(opts, {}, {});
+  const now = Date.now();
+  const since = now - days * 86_400_000;
+  const { found } = await gather({ match, tools, since, env: io.env });
+  // A recently changed file can span many days. A Claude session total can also include
+  // requests from before the window, so only count individually dated requests.
+  const calls = dedupeCalls(found.values()).filter((c) => {
+    if (c.unlogged || !dayOf(c.ts)) return false;
+    const time = Date.parse(c.ts);
+    return time >= since && time <= now;
+  });
+
+  say(`AI use on this computer in the last ${count(days, "day", "days")}`);
+  if (!calls.length) {
+    say("No matching model requests were found. Check that your coding agent saves local usage records or try a longer period with --days.");
+    return;
+  }
+  const summary = summarize(calls, await loadAiFactors());
+  const requests = (row) => count(row.calls, "model request", "model requests");
+  const format = (v) => formatNumber(v, "kwh");
+  const range = (r, unit) => `${format(r.central)} ${unit} (${format(r.low)} to ${format(r.high)})`;
+  say(`Estimated emissions: ${range(summary.total.kg_co2e, "kg CO2e")}`);
+  say(`Estimated data center electricity: ${range(summary.total.kwh, "kWh")}`);
+  say(`${requests(summary.total)}, ${count(summary.total.tokens, "token", "tokens")}`);
+  for (const [tool, row] of Object.entries(summary.by_tool)) {
+    say(`  ${tool}: ${requests(row)}, ${format(row.kg_co2e.central)} kg CO2e`);
+  }
+  say("Estimates use local token counts, model classes and the world average electricity mix.");
+  if (summary.unplaced_models.length) say("The estimate uses the frontier class for models it could not identify.");
 }
 
 async function collect(opts, say, io) {
@@ -455,6 +503,8 @@ export async function main(argv, io = {}) {
   const opts = parseArgs(rest);
   const quiet = opts.quiet ? () => {} : say;
   switch (command) {
+    case "estimate":
+      return opts.help ? say(HELP) : estimate(opts, say, io);
     case "collect":
       return collect(opts, quiet, io);
     case "push":

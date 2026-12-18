@@ -133,6 +133,7 @@ test("command line: report writes JSON and HTML for a project", async () => {
   assert.equal(pub.name, "Example Lab");
   const html = await readFile(join(out, "pages", "site", "r.html"), "utf8");
   assert.match(html, /Example Lab: Greenhouse Gas Emissions/);
+  assert.match(html, /<a href="https:\/\/github\.com\/Ecosystem-Science-Lab\/emissions-tracker"[^>]*>emissions-tracker<\/a>/);
   assert.match(html, /Car travel/);
   const printed = [];
   printed.push(...(await cli(["report", "--config", join(projectDir, "emissions-tracker.json"), "--today", "2026-12-13"], ctx)).out);

@@ -1,7 +1,7 @@
 {
   "name": "emissions-tracker",
-  "version": "0.1.0",
-  "description": "Record an organization's AI use and business travel, convert them to greenhouse gas emissions, and publish the totals.",
+  "version": "0.2.0",
+  "description": "Estimate emissions from Claude Code, Codex, Gemini CLI and Antigravity. Report AI use, air travel and other activities.",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -44,10 +44,15 @@
     "ai",
     "llm",
     "tokens",
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "antigravity",
     "opentelemetry",
     "travel",
     "flights"
   ],
+  "homepage": "https://github.com/Ecosystem-Science-Lab/emissions-tracker#readme",
   "repository": {
     "type": "git",
     "url": "https://github.com/Ecosystem-Science-Lab/emissions-tracker.git"
