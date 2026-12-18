@@ -22,6 +22,7 @@ import { startServer } from "../src/collector/node-server.mjs";
 import { DEFAULT_SOURCES } from "../src/sources/defaults.mjs";
 import { BUILTIN_SOURCES, checkOptions, resolverFor } from "../src/sources/index.mjs";
 import { aiUseDir, unplacedModelsNote } from "../src/sources/ai-use.mjs";
+import { checkPath } from "../src/sources/path-options.mjs";
 import { dayOf } from "../src/util/dates.mjs";
 import { readJsonlDir, readTextIfExists } from "../src/util/files.mjs";
 
@@ -181,7 +182,7 @@ async function estimate(opts, say, io) {
 
 async function collect(opts, say, io) {
   const { machine, project } = await context(opts, io);
-  aiOptions(project);
+  checkFactors(aiOptions(project), project);
   const agents = await loadAgents(project.agents, project.baseDir);
   const match = matchOf(opts, machine, project);
   const { found, report } = await gather({ match, since: sinceOf(opts), tools: toolsOf(opts), agents, env: io.env });
@@ -194,6 +195,9 @@ function aiOptions(project) {
   checkOptions(BUILTIN_SOURCES["ai-use"], ai, "ai-use");
   return ai;
 }
+
+/** Stop with a line that names the setting when the factors of the first ai-use source is not text. */
+const checkFactors = (ai, project) => checkPath(ai, "factors", "file", project.file ? `The first "ai-use" source in ${project.file}` : 'The first "ai-use" source');
 
 /**
  * The settings with a collector store added to the ai-use sources. With no ai-use source, the added one reads only
@@ -247,6 +251,7 @@ async function saveCalls(found, report, project, opts, say, match, cwd) {
   printFound(report, say);
   if (!found.size) say(`No session matched ${match.source}. --match is a regular expression for project folder paths.`);
   if (!written) return say(found.size ? found.size === 1 ? `The record is already in another file of ${join(dir, "requests")}, so no file was written.` : `All ${n(found.size)} records are already in other files of ${join(dir, "requests")}, so no file was written.` : "No records, so no file was written.");
+  checkFactors(ai, project);
   const factors = await loadAiFactors(ai.factors ? resolve(project.baseDir, ai.factors) : null, ai.modelClasses, ai.region);
   const stored = await readJsonlDir(join(dir, "requests"));
   const modelless = stored.filter((r) => !r || !r.model).length;
