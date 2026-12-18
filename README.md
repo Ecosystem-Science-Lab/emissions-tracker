@@ -13,7 +13,7 @@ It reads token counts from four coding agents (Claude Code, Codex, Gemini CLI an
 With Node.js 20 or later, run this command in any folder.
 
 ```bash
-npx github:Ecosystem-Science-Lab/emissions-tracker estimate
+npx emissions-tracker estimate
 ```
 
 The command estimates emissions and electricity use for the past seven days. It shows the range, the number of model requests and the total for each coding agent. It reads local records for all projects on this computer. It ignores project settings, writes no usage files and sends no data. `npx` downloads and caches the package.
@@ -22,7 +22,7 @@ Use `--days 30` for the past 30 days, `--match my-project` to select project fol
 
 ## Sample Page
 
-![Report page with totals by source and by year](.github/readme/report.png)
+![Report page with totals by source and by year](https://raw.githubusercontent.com/Ecosystem-Science-Lab/emissions-tracker/main/.github/readme/report.png)
 
 *Report page built from the sample data in [examples/data](examples/data/): 3 trips, 48 model requests and 4 other activities. The package was written for the [SelvaFlux emissions page](https://selvaflux.com/emissions), which reports figures from real records.*
 
@@ -41,11 +41,11 @@ Use `--days 30` for the past 30 days, `--match my-project` to select project fol
 ## Install
 
 ```bash
-npm install -g github:Ecosystem-Science-Lab/emissions-tracker
+npm install -g emissions-tracker
 emissions-tracker help
 ```
 
-This command installs the `main` branch from GitHub. To install a release, add its tag, for example `npm install -g github:Ecosystem-Science-Lab/emissions-tracker#v0.1.0`. The [releases page](https://github.com/Ecosystem-Science-Lab/emissions-tracker/releases) lists the changes in each release.
+This installs the latest [npm release](https://www.npmjs.com/package/emissions-tracker). To try the current `main` branch without a global install, run `npx github:Ecosystem-Science-Lab/emissions-tracker estimate`.
 
 You can also clone the repository and run `node bin/emissions-tracker.mjs`. Codex and Antigravity run the command after every turn, so they need a global install or a clone. An `npx` copy does not stay at a fixed path.
 

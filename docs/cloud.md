@@ -15,7 +15,7 @@ It adds a Claude Code Stop hook. After each turn of a cloud session, the hook ru
 The container usually has no copy of emissions-tracker, so the hook command looks in three places in turn: an installed `emissions-tracker`, the project's `node_modules`, and then `npx` from GitHub. The `npx` route takes about 3 seconds the first time in a session and about 1 second after that. To skip it, add this line to the cloud environment's setup script:
 
 ```bash
-npm install -g github:Ecosystem-Science-Lab/emissions-tracker
+npm install -g emissions-tracker
 ```
 
 To run your own command in the hook instead (for example a project script), give it with `--hook-command`. `tag --remove-cloud` removes the hook.

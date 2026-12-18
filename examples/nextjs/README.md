@@ -1,6 +1,6 @@
 # Collector and report page in a Next.js app
 
-1. Add the package: `npm install github:Ecosystem-Science-Lab/emissions-tracker`.
+1. Add the package: `npm install emissions-tracker`.
 2. Copy `app/api/ai-use/[...route]/route.ts` and, if you want a page, `app/emissions/page.tsx`.
 3. Set `EMISSIONS_TRACKER_TOKEN`, `EMISSIONS_TRACKER_STORE` and `EMISSIONS_TRACKER_PROJECT` on the server. Keep the store directory outside the deployed checkout so a deploy does not remove it, and back it up.
 4. If nginx or another proxy is in front of the app, allow 4 MB request bodies on `/api/ai-use/` (see `../deploy/nginx.conf`).
