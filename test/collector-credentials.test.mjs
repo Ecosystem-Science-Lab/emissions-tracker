@@ -93,7 +93,8 @@ test("setup --remove with no saved address: another service's address is shown w
   const info = await run(["setup", "--remove", "--tools", "claude,gemini"], h.env);
   assert.equal(info.code, 0, info.out);
   assert.ok(!info.out.includes("SECRET") && !info.out.includes("user:"), info.out);
-  assert.match(info.out, /claude: left alone: .* sends telemetry to http:\/\/127\.0\.0\.1:9\/p\/v1\/logs, and no collector address is saved\. The address has a user name or password, so it is not shown\. To remove it, edit the telemetry settings in that file/);
+  assert.match(info.out, /claude: left alone: .* sends telemetry to http:\/\/127\.0\.0\.1:9\/p\/v1\/logs, and no collector address is saved\. This message does not show the user name or password of that address\. To remove it, edit the telemetry settings in that file/);
+  assert.ok(!info.out.includes("so it is not shown"), info.out);
   assert.ok(!info.out.includes("--endpoint"), "no --endpoint advice");
   // The user can still remove it with the full address, as an earlier version wrote it.
   const gone = await run(["setup", "--remove", "--tools", "claude", "--endpoint", `${U}/v1/logs`], h.env);
@@ -440,6 +441,8 @@ test("--force over a value that is not text: backup copies show <removed> and no
     const r = await setup(["--endpoint", `http://127.0.0.1:${server.port}/p`, "--no-check", "--force", "--tools", "claude,gemini"], h.env);
     assert.equal(r.code, 0, r.out);
     NO_SECRET(r.out, "setup");
+    assert.ok(r.out.includes("the earlier value of OTEL_EXPORTER_OTLP_LOGS_ENDPOINT is not in the backup copy"), r.out);
+    assert.ok(r.out.includes("the earlier value of telemetry.otlpEndpoint is not in the backup copy"), r.out);
     const text = await everything(h.root);
     for (const bad of ["SECRET", "tok-x"]) assert.ok(!text.includes(bad), `a file has ${bad}`);
     const copies = await backupsOf(h);
@@ -459,6 +462,9 @@ test("an address with a ? before an @ shows no password: backup copies, the with
     const r = await setup(["--endpoint", `http://127.0.0.1:${server.port}/p`, "--no-check", "--force", "--tools", "claude,gemini"], h.env);
     assert.equal(r.code, 0, r.out);
     NO_SECRET(r.out, "setup");
+    assert.ok(r.out.includes("the earlier value of OTEL_EXPORTER_OTLP_LOGS_ENDPOINT is not in the backup copy"), r.out);
+    assert.ok(r.out.includes("the earlier value of telemetry.otlpEndpoint is not in the backup copy"), r.out);
+    assert.ok(!r.out.includes("user name, password, query and fragment"), r.out);
     const copies = await backupsOf(h);
     assert.equal(copies.claude.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, "<removed>");
     assert.equal(copies.gemini.telemetry.otlpEndpoint, "<removed>");
