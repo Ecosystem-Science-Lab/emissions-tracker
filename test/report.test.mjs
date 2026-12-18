@@ -1099,6 +1099,9 @@ test("command line: a path option of air-travel, entries or activity that is not
     [[{ module: "air-travel", airports: ["a"] }], "air-travel", "airports", "a list"],
     [[{ module: "entries", file: {} }], "entries", "file", "an object"],
     [[{ module: "activity", key: "car", file: true }], "activity", "file", "true"],
+    [[{ module: "air-travel", file: 0 }], "air-travel", "file", "0"],
+    [[{ module: "air-travel", file: false }], "air-travel", "file", "false"],
+    [[{ module: "entries", file: "" }], "entries", "file", "empty text"],
   ];
   for (const [sources, module, name, value] of cases) {
     const project = await mkdtemp(join(root, "p-"));
@@ -1110,6 +1113,8 @@ test("command line: a path option of air-travel, entries or activity that is not
     await assert.rejects(run(["report", "--json", "-"]), { message });
     await assert.rejects(run(["report", "--live", store]), { message });
   }
+  const ok = await buildReport({ sources: [{ module: "air-travel", flightFactors: 0 }] }, { today: "2026-12-13" });
+  assert.ok(ok);
   await assert.rejects(buildReport({ sources: [{ module: "entries", file: true }] }, { today: "2026-12-13" }), { message: 'An "entries" source has "file": true. "file" must be the path of a file, as text.' });
 });
 

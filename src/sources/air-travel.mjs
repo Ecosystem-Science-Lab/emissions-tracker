@@ -13,7 +13,7 @@ export default {
   options: ["file", "flightFactors", "airports"],
   async load({ options, resolve, today, config }) {
     const source = sourceIn("air-travel", config);
-    for (const name of ["file", "flightFactors", "airports"]) checkPath(options, name, "file", source);
+    for (const name of ["file", "flightFactors", "airports"]) checkPath(options, name, "file", source, name === "file" ? { none: false } : undefined);
     const file = resolve(options.file ?? "data/travel.json");
     const read = await readJson(file, { missing: MISSING });
     const travel = read === MISSING || read === null ? { trips: [] } : read;

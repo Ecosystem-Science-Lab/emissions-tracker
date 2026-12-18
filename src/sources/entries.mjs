@@ -14,7 +14,7 @@ export default {
   name: "entries",
   options: ["file", "keyPrefix"],
   async load({ options, resolve, today, config }) {
-    checkPath(options, "file", "file", sourceIn("entries", config));
+    checkPath(options, "file", "file", sourceIn("entries", config), { none: false });
     const file = resolve(options.file ?? "data/other.json");
     const read = await readJson(file, { missing: MISSING });
     const doc = read === MISSING || read === null ? { entries: [] } : read;
