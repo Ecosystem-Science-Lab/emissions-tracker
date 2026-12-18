@@ -367,8 +367,9 @@ function sendSeconds(opts, fallback) {
 function portOf(opts, env) {
   const fromEnv = env.PORT?.trim() ? env.PORT : undefined;
   const [name, raw] = opts.port !== undefined ? ["--port", opts.port] : fromEnv !== undefined ? ["PORT", fromEnv] : ["PORT", 4318];
-  const port = Number(raw);
-  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`${name} must be a whole number from 0 to 65535.`);
+  const digits = String(raw).trim();
+  const port = Number(digits);
+  if (!/^\d+$/.test(digits) || port > 65535) throw new Error(`${name} must be a whole number from 0 to 65535.`);
   return port;
 }
 
@@ -592,7 +593,7 @@ async function serve(opts, say, io) {
   const raw = io.env.EMISSIONS_TRACKER_TOKEN;
   const { token, hasControl, hasWide } = cleanToken(raw ?? "");
   const storeDir = opts.store ?? io.env.EMISSIONS_TRACKER_STORE;
-  const projectTag = opts.project ?? io.env.EMISSIONS_TRACKER_PROJECT;
+  const projectTag = opts.project ?? (io.env.EMISSIONS_TRACKER_PROJECT?.trim() || undefined);
   if (hasControl) throw new Error("EMISSIONS_TRACKER_TOKEN has a line break or another control character. Set a token without them (for example: openssl rand -hex 32).");
   if (hasWide) throw new Error("EMISSIONS_TRACKER_TOKEN has a character above U+00FF (for example € or an emoji), and no client can send it in a request header. Set a token that has only Latin-1 characters (for example: openssl rand -hex 32).");
   if (!token) throw new Error("Set EMISSIONS_TRACKER_TOKEN (for example: openssl rand -hex 32).");
@@ -600,8 +601,7 @@ async function serve(opts, say, io) {
   if (!projectTag || projectTag === true) throw new Error('Give --project <name>, or --project "*" to keep every session.');
   const port = portOf(opts, io.env);
   const projects = list(projectTag, opts.project !== undefined ? "--project" : "EMISSIONS_TRACKER_PROJECT");
-  const tools = text(opts, "tools");
-  const extraTools = tools ? list(tools, "--tools") : [];
+  const extraTools = toolsOf(opts) ?? [];
   const store = resolve(io.cwd, String(storeDir));
   const config = opts.report ? await loadProjectConfig({ file: opts.config, cwd: io.cwd }) : null;
   const report = config ? withLiveStore(config, store) : null;
