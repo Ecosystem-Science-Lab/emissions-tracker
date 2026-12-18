@@ -344,6 +344,43 @@ test("command line: two or more ai-use sources each give their own AI use line a
   assert.equal(html.split("No AI company publishes").length - 1, 1);
 });
 
+test("command line: two sources of one type each have their own name in the totals, the notes and the page", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-two-name-"));
+  const row = (id, extra) => JSON.stringify({ id, request_id: id, ts: "2026-03-01T10:00:00.000Z", model: "claude-opus-5-5", input: 1000, cache_write: 0, cache_read: 0, output: 500, tool: "claude-code", source: "claude-code", ...extra });
+  for (const sub of ["a", "b"]) await mkdir(join(dir, sub, "requests"), { recursive: true });
+  await writeFile(join(dir, "a", "requests", "a.jsonl"), row("a1") + "\n");
+  await writeFile(join(dir, "b", "requests", "a.jsonl"), [row("b1", { ts: "bad" }), row("b2", { model: "mystery-model" })].join("\n") + "\n");
+  const trip = JSON.stringify({ trips: [{ id: "t", purpose: "Visit", travellers: 1, legs: [{ date: "2026-03-05", from: "LHR", to: "JFK", cabin: "economy" }] }] });
+  await writeFile(join(dir, "t1.json"), trip);
+  await writeFile(join(dir, "t2.json"), trip);
+  const config = join(dir, "emissions-tracker.json");
+  await writeFile(config, JSON.stringify({ sources: [
+    { module: "ai-use", dir: "a", key: "ai_a" },
+    { module: "ai-use", dir: "b", key: "ai_b" },
+    { module: "air-travel", file: "t1.json", key: "t1" },
+    { module: "air-travel", file: "t2.json", key: "t2" },
+  ] }));
+  // A blank label shows the key, and a label that is a number shows as text, also in the note of its source.
+  const [a, b, t1] = JSON.parse(await readFile(config, "utf8")).sources;
+  await writeFile(join(dir, "blank.json"), JSON.stringify({ sources: [{ ...a, label: "" }, { ...b, label: 5 }, { ...t1, label: "" }] }));
+  const blankArgs = ["report", "--config", join(dir, "blank.json"), "--today", "2026-12-10"];
+  const blank = JSON.parse((await cli([...blankArgs, "--json", "-"], ctx)).out.join("\n"));
+  assert.deepEqual(blank.labels, { ai_a: "ai_a", ai_b: "5", t1: "t1" });
+  assert.ok((await cli(blankArgs, ctx)).out.includes("5: The report leaves out 1 AI request that has no valid time."));
+  const args = ["report", "--config", config, "--today", "2026-12-10"];
+  const { out } = await cli(args, ctx);
+  for (const name of ["Air travel (t1)", "Air travel (t2)", "AI use (ai_a)", "AI use (ai_b)"]) assert.ok(out.some((l) => l.startsWith(`  ${name}: `)), out.join("\n"));
+  assert.ok(out.includes("AI use (ai_b): The report leaves out 1 AI request that has no valid time."), out.join("\n"));
+  assert.ok(out.some((l) => l.startsWith("AI use (ai_b): No model class matches: mystery-model.")), out.join("\n"));
+  const pub = JSON.parse((await cli([...args, "--json", "-"], ctx)).out.join("\n"));
+  assert.deepEqual(pub.labels, { ai_a: "AI use (ai_a)", ai_b: "AI use (ai_b)", t1: "Air travel (t1)", t2: "Air travel (t2)" });
+  await cli([...args, "--html", join(dir, "r.html")], ctx);
+  const html = await readFile(join(dir, "r.html"), "utf8");
+  assert.ok(html.includes('<th scope="col">Air travel (t1)</th>'), "the year table header");
+  assert.ok(html.includes("<span>Air travel (t2)</span></div>"), "a card");
+  assert.ok(html.includes("</i>AI use (ai_b)</span>"), "the legend");
+});
+
 test("command line: a request with no valid time is left out of every AI figure and counted", async () => {
   // One request of 1,000,000 output tokens on claude-opus-5-5 (frontier): 1,000,000 / 1.339 = 746,826 effective tokens, so 0.746826 million.
   // Electricity 0.746826 x 0.87767 x 0.4832 = 0.31672 kg. Hardware x 0.0128425 = 0.009591. Construction x 0.00560246 = 0.004184.
@@ -1086,6 +1123,36 @@ test("report: a sum that ends in 5 rounds up in spite of binary arithmetic error
   assert.equal(pub.totals.taxi.shown, 100);
   assert.equal(pub.totals.credit.shown, -100);
   assert.equal(pub.years[0].values.hotel, 100);
+});
+
+test("command line: a path option of air-travel, entries or activity that is not text stops report with one line that names it", async () => {
+  const root = await mkdtemp(join(tmpdir(), "el-filetype-"));
+  const env = homeEnv(root);
+  const store = join(root, "store");
+  await mkdir(store);
+  const cases = [
+    [[{ module: "air-travel", file: true }], "air-travel", "file", "true"],
+    [[{ module: "air-travel", flightFactors: 5 }], "air-travel", "flightFactors", "5"],
+    [[{ module: "air-travel", airports: ["a"] }], "air-travel", "airports", "a list"],
+    [[{ module: "entries", file: {} }], "entries", "file", "an object"],
+    [[{ module: "activity", key: "car", file: true }], "activity", "file", "true"],
+    [[{ module: "air-travel", file: 0 }], "air-travel", "file", "0"],
+    [[{ module: "air-travel", file: false }], "air-travel", "file", "false"],
+    [[{ module: "entries", file: "" }], "entries", "file", "empty text"],
+  ];
+  for (const [sources, module, name, value] of cases) {
+    const project = await mkdtemp(join(root, "p-"));
+    const config = join(project, "emissions-tracker.json");
+    await writeFile(config, JSON.stringify({ sources }));
+    const message = `An "${module}" source in ${config} has "${name}": ${value}. "${name}" must be the path of a file, as text.`;
+    const run = (argv) => cli([...argv, "--config", config], { env, cwd: project });
+    await assert.rejects(run(["report"]), { message });
+    await assert.rejects(run(["report", "--json", "-"]), { message });
+    await assert.rejects(run(["report", "--live", store]), { message });
+  }
+  const ok = await buildReport({ sources: [{ module: "air-travel", flightFactors: 0 }] }, { today: "2026-12-13" });
+  assert.ok(ok);
+  await assert.rejects(buildReport({ sources: [{ module: "entries", file: true }] }, { today: "2026-12-13" }), { message: 'An "entries" source has "file": true. "file" must be the path of a file, as text.' });
 });
 
 test("command line: an ai-use path option that is not text stops report, report --live and serve --report with one line that names it", async () => {

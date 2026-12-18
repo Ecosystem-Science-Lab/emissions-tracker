@@ -5,6 +5,7 @@ import { otherByMonth } from "../other.mjs";
 import { monthOf } from "../util/dates.mjs";
 import { readJson } from "../util/files.mjs";
 import { MISSING, missingFileNote, undatedNote } from "./file-notes.mjs";
+import { checkPath, sourceIn } from "./path-options.mjs";
 
 /** A report key from a category name: "Hotel nights" -> "hotel_nights". */
 export const keyOf = (category) => String(category).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 50) || "other";
@@ -12,7 +13,8 @@ export const keyOf = (category) => String(category).toLowerCase().replace(/[^a-z
 export default {
   name: "entries",
   options: ["file", "keyPrefix"],
-  async load({ options, resolve, today }) {
+  async load({ options, resolve, today, config }) {
+    checkPath(options, "file", "file", sourceIn("entries", config), { none: false });
     const file = resolve(options.file ?? "data/other.json");
     const read = await readJson(file, { missing: MISSING });
     const doc = read === MISSING || read === null ? { entries: [] } : read;

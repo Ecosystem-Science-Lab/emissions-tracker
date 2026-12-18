@@ -14,7 +14,7 @@ import { PROXY_TOKEN, cloudHookCommand, cloudLabel, folderPattern, isCloudSessio
 import { loadAiFactors } from "../src/ai/factors.mjs";
 import { runStatusline } from "../src/ai/readers/antigravity.mjs";
 import { mergeRepoClaude, mergeRepoGeminiEnv, readJsonFile, setupMachine, writeText } from "../src/ai/setup.mjs";
-import { cleanToken, collectorAddress, loadMachineConfig, loadProjectConfig, sendTarget, sourceOptions, withSourceOptions } from "../src/config.mjs";
+import { cleanToken, collectorAddress, loadMachineConfig, loadProjectConfig, sendTarget, sourceOptions } from "../src/config.mjs";
 import { buildReport, publicReport } from "../src/report/build.mjs";
 import { renderHtml } from "../src/report/html.mjs";
 import { count, digitsFor, formatNumber, n, noteLines, reportText } from "../src/report/text.mjs";
@@ -22,6 +22,7 @@ import { startServer } from "../src/collector/node-server.mjs";
 import { DEFAULT_SOURCES } from "../src/sources/defaults.mjs";
 import { BUILTIN_SOURCES, checkOptions, resolverFor } from "../src/sources/index.mjs";
 import { aiUseDir, unplacedModelsNote } from "../src/sources/ai-use.mjs";
+import { checkPath } from "../src/sources/path-options.mjs";
 import { dayOf } from "../src/util/dates.mjs";
 import { readJsonlDir, readTextIfExists } from "../src/util/files.mjs";
 
@@ -181,7 +182,7 @@ async function estimate(opts, say, io) {
 
 async function collect(opts, say, io) {
   const { machine, project } = await context(opts, io);
-  aiOptions(project);
+  checkFactors(aiOptions(project), project);
   const agents = await loadAgents(project.agents, project.baseDir);
   const match = matchOf(opts, machine, project);
   const { found, report } = await gather({ match, since: sinceOf(opts), tools: toolsOf(opts), agents, env: io.env });
@@ -195,11 +196,33 @@ function aiOptions(project) {
   return ai;
 }
 
+/** Stop with a line that names the setting when the factors of the first ai-use source is not text. */
+const checkFactors = (ai, project) => checkPath(ai, "factors", "file", project.file ? `The first "ai-use" source in ${project.file}` : 'The first "ai-use" source');
+
+const isAiUse = (s) => (typeof s === "string" ? s : s?.module) === "ai-use";
+
 /**
- * The settings with a collector store added to the ai-use sources. With no ai-use source, the added one reads only
- * the store (dir false), so the report reads no AI use folder that the settings do not name.
+ * The settings with a collector store added to the first ai-use source, so each request of the store counts once.
+ * With no ai-use source, the added one reads only the store (dir false), so the report reads no AI use folder that
+ * the settings do not name.
  */
-const withLiveStore = (project, store) => withSourceOptions(project, "ai-use", sourceOptions(project, "ai-use") ? { liveStore: store } : { dir: false, liveStore: store });
+function withLiveStore(project, store) {
+  const list = project.sources ?? DEFAULT_SOURCES;
+  const at = list.findIndex(isAiUse);
+  if (at < 0) return { ...project, sources: [...list, { module: "ai-use", dir: false, liveStore: store }] };
+  const resolve = resolverFor(project);
+  // Another ai-use source that names the same store does not read it again.
+  const sameStore = (s) => isAiUse(s) && typeof s?.liveStore === "string" && resolve(s.liveStore) === store;
+  return { ...project, sources: list.map((s, i) => (i === at ? { ...(typeof s === "string" ? { module: s } : s), liveStore: store } : sameStore(s) ? { ...s, liveStore: null } : s)) };
+}
+
+/** The line that names the ai-use source that reads the collector store, or null when the settings list fewer than two ai-use sources. */
+function liveStoreLine(project, store) {
+  const ais = (project.sources ?? DEFAULT_SOURCES).filter(isAiUse);
+  if (ais.length < 2) return null;
+  const key = (typeof ais[0] === "string" ? undefined : ais[0].key) ?? "ai_use";
+  return `Only the first "ai-use" source in ${project.file}, with the key ${key}, reads the collector store ${store}.`;
+}
 
 /** A line for `collect` when no ai-use source of the settings reads `dir`, or null. */
 function unreadNote(project, dir) {
@@ -247,6 +270,7 @@ async function saveCalls(found, report, project, opts, say, match, cwd) {
   printFound(report, say);
   if (!found.size) say(`No session matched ${match.source}. --match is a regular expression for project folder paths.`);
   if (!written) return say(found.size ? found.size === 1 ? `The record is already in another file of ${join(dir, "requests")}, so no file was written.` : `All ${n(found.size)} records are already in other files of ${join(dir, "requests")}, so no file was written.` : "No records, so no file was written.");
+  checkFactors(ai, project);
   const factors = await loadAiFactors(ai.factors ? resolve(project.baseDir, ai.factors) : null, ai.modelClasses, ai.region);
   const stored = await readJsonlDir(join(dir, "requests"));
   const modelless = stored.filter((r) => !r || !r.model).length;
@@ -445,14 +469,20 @@ async function serve(opts, say, io) {
   if (!token) throw new Error("Set EMISSIONS_TRACKER_TOKEN (for example: openssl rand -hex 32).");
   if (!storeDir || storeDir === true) throw new Error("Give --store <dir>.");
   if (!projectTag || projectTag === true) throw new Error('Give --project <name>, or --project "*" to keep every session.');
-  const report = opts.report ? withLiveStore(await loadProjectConfig({ file: opts.config, cwd: io.cwd }), resolve(io.cwd, String(storeDir))) : null;
+  const store = resolve(io.cwd, String(storeDir));
+  const config = opts.report ? await loadProjectConfig({ file: opts.config, cwd: io.cwd }) : null;
+  const report = config ? withLiveStore(config, store) : null;
   // Build the report once before the server starts, so a wrong settings file stops the command here and not at the first request.
-  if (report) await buildReport(report);
+  if (report) {
+    await buildReport(report);
+    const line = liveStoreLine(config, store);
+    if (line) say(line);
+  }
   startServer({
     port: Number(opts.port ?? io.env.PORT ?? 4318),
     host: opts.host ?? "127.0.0.1",
     token,
-    storeDir: resolve(io.cwd, String(storeDir)),
+    storeDir: store,
     project: String(projectTag).split(",").map((p) => p.trim()),
     tools: opts.tools && opts.tools !== true ? String(opts.tools).split(",").map((t) => t.trim()) : [],
     report,
@@ -466,7 +496,12 @@ async function report(opts, say, io) {
   const tell = toStdout ? (s) => io.err.write(`${s}\n`) : say;
   // The report reads only the project settings, so damaged machine settings do not stop it.
   let project = await loadProjectConfig({ file: opts.config, cwd: io.cwd });
-  if (opts.live) project = withLiveStore(project, resolve(io.cwd, String(opts.live)));
+  if (opts.live) {
+    const store = resolve(io.cwd, String(opts.live));
+    const line = liveStoreLine(project, store);
+    project = withLiveStore(project, store);
+    if (line) tell(line);
+  }
   if (!project.file) {
     tell(`No emissions-tracker.json found in ${project.baseDir}. Using the default paths data/ai-use, data/travel.json and data/other.json in that folder.`);
   }

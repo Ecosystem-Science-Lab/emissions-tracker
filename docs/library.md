@@ -70,7 +70,7 @@ cfg.sources = [
 const pub = publicReport(await buildReport(cfg));
 ```
 
-`withSourceOptions` returns a copy of the settings with extra options for one module (here the collector store for `ai-use`), adding that source if the settings did not list it. The module contracts are in [extending.md](extending.md).
+`withSourceOptions` returns a copy of the settings with extra options for one module (here the collector store for `ai-use`), adding that source if the settings did not list it. `withSourceOptions` adds the option to every `ai-use` source. With two or more of them, add `liveStore` to one source only, because each source that reads the store counts its requests. The module contracts are in [extending.md](extending.md).
 
 **Collector with another store.**
 

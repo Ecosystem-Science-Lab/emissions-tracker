@@ -10,7 +10,7 @@
 // Every agent settings file is backed up before it is changed. Values that already point somewhere else are
 // left alone unless `force` is set. The merge and remove functions are pure, for testing.
 import { chmod, copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { addressParts, endpoints, homeDir, machineConfigFile, requestErrorCode, sameAddress } from "../config.mjs";
 import { readJson, readTextIfExists } from "../util/files.mjs";
@@ -69,6 +69,52 @@ const earlierMatch = (text) => {
   const base = typeof text === "string" ? earlierBase(text) : null;
   return base === null ? null : { base, logs: `${base}/v1/logs` };
 };
+
+/** The base and Claude Code logs address that setup wrote for a saved address, read exactly as saved. Null for text that no setup wrote (a query, a fragment, no http or https host). The text is checked as saved: no suffix is removed first. */
+const asSaved = (text) => {
+  if (typeof text !== "string") return null;
+  const t = trimSlashes(text.trim());
+  return !/[?#]/.test(t) && /^https?:\/\/[^/]+/i.test(t) ? { base: text, logs: `${text}/v1/logs` } : null;
+};
+
+/** The form to compare with agent settings for a saved text: as saved, also for a text with a query or fragment that an earlier version accepted. `clean` is false when setup --remove cannot remove it. */
+const compareForm = (text) => {
+  const form = asSaved(text);
+  return form ? { ...form, clean: true } : { base: text, logs: `${text}/v1/logs`, clean: false };
+};
+
+/** Each collector address in config.json: `endpoint`, then each `removed_endpoint` (one text, or a list of texts). A removed_endpoint beside an endpoint with a user name or password is not read: it is not an address that a removal kept. */
+const savedAddresses = (config) => [config.endpoint, ...(addressParts(config.endpoint).userInfo ? [] : [].concat(config.removed_endpoint ?? []))].filter((v) => typeof v === "string" && v);
+
+/** Every text in `endpoint` and `removed_endpoint`, also the ones that `savedAddresses` does not read. */
+const allAddresses = (config) => [config.endpoint, ...[].concat(config.removed_endpoint ?? [])];
+
+/** The agent settings files that setup recorded in config.json, for agents whose file sends to an address. */
+const recordedFiles = (config) => (Array.isArray(config.agent_files) ? config.agent_files : []).filter((r) => r && typeof r.file === "string" && Object.hasOwn(AGENT_SETTINGS, r.tool) && AGENT_SETTINGS[r.tool].address);
+
+/** The addresses that `setup --remove` matches, each { base, logs }. Throws when the given address, or with no --endpoint the saved endpoint, is not a collector address. */
+function removalTargets(given, config) {
+  const saved = savedAddresses(config);
+  if (given != null) {
+    // An --endpoint that names a saved address means that address as saved. Its /v1/logs is not stripped first, so the value of another service at the shorter path stays.
+    const named = saved.find((s) => asSaved(s) && s.trim() === String(given).trim()) ?? saved.find((s) => asSaved(s) && sameAddress(s, given));
+    if (named) return [asSaved(named)];
+    const forms = [];
+    let error = null;
+    try {
+      forms.push(endpoints(given));
+    } catch (err) {
+      error = err;
+    }
+    const earlier = earlierMatch(given);
+    if (earlier) forms.push(earlier);
+    if (!forms.length) throw error;
+    return forms;
+  }
+  // A saved endpoint with a query or fragment is refused, as before. Removal does not remove settings at a removed_endpoint that no setup wrote (one with a query or fragment). filesInUse still compares it, so a full removal keeps it while a file sends to it.
+  if (typeof config.endpoint === "string" && config.endpoint && !asSaved(config.endpoint)) endpoints(config.endpoint);
+  return saved.map(asSaved).filter(Boolean);
+}
 
 /** `text` as one word for a POSIX shell: plain text stays as it is, and anything else goes in single quotes. */
 const shellQuote = (text) => (/^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replace(/'/g, "'\\''")}'`);
@@ -378,7 +424,9 @@ const skipConflict = (file, conflicts) => ({ skip: `${file} already sets ${confl
  * - address(settings): the collector address the file sends to. Only agents that send to an address have it.
  * - setUp(settings, file, ctx): { skip, conflict } or { next, note, done }.
  * - remove(settings, ctx): { next, removed }. removedText(file, removed): the log text.
- * `ctx` is { urls, token, force, config, checkErrors }, where `config` is the machine settings object.
+ * `ctx` is { urls, targets, token, force, config, checkErrors }, where `config` is the machine settings object.
+ * `urls` is the address for setup. `targets` is the list of { base, logs } that removal matches.
+ * - folderAdvice(file): the setting that makes a run read `file` (only agents whose file sends to an address).
  */
 const AGENT_SETTINGS = {
   claude: {
@@ -397,8 +445,9 @@ const AGENT_SETTINGS = {
       const note = [conflicts.includes(HEADERS) ? `the earlier value of ${HEADERS} is not in the backup copy` : "", hiddenNote(settings.env?.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT")].filter(Boolean).join("; ") || undefined;
       return { next, note, done: `telemetry set in ${file}` };
     },
-    remove(settings, { urls, verbatim }) {
-      const r = removeAll([urls?.logs, verbatim?.logs], removeSettings, settings);
+    folderAdvice: (file) => `CLAUDE_CONFIG_DIR set to ${dirname(file)}`,
+    remove(settings, { targets }) {
+      const r = removeAll(targets.map((t) => t.logs), removeSettings, settings);
       return { next: r.settings, removed: r.removed };
     },
     removedText: (file, removed) => `removed ${removed.join(", ")} from ${file}`,
@@ -447,8 +496,9 @@ const AGENT_SETTINGS = {
       const note = [headerNote, hiddenNote(settings.telemetry?.otlpEndpoint, "telemetry.otlpEndpoint")].filter(Boolean).join("; ") || undefined;
       return { next, note, done: `telemetry set in ${file}` };
     },
-    remove(settings, { urls, verbatim }) {
-      const r = removeAll([urls?.base, verbatim?.base], removeGemini, settings);
+    folderAdvice: (file) => `${process.platform === "win32" ? "USERPROFILE" : "HOME"} set to ${dirname(dirname(file))}`,
+    remove(settings, { targets }) {
+      const r = removeAll(targets.map((t) => t.base), removeGemini, settings);
       return { next: r.settings, removed: r.removed };
     },
     removedText: (file, removed) => `removed ${removed.join(", ")} from ${file}`,
@@ -493,11 +543,11 @@ const hiddenNote = (value, name) => {
   return parts.text === null ? whole : "the user name, password, query and fragment of the earlier address are not in the backup copy";
 };
 
-/** The settings of an agent as a backup writes them: the token is replaced, whatever address the file names. */
+/** The settings of an agent as a backup writes them. Two agents can share one JSON file, so every agent's token is replaced, whatever address the file names. */
 function backupText(entry, settings) {
-  if (!entry.hideToken) return undefined;
+  if (entry.format !== JSON_FILE) return undefined;
   const copy = structuredClone(settings);
-  entry.hideToken(copy);
+  for (const e of Object.values(AGENT_SETTINGS)) e.hideToken?.(copy);
   return entry.format.text(copy);
 }
 
@@ -533,7 +583,7 @@ async function takeDown(entry, file, ctx, log, tool) {
   if (!entry || !(await entry.format.present(file))) return nothing;
   const { settings, existed } = await entry.format.read(file, REMOVE_ADVICE);
   if (!existed) return nothing;
-  if (!ctx.urls && !ctx.verbatim && entry.address) {
+  if (!ctx.targets.length && entry.address) {
     // No collector address is saved, so the values cannot be matched to this package. Name what the file sends to.
     const found = entry.address(settings);
     if (!found) return nothing;
@@ -576,6 +626,37 @@ async function forEachAgent(tools, env, step, ctx, log) {
 }
 
 /**
+ * The Claude Code and Gemini CLI settings files that still send to one of `targets`, each { file, tool, here, unreadable, byHand }:
+ * the files in this run's folders (here: true) and the files in config.agent_files. `byHand` is true when a file matched only targets with `clean: false`.
+ * A file that cannot be read counts, because it can still send. Two agents can share one path, so each file is keyed by agent and path.
+ */
+async function filesInUse(env, config, targets) {
+  if (!targets.length) return [];
+  const files = new Map();
+  const add = (tool, file, here) => {
+    const key = `${tool}\n${resolve(file)}`;
+    if (!files.has(key)) files.set(key, { tool, file: resolve(file), here });
+  };
+  for (const [tool, entry] of Object.entries(AGENT_SETTINGS)) if (entry.address) add(tool, entry.file(entry.dir(env)), true);
+  for (const r of recordedFiles(config)) add(r.tool, r.file, false);
+  const found = [];
+  for (const f of files.values()) {
+    const entry = AGENT_SETTINGS[f.tool];
+    try {
+      if (!(await entry.format.present(f.file))) continue;
+      const { settings, existed } = await entry.format.read(f.file);
+      if (!existed) continue;
+      const clean = entry.remove(settings, { targets: targets.filter((t) => t.clean), config }).removed.length > 0;
+      const other = !clean && entry.remove(settings, { targets: targets.filter((t) => !t.clean), config }).removed.length > 0;
+      if (clean || other) found.push({ ...f, byHand: other });
+    } catch {
+      found.push({ ...f, unreadable: true });
+    }
+  }
+  return found;
+}
+
+/**
  * Set up (or with `remove`, take down) every agent found on this machine, or those in `tools`.
  * @param {{ endpoint?: string, token?: string, match?: string, project?: string, tools?: string[] | null,
  *   force?: boolean, check?: boolean, remove?: boolean, env?: NodeJS.ProcessEnv, log?: (s: string) => void,
@@ -587,13 +668,7 @@ export async function setupMachine(opts) {
   const env = o.env ?? process.env;
   const configFile = machineConfigFile(env);
   const { settings: config, existed: configExisted } = await readJsonFile(configFile);
-  // `remove` also reads the address that an earlier removal kept, so a second removal still finds the agents' settings.
-  const address = o.endpoint ?? config.endpoint ?? (o.remove ? config.removed_endpoint : undefined);
-  // `setup --remove` also matches the address as an earlier version wrote it: from --endpoint, or with no --endpoint from the saved text as saved.
-  // Only removal reads removed_endpoint. Setup reads config.endpoint alone, so an address that a removal kept never makes a value of another service look like ours.
-  const savedText = [config.endpoint, o.remove ? config.removed_endpoint : undefined].find((v) => typeof v === "string" && v);
-  const fromSaved = earlierBase(savedText) !== null ? { base: savedText, logs: `${savedText}/v1/logs` } : null;
-  const verbatim = o.remove ? (o.endpoint != null ? earlierMatch(o.endpoint) : fromSaved) : null;
+  const address = o.endpoint ?? config.endpoint;
   if (!o.remove && typeof config.endpoint === "string" && config.endpoint && earlierBase(config.endpoint) !== null) {
     let current = null;
     try {
@@ -603,17 +678,11 @@ export async function setupMachine(opts) {
     }
     if (current !== config.endpoint) throw new Error("An earlier version saved the collector address in a form that setup no longer writes. Run `emissions-tracker setup --remove` first, then run setup again. Nothing was changed.");
   }
-  let urls = null;
-  if (!(o.remove && !address)) {
-    try {
-      urls = endpoints(address);
-    } catch (err) {
-      if (!verbatim) throw err;
-    }
-  }
+  const targets = o.remove ? removalTargets(o.endpoint, config) : [];
+  const urls = o.remove ? null : endpoints(address);
   const checkErrors = new Map();
   const tools = o.tools ?? (await detect(env, checkErrors));
-  const ctx = { checkErrors, urls, verbatim, token: String(o.token ?? "").trim(), force: o.force, config };
+  const ctx = { checkErrors, urls, targets, token: String(o.token ?? "").trim(), force: o.force, config };
 
   if (o.remove) {
     const results = await forEachAgent(tools, env, takeDown, ctx, log);
@@ -624,26 +693,35 @@ export async function setupMachine(opts) {
       log(`${configFile} was not changed, because removal failed for ${failed.join(", ")}.`);
     } else if (configExisted && o.tools) {
       log(`token kept in ${configFile}, because the other agents use it. Run setup --remove with no --tools to delete it.`);
-    } else if (configExisted && o.endpoint != null && (addressParts(config.endpoint).userInfo || addressParts(config.removed_endpoint).userInfo)) {
+    } else if (configExisted && o.endpoint != null && allAddresses(config).some((v) => addressParts(v).userInfo)) {
       // A removal with --endpoint can miss the agents of the saved address, and the saved address is the only record of them. Only a removal with no --endpoint reads it as saved.
       log(`${configFile} was not changed, because the saved address has a user name or password and --endpoint was given. Run setup --remove with no --endpoint to remove the settings for the saved address.`);
     } else if (configExisted) {
-      // The address is kept as removed_endpoint, which only `setup --remove` reads, so a second removal can still find the settings.
-      // An address with a user name or password is never kept, and one that an earlier version kept is deleted.
-      const hasUserInfo = (v) => addressParts(v).userInfo;
-      const hadToken = "token" in config;
-      let changed = false;
-      if (hasUserInfo(config.removed_endpoint) || (config.endpoint && hasUserInfo(config.endpoint) && "removed_endpoint" in config)) {
+      const inUse = await filesInUse(env, config, savedAddresses(config).map(compareForm));
+      if (inUse.length) {
+        // A file that still sends needs the saved address and token, so config.json stays as it is.
+        log(`${configFile} was not changed, because a Claude Code or Gemini CLI settings file can still send telemetry to a collector address saved there.`);
+        for (const f of inUse.filter((x, i) => inUse.findIndex((y) => y.file === x.file) === i)) {
+          if (f.unreadable) log(`  ${f.file} could not be read, so it can still send telemetry. Correct the file, then run setup --remove again.`);
+          else if (f.byHand) log(`  ${f.file} still sends telemetry to a saved collector address that has a query or fragment, and setup --remove does not remove it. Remove the telemetry settings from that file by hand (docs/agents.md), then run setup --remove again.`);
+          else if (f.here) log(`  ${f.file} still sends telemetry to a saved collector address. Run setup --remove with no --endpoint to remove those settings.`);
+          else log(`  ${f.file} still sends telemetry to a saved collector address. It is outside the settings folders of this run. Run setup --remove with ${AGENT_SETTINGS[f.tool].folderAdvice(f.file)} to remove those settings.`);
+        }
+      } else {
+        // The addresses are kept as removed_endpoint, which only `setup --remove` reads, so a second removal can still find the settings.
+        // An address with a user name or password is never kept, and one that an earlier version kept is deleted.
+        const hasUserInfo = (v) => addressParts(v).userInfo;
+        const hadToken = "token" in config;
+        const before = JSON.stringify(config);
+        const kept = [...new Set(savedAddresses(config).filter((a) => asSaved(a) && !hasUserInfo(a)))];
         delete config.removed_endpoint;
-        changed = true;
-      }
-      if (config.endpoint && !hasUserInfo(config.endpoint)) config.removed_endpoint = config.endpoint;
-      if (hadToken || "endpoint" in config || changed) {
+        if (kept.length) config.removed_endpoint = kept.length === 1 ? kept[0] : kept;
         delete config.token;
         delete config.endpoint;
-        await writeText(configFile, JSON_FILE.text(config), { secret: true, log });
+        delete config.agent_files;
+        if (JSON.stringify(config) !== before) await writeText(configFile, JSON_FILE.text(config), { secret: true, log });
+        if (hadToken) log(`token removed from ${configFile}`);
       }
-      if (hadToken) log(`token removed from ${configFile}`);
     }
     log("Backup copies that an earlier version made of agent settings files (names ending in .bak-<time>) can contain the token or a password in the collector address. Delete them when you no longer need them.");
     if (failed.length) throw new Error(`setup --remove could not change ${failed.join(", ")}. Correct each file, then run the same command again.`);
@@ -670,12 +748,39 @@ export async function setupMachine(opts) {
   if (!tools.length) log("No Claude Code, Codex, Gemini CLI or Antigravity settings folder found.");
   const results = await forEachAgent(tools, env, setUp, ctx, log);
   const skipped = results.some((r) => r.skipped);
+  // An earlier address stays in removed_endpoint while a file can still send to it: a file in this run's folders or a recorded file that
+  // sends to it, or one that cannot be read. One address cannot tell two senders apart, so a file of another program at that address counts too.
+  // An address with a user name or password is never kept (issue 90). Each file in this run's folders or in agent_files that sends to a saved
+  // address or to the new one, or that cannot be read, is recorded. A removal from other folders then still checks it.
+  const kept = [];
+  const users = [];
+  for (const saved of savedAddresses(config)) {
+    const t = compareForm(saved);
+    if (addressParts(saved).userInfo || (t.clean && sameAddress(t.base, urls.base) && sameAddress(t.logs, urls.logs)) || kept.includes(saved)) continue;
+    const files = await filesInUse(env, config, [t]);
+    if (files.length) {
+      kept.push(saved);
+      users.push(...files);
+    }
+  }
+  const atNew = (await filesInUse(env, config, [{ base: urls.base, logs: urls.logs, clean: true }]));
+  // Record each Claude Code and Gemini CLI file that this run wrote, so a removal run with other folders still checks it.
+  const written = tools.filter((t, i) => !results[i].skipped && AGENT_SETTINGS[t]?.address).map((t) => ({ tool: t, file: resolve(AGENT_SETTINGS[t].file(AGENT_SETTINGS[t].dir(env))) }));
+  const records = [...recordedFiles(config), ...users, ...atNew, ...written].map((r) => ({ tool: r.tool, file: r.file })).filter((r, i, all) => all.findIndex((x) => x.tool === r.tool && resolve(x.file) === resolve(r.file)) === i);
   delete config.removed_endpoint;
+  delete config.agent_files;
+  if (kept.length) config.removed_endpoint = kept.length === 1 ? kept[0] : kept;
+  if (records.length) config.agent_files = records;
   Object.assign(config, { endpoint: urls.base, token, match });
   if (o.project) config.project = o.project;
   // This package's own settings file is not backed up: a copy would keep an old token.
   await writeText(configFile, JSON_FILE.text(config), { secret: true, log });
   log(`settings and token kept in ${configFile}`);
+  if (kept.length) {
+    const many = kept.length > 1;
+    const userFiles = [...new Set(users.map((f) => f.file))];
+    log(`${configFile} keeps the earlier collector ${many ? "addresses" : "address"} as removed_endpoint, because ${userFiles.join(", ")} can still send telemetry to ${many ? "them" : "it"}. setup --remove removes those settings.`);
+  }
   if (results.some((r) => r.conflict)) log("Run again with --force to replace telemetry settings for another collector. --force does not change a Codex notify command.");
   log("Start new sessions for the settings to take effect.");
   log("The collector keeps Claude Code and Gemini CLI telemetry only from repositories that carry the project tag (`emissions-tracker tag`).");

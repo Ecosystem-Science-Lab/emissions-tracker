@@ -413,6 +413,10 @@ test("collect without --dir: stops before it writes when the first ai-use source
     await nothing(c.project);
   }
 
+  const bad = await setup([{ module: "ai-use", factors: true }]);
+  await assert.rejects(bad.collect(), { message: `The first "ai-use" source in ${bad.config} has "factors": true. "factors" must be the path of a file, as text.` });
+  await nothing(bad.project);
+
   const second = await setup([{ ...ai(false), key: "a" }, { ...ai("b"), key: "b" }]);
   await assert.rejects(second.collect(), /The first "ai-use" source in .* has "dir": false, so it reads no folder/);
   await nothing(second.project);
@@ -518,4 +522,30 @@ test("report --live: with no ai-use source in the settings, the report reads onl
   await writeFile(join(root, "emissions-tracker.json"), JSON.stringify({ sources: ["entries"] }));
   const { out } = await cli(["report", "--live", store, "--today", "2026-12-13", "--json", "-"], { env, cwd: root });
   assert.equal(JSON.parse(out.join("\n")).info.ai_use.model_requests, 1, "the store's request counts; data/ai-use is not in the settings, so it is not read");
+});
+
+test("report --live: with two ai-use sources, only the first reads the collector store and the report names it", async () => {
+  const root = await mkdtemp(join(tmpdir(), "el-live-two-"));
+  const env = homeEnv(root);
+  const store = join(root, "store");
+  await mkdir(store);
+  const row = { ts: "2026-12-01T10:00:00.000Z", conversation: "c0", model: "Gemini 3.1 Pro (High)", input: 50, cache_write: 0, cache_read: 0, output: 5 };
+  for (const sub of ["a", "b"]) {
+    await mkdir(join(root, sub, "requests"), { recursive: true });
+    await writeFile(join(root, sub, "requests", "x.jsonl"), JSON.stringify({ ...row, id: `file-${sub}` }) + "\n");
+  }
+  await writeFile(join(store, "events.jsonl"), JSON.stringify({ ...row, id: "store-1" }) + "\n");
+  const config = join(root, "emissions-tracker.json");
+  await writeFile(config, JSON.stringify({ sources: [{ module: "ai-use", dir: "a", key: "ai_a" }, { module: "ai-use", dir: "b", key: "ai_b" }] }));
+  const { out, err } = await cli(["report", "--live", store, "--config", config, "--today", "2026-12-13", "--json", "-"], { env, cwd: root });
+  const info = JSON.parse(out.join("\n")).info;
+  assert.equal(info.ai_a.model_requests, 2, "the first source reads its folder and the store");
+  assert.equal(info.ai_b.model_requests, 1, "the second source reads only its folder");
+  assert.ok(err.includes(`Only the first "ai-use" source in ${config}, with the key ai_a, reads the collector store ${store}.`), err.join("\n"));
+  // A second source that names the same store in its settings does not read it again.
+  await writeFile(config, JSON.stringify({ sources: [{ module: "ai-use", dir: "a", key: "ai_a" }, { module: "ai-use", dir: "b", key: "ai_b", liveStore: "store" }] }));
+  const again = await cli(["report", "--live", store, "--config", config, "--today", "2026-12-13", "--json", "-"], { env, cwd: root });
+  const info2 = JSON.parse(again.out.join("\n")).info;
+  assert.equal(info2.ai_a.model_requests, 2);
+  assert.equal(info2.ai_b.model_requests, 1, "the same store is read once");
 });
