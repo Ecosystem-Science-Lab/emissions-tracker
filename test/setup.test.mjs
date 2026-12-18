@@ -231,6 +231,17 @@ test("setup: in a terminal the token prompt shows no typed characters, and the t
   assert.equal(config.token, "SECRET-toen"); // backspace still edits the hidden line
 });
 
+test("setup: U+2028 at the hidden token prompt ends the answer, and nothing after it is shown or saved", { timeout: 10000 }, async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-tty-"));
+  const t = terminal("http://127.0.0.1:9/x\r", "tok-SECRET\u2028rest-SECRET\r");
+  await runInTerminal(home, t);
+  assert.doesNotMatch(t.shown(), /SECRET/);
+  assert.equal(t.modes.at(-1), false);
+  const config = JSON.parse(await readFile(join(home, ".emissions-tracker", "config.json"), "utf8"));
+  assert.equal(config.token, "tok-SECRET");
+  assert.ok(!JSON.stringify(config).includes("rest-SECRET"));
+});
+
 // Ctrl-D closes the reader only on an empty line, so the second case erases what it typed first (Ctrl-A, Ctrl-K).
 for (const [name, key] of [["Ctrl-C", "SECRET-part\x03"], ["Ctrl-D", "SECRET-part\x01\x0b\x04"]]) {
   test(`setup: ${name} at the hidden token prompt stops setup, shows nothing typed, writes no token, and the terminal leaves raw mode`, { timeout: 10000 }, async () => {

@@ -93,9 +93,10 @@ export async function writeRecords(found, { dir, label }) {
  * An error never contains Node's message, because it can quote the token.
  */
 export async function pushCalls(found, { url, token, stateFile, batchSize = 1000, fetchImpl = globalThis.fetch, signal }) {
-  const { token: bearer, hasControl } = cleanToken(token ?? "");
+  const { token: bearer, hasControl, hasWide } = cleanToken(token ?? "");
   if (!bearer) throw new Error("No collector token. Run `emissions-tracker setup` first, or set EMISSIONS_TRACKER_TOKEN.");
   if (hasControl) throw new Error("The collector token has a line break or another control character, so it was not sent. Set a token without them.");
+  if (hasWide) throw new Error("The collector token has a character above U+00FF (for example € or an emoji), so it was not sent. A request header can hold only Latin-1 characters.");
   const state = await readJson(stateFile, { missing: {}, invalid: "fallback" });
   const collectors = state && typeof state.collectors === "object" && state.collectors && !Array.isArray(state.collectors) ? state.collectors : {};
   // The key is the address in the form `fetch` requests, the same form that `target()` in config.mjs
@@ -134,7 +135,12 @@ export async function pushCalls(found, { url, token, stateFile, batchSize = 1000
       throw new Error(`${url} answered with a redirect (${res.status}) to another address. Nothing more was sent. Save the final address with emissions-tracker setup.`);
     }
     if (!res.ok) throw new Error(`${url} answered ${res.status}. ${pushed} records were sent before this.`);
-    const reply = await res.json().catch(() => null);
+    // A reply that stops half way is a time out or an abort, and keeps that name; any other bad body is "no accepted count".
+    const reply = await res.json().catch((err) => {
+      if (err?.name === "TimeoutError") throw Object.assign(new Error(`No answer from ${url} in time. ${pushed} records were sent before this.`), { name: "TimeoutError" });
+      if (err?.name === "AbortError") throw Object.assign(new Error(`The send to ${url} was stopped. ${pushed} records were sent before this.`), { name: "AbortError" });
+      return null;
+    });
     const accepted = reply?.accepted;
     if (!Number.isInteger(accepted) || accepted < 0 || accepted > batch.length) {
       throw new Error(`${url} did not answer as a collector does: its reply has no "accepted" count. ${pushed} records were sent before this.`);
