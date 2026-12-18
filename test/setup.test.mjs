@@ -208,8 +208,17 @@ function terminal(...lines) {
   return { stdin, out, modes, shown: () => shown };
 }
 
-const runInTerminal = (home, t) =>
-  withEnv(homeEnv(home), () => main(["setup", "--match", "x", "--no-check", "--tools", "claude"], { env: homeEnv(home), cwd: home, stdin: t.stdin, out: t.out, err: t.out }));
+/** readline edits lines only when TERM is not "dumb", so the run sets TERM as a terminal emulator does. */
+async function runInTerminal(home, t, argv = ["setup", "--match", "x", "--no-check", "--tools", "claude"]) {
+  const term = process.env.TERM;
+  process.env.TERM = "xterm-256color";
+  try {
+    return await withEnv(homeEnv(home), () => main(argv, { env: homeEnv(home), cwd: home, stdin: t.stdin, out: t.out, err: t.out }));
+  } finally {
+    if (term === undefined) delete process.env.TERM;
+    else process.env.TERM = term;
+  }
+}
 
 test("setup: in a terminal the token prompt shows no typed characters, and the terminal leaves raw mode", { timeout: 10000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "el-tty-"));
@@ -1421,4 +1430,22 @@ test("setup --remove --endpoint picks the saved address with the exact same text
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /claude: removed/);
   assert.ok(!(await readFile(h.claude, "utf8")).includes("tok-old"), "the token is left");
+});
+
+test("setup: keys typed while the collector check runs do not show the hidden token (Ctrl-Y gives back text that Ctrl-U removed)", { timeout: 10000 }, async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-tty-"));
+  const server = createServer((req, res) => {
+    req.resume();
+    setTimeout(() => res.writeHead(200, { "content-type": "application/json" }).end('{"partialSuccess":{}}'), 500);
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const base = `http://127.0.0.1:${server.address().port}/x`;
+    const t = terminal(`${base}\r`, "SECRET-a\x15SECRET-b\r", "\x19");
+    await runInTerminal(home, t, ["setup", "--match", "x", "--tools", "claude"]);
+    assert.doesNotMatch(t.shown(), /SECRET/);
+    assert.equal(t.modes.at(-1), false);
+  } finally {
+    server.close();
+  }
 });

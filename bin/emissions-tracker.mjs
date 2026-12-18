@@ -383,8 +383,8 @@ function questioner(io) {
     reader ??= (() => {
       // In a terminal the reader puts the terminal in raw mode and shows each typed character itself,
       // so it can edit the line (arrow keys, backspace). With piped input it only splits lines.
-      // The prompt goes to standard error when standard output is not a terminal (for example `setup > log`).
-      const screen = io.out.isTTY ? io.out : io.err?.isTTY ? io.err : io.out;
+      // With a terminal as input, the prompt goes to standard error when standard output is not a terminal (for example `setup > log`).
+      const screen = io.stdin.isTTY && !io.out.isTTY && io.err?.isTTY ? io.err : io.out;
       const terminal = Boolean(io.stdin.isTTY && screen.isTTY);
       const state = { muted: false };
       const output = new Writable({
@@ -398,15 +398,15 @@ function questioner(io) {
       const rl = createInterface({ input: io.stdin, output, terminal, historySize: 0 });
       return { rl, lines: rl[Symbol.asyncIterator](), state, screen, terminal };
     })();
+    const muted = hide && reader.terminal;
     try {
-      reader.rl.setPrompt(question);
+      reader.rl.setPrompt(muted ? question.replace(/: $/, " (not shown): ") : question);
       reader.rl.prompt();
     } catch (err) {
       // A terminal can close the reader (Ctrl-D) before this question is shown. The next read then gives
       // an answer that was already buffered, or reports that input is closed.
       if (err.code !== "ERR_USE_AFTER_CLOSE") throw err;
     }
-    const muted = hide && reader.terminal;
     reader.state.muted = muted;
     try {
       const { value, done } = await reader.lines.next();
@@ -439,7 +439,9 @@ async function setup(opts, say, io) {
     }
     if (opts.token === true) throw new Error("--token needs a value. Give --token <token>, or set EMISSIONS_TRACKER_TOKEN. A token that starts with -- can be given only in EMISSIONS_TRACKER_TOKEN or at the prompt.");
     let token = opts.token ?? io.env.EMISSIONS_TRACKER_TOKEN ?? null;
-    if (!opts.remove && !token) token = await ask("Collector token (not shown): ", { hide: true });
+    if (!opts.remove && !token) token = await ask("Collector token: ", { hide: true });
+    // Close the reader before the collector check: in raw mode a key such as Ctrl-Y could show the token again.
+    close();
     await setupMachine({
       endpoint: endpoint ?? undefined,
       token,
