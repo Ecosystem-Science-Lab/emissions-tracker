@@ -53,20 +53,13 @@ export const isAiInfo = (i) => i?.model_requests > 0 && Number.isFinite(i.tokens
 
 /**
  * The AI use sources of a public report, in source order: [{ key, label, info }]. `label` is null when the
- * report has one AI source, so its text stays "AI use". With two or more, it is the source's label (or its key),
- * and a label that two AI sources share gets the key in parentheses.
+ * report has one AI source, so its text stays "AI use". With two or more, it is the label of the report (buildReport
+ * makes the labels unique and gives a blank label its key).
  */
 export function aiSources(pub) {
   const ais = Object.entries(pub.info ?? {}).filter(([, i]) => isAiInfo(i));
-  const name = (k) => {
-    const own = pub.labels && Object.hasOwn(pub.labels, k) ? pub.labels[k] : null;
-    return own != null && String(own).trim() ? String(own) : k;
-  };
-  return ais.map(([key, info]) => {
-    if (ais.length === 1) return { key, label: null, info };
-    const shared = ais.some(([other]) => other !== key && name(other) === name(key));
-    return { key, label: shared ? `${name(key)} (${key})` : name(key), info };
-  });
+  const label = (k) => (pub.labels && Object.hasOwn(pub.labels, k) ? pub.labels[k] : k);
+  return ais.map(([key, info]) => ({ key, label: ais.length === 1 ? null : label(key), info }));
 }
 
 /** The lines that `report` prints for a public report (publicReport in build.mjs), without notes. */
