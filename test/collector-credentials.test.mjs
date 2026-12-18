@@ -76,8 +76,8 @@ test("setup --remove with no saved address: another service's address is shown w
   const r = await run(["setup", "--remove", "--tools", "claude,gemini"], h.env);
   assert.equal(r.code, 0, r.out);
   assert.ok(!r.out.includes("SECRET") && !r.out.includes("user:") && !r.out.includes("#frag") && !r.out.includes("api_key"), r.out);
-  assert.match(r.out, /claude: left alone: .* sends telemetry to https:\/\/other\.example\/v1\/logs, /);
-  assert.match(r.out, /gemini: left alone: .* sends telemetry to https:\/\/other\.example\/g, /);
+  assert.match(r.out, /claude: left alone: .* names the telemetry address https:\/\/other\.example\/v1\/logs, /);
+  assert.match(r.out, /gemini: left alone: .* names the telemetry address https:\/\/other\.example\/g, /);
   assert.ok(!r.out.includes("Run setup --remove --endpoint"), "no command for an address with a query or fragment");
   assert.equal(await everything(h.root), before, "no file changed and no backup copy was made");
 
@@ -85,7 +85,7 @@ test("setup --remove with no saved address: another service's address is shown w
   await install(h, { saved: null, claude: `user:${PW}@other.example/v1/logs`, gemini: `https://other.example/g` });
   const bare = await run(["setup", "--remove", "--tools", "claude"], h.env);
   assert.ok(!bare.out.includes("SECRET") && !bare.out.includes("user:"), bare.out);
-  assert.match(bare.out, /claude: left alone: .* sends telemetry to an address that this message does not show, /);
+  assert.match(bare.out, /claude: left alone: .* names the telemetry address that this message does not show, /);
   assert.ok(!bare.out.includes("--endpoint"), bare.out);
 
   // An address with user info only: no command, and no request to type the address again.
@@ -93,7 +93,7 @@ test("setup --remove with no saved address: another service's address is shown w
   const info = await run(["setup", "--remove", "--tools", "claude,gemini"], h.env);
   assert.equal(info.code, 0, info.out);
   assert.ok(!info.out.includes("SECRET") && !info.out.includes("user:"), info.out);
-  assert.match(info.out, /claude: left alone: .* sends telemetry to http:\/\/127\.0\.0\.1:9\/p\/v1\/logs, and no collector address is saved\. This message does not show the user name or password of that address\. To remove it, edit the telemetry settings in that file/);
+  assert.match(info.out, /claude: left alone: .* names the telemetry address http:\/\/127\.0\.0\.1:9\/p\/v1\/logs, and no collector address is saved\. This message does not show the user name or password of that address\. To remove it, edit the telemetry settings in that file/);
   assert.ok(!info.out.includes("so it is not shown"), info.out);
   assert.ok(!info.out.includes("--endpoint"), "no --endpoint advice");
   // The user can still remove it with the full address, as an earlier version wrote it.
@@ -102,6 +102,43 @@ test("setup --remove with no saved address: another service's address is shown w
   assert.match(gone.out, /claude: removed/);
   NO_SECRET(gone.out, "removal with --endpoint");
   assert.ok(!(await readFile(h.claude, "utf8")).includes("tok-old"));
+});
+
+test("setup --remove with no saved address: the Gemini CLI message names the address and does not say that telemetry is sent", async () => {
+  const h = await home();
+  for (const enabled of [false, true, undefined]) {
+    await writeFile(h.gemini, JSON.stringify({ telemetry: { enabled, otlpEndpoint: "https://other.example/v1/logs" } }));
+    const r = await run(["setup", "--remove", "--tools", "gemini"], h.env);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /gemini: left alone: .* names the telemetry address https:\/\/other\.example\/v1\/logs, and no collector address is saved\./, `enabled ${enabled}: ${r.out}`);
+    assert.ok(!r.out.includes("sends telemetry"), `enabled ${enabled}: ${r.out}`);
+  }
+});
+
+test("setup --remove with no saved address: an address that no --endpoint value can remove gets edit advice, and a blank address is nothing to remove", async () => {
+  const h = await home();
+  await writeFile(h.claude, JSON.stringify({ env: { OTEL_LOGS_EXPORTER: "otlp", OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: "https://other.example/ingest" } }));
+  const r = await run(["setup", "--remove", "--tools", "claude"], h.env);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /names the telemetry address https:\/\/other\.example\/ingest, and no collector address is saved\. To remove it, edit the telemetry settings in that file/);
+  assert.ok(!r.out.includes("--endpoint"), r.out);
+  await writeFile(h.gemini, JSON.stringify({ telemetry: { enabled: true, otlpEndpoint: "   " } }));
+  const blank = await run(["setup", "--remove", "--tools", "gemini"], h.env);
+  assert.equal(blank.code, 0, blank.out);
+  assert.match(blank.out, /gemini: nothing to remove/);
+  assert.ok(!blank.out.includes("names the telemetry address"), blank.out);
+});
+
+test("setup --remove with only a saved address that has a query: the messages do not say that no address is saved and that the file sends telemetry", async () => {
+  const h = await home();
+  await mkdir(h.env.EMISSIONS_TRACKER_HOME, { recursive: true });
+  await writeFile(h.config, JSON.stringify({ removed_endpoint: "https://other.example/g?k=1" }));
+  await writeFile(h.gemini, JSON.stringify({ telemetry: { enabled: false, otlpEndpoint: "https://other.example/g?k=1" } }));
+  const r = await run(["setup", "--remove"], h.env);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /gemini: nothing to remove/);
+  assert.match(r.out, /still names a saved collector address that has a query or fragment/);
+  assert.ok(!r.out.includes("no collector address is saved") && !r.out.includes("sends telemetry"), r.out);
 });
 
 test("setup: an address with a user name or password is refused, and nothing is sent or written", async () => {

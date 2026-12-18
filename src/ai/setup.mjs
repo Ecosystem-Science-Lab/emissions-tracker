@@ -12,7 +12,7 @@
 import { chmod, copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addressParts, endpoints, homeDir, machineConfigFile, sameAddress } from "../config.mjs";
+import { addressParts, endpoints, homeDir, machineConfigFile, requestErrorCode, sameAddress } from "../config.mjs";
 import { readJson, readTextIfExists } from "../util/files.mjs";
 import { trimSlashes } from "../util/text.mjs";
 
@@ -288,7 +288,9 @@ export async function checkEndpoint(logsUrl, token, fetchImpl = globalThis.fetch
     });
     return res.status;
   } catch (err) {
-    return `no response (${err.cause?.code ?? err.message})`;
+    // Node's message can quote a header value, and so the token.
+    const code = requestErrorCode(err);
+    return code ? `no response (${code})` : "no response";
   }
 }
 
@@ -581,19 +583,25 @@ async function takeDown(entry, file, ctx, log, tool) {
   if (!entry || !(await entry.format.present(file))) return nothing;
   const { settings, existed } = await entry.format.read(file, REMOVE_ADVICE);
   if (!existed) return nothing;
-  if (!ctx.targets.length && entry.address) {
-    // No collector address is saved, so the values cannot be matched to this package. Name what the file sends to.
+  if (!ctx.targets.length && !savedAddresses(ctx.config).length && entry.address) {
+    // No collector address is saved, so the values cannot be matched to this package. Name the address that the file contains.
     const found = entry.address(settings);
-    if (!found) return nothing;
+    if (!found || (typeof found === "string" && !found.trim())) return nothing;
     // The value can be of any JSON type. It is shown without user info, query and fragment, which can be credentials of another service.
-    if (typeof found !== "string") return { message: `left alone: ${file} sends telemetry to a value that is not text, and no collector address is saved. To remove it, edit the telemetry settings in that file (docs/agents.md).` };
+    if (typeof found !== "string") return { message: `left alone: ${file} has a telemetry address that is not text, and no collector address is saved. To remove it, edit the telemetry settings in that file (docs/agents.md).` };
     const shown = addressParts(found);
-    const head = `left alone: ${file} sends telemetry to ${shown.text ?? "an address that this message does not show"}, and no collector address is saved.`;
+    const head = `left alone: ${file} names the telemetry address ${shown.text ?? "that this message does not show"}, and no collector address is saved.`;
     if (shown.cut) return { message: `${head} This message does not show the user name, password, query or fragment of that address. emissions-tracker never writes an address with a query or fragment.` };
     // A command would put the password in the shell history, so no command is given.
     if (shown.userInfo) return { message: `${head} This message does not show the user name or password of that address. To remove it, edit the telemetry settings in that file (docs/agents.md).` };
     if (shown.text === null) return { message: `${head} To remove it, edit the telemetry settings in that file (docs/agents.md).` };
-    return { message: `${head} Run setup --remove --endpoint ${shellQuote(entry.endpointFor?.(shown.text) ?? shown.text)} --tools ${tool} to remove it` };
+    const command = entry.endpointFor?.(shown.text) ?? shown.text;
+    let works = false;
+    try {
+      works = entry.remove(settings, { targets: removalTargets(command, ctx.config), config: ctx.config }).removed.length > 0;
+    } catch {}
+    if (!works) return { message: `${head} To remove it, edit the telemetry settings in that file (docs/agents.md).` };
+    return { message: `${head} Run setup --remove --endpoint ${shellQuote(command)} --tools ${tool} to remove it` };
   }
   const r = entry.remove(settings, ctx);
   if (!r.removed.length) return nothing;
@@ -701,9 +709,9 @@ export async function setupMachine(opts) {
         log(`${configFile} was not changed, because a Claude Code or Gemini CLI settings file can still send telemetry to a collector address saved there.`);
         for (const f of inUse.filter((x, i) => inUse.findIndex((y) => y.file === x.file) === i)) {
           if (f.unreadable) log(`  ${f.file} could not be read, so it can still send telemetry. Correct the file, then run setup --remove again.`);
-          else if (f.byHand) log(`  ${f.file} still sends telemetry to a saved collector address that has a query or fragment, and setup --remove does not remove it. Remove the telemetry settings from that file by hand (docs/agents.md), then run setup --remove again.`);
-          else if (f.here) log(`  ${f.file} still sends telemetry to a saved collector address. Run setup --remove with no --endpoint to remove those settings.`);
-          else log(`  ${f.file} still sends telemetry to a saved collector address. It is outside the settings folders of this run. Run setup --remove with ${AGENT_SETTINGS[f.tool].folderAdvice(f.file)} to remove those settings.`);
+          else if (f.byHand) log(`  ${f.file} still names a saved collector address that has a query or fragment, and setup --remove does not remove it. Remove the telemetry settings from that file by hand (docs/agents.md), then run setup --remove again.`);
+          else if (f.here) log(`  ${f.file} still names a saved collector address. Run setup --remove with no --endpoint to remove those settings.`);
+          else log(`  ${f.file} still names a saved collector address. It is outside the settings folders of this run. Run setup --remove with ${AGENT_SETTINGS[f.tool].folderAdvice(f.file)} to remove those settings.`);
         }
       } else {
         // The addresses are kept as removed_endpoint, which only `setup --remove` reads, so a second removal can still find the settings.
@@ -727,7 +735,7 @@ export async function setupMachine(opts) {
   }
 
   const token = ctx.token;
-  if (!token || /\s/.test(token)) throw new Error("Give a token that has no spaces (--token or EMISSIONS_TRACKER_TOKEN).");
+  if (!token || /[\s\p{Cc}]/u.test(token)) throw new Error("Give a token that has no spaces, line breaks or other control characters (--token, EMISSIONS_TRACKER_TOKEN or the prompt).");
   const match = o.match ?? config.match;
   if (!match) throw new Error("Give --match <pattern>: the text that identifies your project folders (for example the repository name).");
   try {

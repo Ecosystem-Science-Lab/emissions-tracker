@@ -139,24 +139,58 @@ export function sameAddress(a, b) {
 /** The URL that a send requests, in the form `fetch` uses. The scheme and host case, a default port and a final slash do not change it. */
 const target = (base) => new URL(`${base}/v1/calls`).href;
 
+/** The message for a token in EMISSIONS_TRACKER_TOKEN that has a control character. It does not show the token. */
+export const ENV_TOKEN_BAD = "EMISSIONS_TRACKER_TOKEN has a line break or another control character, so it was not sent. Set it to the token alone.";
+
+/**
+ * A collector token as push, the hook, setup and serve use it: the white space around it is removed.
+ * `hasControl` is true when what is left has a control character (a line break, a tab, NUL, DEL and others).
+ * Node's fetch refuses such a header with a message that quotes the token, so the token is refused first.
+ */
+export function cleanToken(value) {
+  const token = String(value).trim();
+  return { token, hasControl: /\p{Cc}/u.test(token) };
+}
+
+/** Codes of failed requests that Node gives, which a message can show. Any other code is not shown, because a custom fetch could put any text there. */
+const REQUEST_CODES = new Set(["ECONNREFUSED", "ECONNRESET", "ENOTFOUND", "ETIMEDOUT", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "EPIPE", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT", "UND_ERR_SOCKET", "UND_ERR_INVALID_ARG", "CERT_HAS_EXPIRED", "DEPTH_ZERO_SELF_SIGNED_CERT", "SELF_SIGNED_CERT_IN_CHAIN", "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "ERR_TLS_CERT_ALTNAME_INVALID"]);
+
+/** The code of a failed request (such as ECONNREFUSED) when it is one of those above, or null. Node's message is never used: it can quote a header value. */
+export function requestErrorCode(err) {
+  const code = err?.cause?.code ?? err?.code;
+  return REQUEST_CODES.has(code) ? code : null;
+}
+
 /**
  * The token to send to the collector at base URL `dest`, a base from `sendEndpoints()` (it is not reduced again here). EMISSIONS_TRACKER_TOKEN is the user's own
  * choice and goes to any destination. The token that `setup` saved goes only to the endpoint that
  * `setup` saved, compared by origin and path, so a project file that names another address cannot
  * make this machine send the token there. `withheld` is true when a saved token exists and the
  * destination differs; `saved` is the saved endpoint (null when there is none).
+ * It throws when the token that would be sent has a control character. The message does not show the token.
  */
 export function tokenFor(dest, machine, env = process.env) {
-  if (env.EMISSIONS_TRACKER_TOKEN) return { token: env.EMISSIONS_TRACKER_TOKEN, withheld: false, saved: null };
+  if (env.EMISSIONS_TRACKER_TOKEN) {
+    const { token, hasControl } = cleanToken(env.EMISSIONS_TRACKER_TOKEN);
+    if (hasControl) throw new Error(ENV_TOKEN_BAD);
+    return { token, withheld: false, saved: null };
+  }
   if (!machine.token) return { token: null, withheld: false, saved: null };
   let saved = null;
+  let same = false;
   try {
     saved = sendEndpoints(machine.endpoint).base;
-    if (target(saved) === target(dest)) return { token: machine.token, withheld: false, saved };
+    same = target(saved) === target(dest);
   } catch {
     // No usable saved endpoint, or a destination that is not an address: the token cannot be matched.
     // The notice names the saved text, without any user name, password, query or fragment.
     if (typeof machine.endpoint === "string" && machine.endpoint.trim()) saved = addressParts(machine.endpoint).text ?? "the saved address";
+  }
+  if (same) {
+    // This check is outside the try block above, which would turn the error into "withheld".
+    const { token, hasControl } = cleanToken(machine.token);
+    if (hasControl) throw new Error(`The token in ${machineConfigFile(env)} has a line break or another control character, so it was not sent. Run \`emissions-tracker setup\` again with the right token.`);
+    return { token, withheld: false, saved };
   }
   return { token: null, withheld: true, saved };
 }
