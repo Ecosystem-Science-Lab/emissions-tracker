@@ -93,8 +93,8 @@ export async function writeRecords(found, { dir, label }) {
  * An error never contains Node's message, because it can quote the token.
  */
 export async function pushCalls(found, { url, token, stateFile, batchSize = 1000, fetchImpl = globalThis.fetch, signal }) {
-  const { token: key, hasControl } = cleanToken(token ?? "");
-  if (!key) throw new Error("No collector token. Run `emissions-tracker setup` first, or set EMISSIONS_TRACKER_TOKEN.");
+  const { token: bearer, hasControl } = cleanToken(token ?? "");
+  if (!bearer) throw new Error("No collector token. Run `emissions-tracker setup` first, or set EMISSIONS_TRACKER_TOKEN.");
   if (hasControl) throw new Error("The collector token has a line break or another control character, so it was not sent. Set a token without them.");
   const state = await readJson(stateFile, { missing: {}, invalid: "fallback" });
   const collectors = state && typeof state.collectors === "object" && state.collectors && !Array.isArray(state.collectors) ? state.collectors : {};
@@ -120,7 +120,7 @@ export async function pushCalls(found, { url, token, stateFile, batchSize = 1000
         method: "POST",
         redirect: "manual",
         signal,
-        headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+        headers: { "content-type": "application/json", authorization: `Bearer ${bearer}` },
         body: JSON.stringify({ calls: batch.map(([, , r]) => r) }),
       });
     } catch (err) {
