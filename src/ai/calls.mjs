@@ -9,11 +9,10 @@
 // excludes cache reads and cache writes; `output` includes thinking or reasoning tokens.
 // Readers for tools that count differently convert to this convention.
 
+import { KNOWN_TOOLS } from "./agents.mjs";
+
 /** Token and request counts carried by a call. */
 export const COUNTS = ["input", "cache_write", "cache_write_1h", "cache_read", "output", "thinking", "web_search", "web_fetch"];
-
-/** Tools this package can read. The collector rejects pushed rows from other tools unless its `tools` option adds them. */
-export const KNOWN_TOOLS = ["claude-code", "codex", "gemini-cli", "antigravity"];
 
 /** A positive finite number, or 0. Numeric strings are accepted. */
 export const num = (v) => {
@@ -46,8 +45,11 @@ export const callKey = (c) => c.request_id || c.id;
 /** Telemetry rows have a source ending in "-otel"; the others were read from files on disk. */
 export const isLive = (c) => typeof c?.source === "string" && c.source.endsWith("-otel");
 
+/** The end of a `source` value that names the route the row came by: "-otel" or "-push". */
+const ROUTE_SUFFIX = /-(otel|push)$/;
+
 /** Which tool a call came from. Rows without `tool` carry it in `source`. */
-export const toolOf = (c) => c.tool || String(c.source || "unknown").replace(/-(otel|push)$/, "");
+export const toolOf = (c) => c.tool || String(c.source || "unknown").replace(ROUTE_SUFFIX, "");
 
 /** Telemetry can report the first request of a session slightly after its log line. */
 const COVER_SLACK_MS = 60_000;
@@ -109,7 +111,7 @@ export function cleanPushedCall(r, { tools = KNOWN_TOOLS } = {}) {
   if (!r || typeof r !== "object") return null;
   const id = str(r.id, 300);
   const model = str(r.model, 120);
-  const tool = str(r.tool, 40) ?? (typeof r.source === "string" ? r.source.replace(/-(otel|push)$/, "") : null);
+  const tool = str(r.tool, 40) ?? (typeof r.source === "string" ? r.source.replace(ROUTE_SUFFIX, "") : null);
   if (!id || !model || !tool || !tools.includes(tool)) return null;
   const out = {
     id,

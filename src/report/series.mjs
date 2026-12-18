@@ -3,12 +3,11 @@
 // A source is one line of the report: AI use, air travel, or a category of other emissions.
 // Each source is a map `{ "YYYY-MM": { low, central, high } }` in kg CO2e.
 
+import { plus, zero } from "../util/range.mjs";
 import { clean, digitsFor, roundTo, rowPlaces } from "./text.mjs";
 
 export { roundTo };
 
-const zero = () => ({ low: 0, central: 0, high: 0 });
-const plus = (a, b) => ({ low: a.low + b.low, central: a.central + b.central, high: a.high + b.high });
 const isMonth = (m) => /^\d{4}-\d{2}$/.test(m);
 
 /** "YYYY-MM" for each month from `from` to `to`, both included. */

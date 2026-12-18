@@ -6,20 +6,15 @@
 // `kg_co2e_per_unit` (a number, or { low, central, high }). Each category becomes its own source
 // in the report.
 import { dayOf, monthOf } from "./util/dates.mjs";
-
-const range = (v) => {
-  if (typeof v === "number" && Number.isFinite(v)) return { low: v, central: v, high: v };
-  if (v && typeof v === "object" && [v.low, v.central, v.high].every(Number.isFinite)) return { low: v.low, central: v.central, high: v.high };
-  return null;
-};
+import { plus, times, toRange, zero } from "./util/range.mjs";
 
 /** kg CO2e of one entry as { low, central, high }. Throws for an entry that cannot be counted. */
 export function entryKg(e) {
-  const direct = range(e.kg_co2e);
+  const direct = toRange(e.kg_co2e);
   if (direct) return direct;
-  const per = range(e.kg_co2e_per_unit);
+  const per = toRange(e.kg_co2e_per_unit);
   if (per && Number.isFinite(e.quantity) && e.quantity >= 0) {
-    return { low: per.low * e.quantity, central: per.central * e.quantity, high: per.high * e.quantity };
+    return times(per, e.quantity);
   }
   throw new Error(`Entry "${e.description ?? e.category ?? "?"}" needs kg_co2e, or quantity and kg_co2e_per_unit`);
 }
@@ -38,8 +33,7 @@ export function otherByMonth(doc, today = "9999-12-31") {
     if (!e.category) throw new Error(`An entry dated ${date} has no category`);
     const kg = entryKg(e);
     const months = (out[e.category] ??= Object.create(null));
-    const prev = months[m] ?? { low: 0, central: 0, high: 0 };
-    months[m] = { low: prev.low + kg.low, central: prev.central + kg.central, high: prev.high + kg.high };
+    months[m] = plus(months[m] ?? zero(), kg);
   }
   return out;
 }

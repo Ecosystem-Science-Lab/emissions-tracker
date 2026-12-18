@@ -16,6 +16,12 @@ import { DEFAULT_SOURCES } from "./sources/defaults.mjs";
 /** The home folder for `env`: on Windows USERPROFILE, then HOME; elsewhere HOME. Then os.homedir(). */
 export const homeDir = (env = process.env) => (process.platform === "win32" ? env.USERPROFILE || env.HOME : env.HOME) || homedir();
 
+/** The settings folder of each agent that this package reads, from the agent's own environment variable or its default in the home folder. */
+export const agentFolders = (env = process.env) => {
+  const home = homeDir(env);
+  return { claude: env.CLAUDE_CONFIG_DIR || join(home, ".claude"), codex: env.CODEX_HOME || join(home, ".codex"), gemini: join(home, ".gemini") };
+};
+
 export const machineHome = (env = process.env) => resolve(env.EMISSIONS_TRACKER_HOME || join(homeDir(env), ".emissions-tracker"));
 
 export const machineConfigFile = (env = process.env) => join(machineHome(env), "config.json");

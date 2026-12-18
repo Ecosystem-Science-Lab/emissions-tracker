@@ -12,7 +12,7 @@
 import { chmod, copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addressParts, cleanToken, endpoints, homeDir, machineConfigFile, requestErrorCode, sameAddress } from "../config.mjs";
+import { addressParts, agentFolders, cleanToken, endpoints, machineConfigFile, requestErrorCode, sameAddress } from "../config.mjs";
 import { readJson, readTextIfExists } from "../util/files.mjs";
 import { trimSlashes } from "../util/text.mjs";
 
@@ -437,7 +437,7 @@ const skipConflict = (file, conflicts) => ({ skip: `${file} already sets ${confl
  */
 const AGENT_SETTINGS = {
   claude: {
-    dir: (env) => env.CLAUDE_CONFIG_DIR || join(homeDir(env), ".claude"),
+    dir: (env) => agentFolders(env).claude,
     file: (dir) => join(dir, "settings.json"),
     found: (dir) => exists(dir),
     format: JSON_FILE,
@@ -460,7 +460,7 @@ const AGENT_SETTINGS = {
     removedText: (file, removed) => `removed ${removed.join(", ")} from ${file}`,
   },
   codex: {
-    dir: (env) => env.CODEX_HOME || join(homeDir(env), ".codex"),
+    dir: (env) => agentFolders(env).codex,
     file: (dir) => join(dir, "config.toml"),
     found: (dir) => exists(dir),
     format: TEXT_FILE,
@@ -485,7 +485,7 @@ const AGENT_SETTINGS = {
     removedText: (file) => `removed notify from ${file}`,
   },
   gemini: {
-    dir: (env) => join(homeDir(env), ".gemini"),
+    dir: (env) => agentFolders(env).gemini,
     file: (dir) => join(dir, "settings.json"),
     found: async (dir, file) => (await exists(file)) || (await exists(join(dir, "tmp"))),
     format: JSON_FILE,
@@ -511,7 +511,7 @@ const AGENT_SETTINGS = {
     removedText: (file, removed) => `removed ${removed.join(", ")} from ${file}`,
   },
   antigravity: {
-    dir: (env) => join(homeDir(env), ".gemini", "antigravity-cli"),
+    dir: (env) => join(agentFolders(env).gemini, "antigravity-cli"),
     file: (dir) => join(dir, "settings.json"),
     found: (dir) => exists(dir),
     format: JSON_FILE,

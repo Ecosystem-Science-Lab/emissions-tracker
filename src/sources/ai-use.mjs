@@ -15,17 +15,18 @@ import { join } from "node:path";
 import { dedupeCalls } from "../ai/calls.mjs";
 import { summarize } from "../ai/energy.mjs";
 import { loadAiFactors } from "../ai/factors.mjs";
+import { fileStore } from "../collector/store.mjs";
 import { roundTo, roundToSum } from "../report/series.mjs";
 import { digitsFor } from "../report/text.mjs";
 import { dayOf } from "../util/dates.mjs";
-import { isFolder, readJsonl, readJsonlDir } from "../util/files.mjs";
+import { isFolder, readJsonlDir } from "../util/files.mjs";
 import { missingFolderNote } from "./file-notes.mjs";
 import { checkPath, sourceIn } from "./path-options.mjs";
 
 /** Every AI use row: the AI use files, plus the collector's store when one is given. */
 export async function readAiRows({ dir, liveStore }) {
   const rows = dir ? await readJsonlDir(join(dir, "requests")) : [];
-  const live = liveStore ? await readJsonl(join(liveStore, "events.jsonl")) : [];
+  const live = liveStore ? await fileStore(liveStore).read() : [];
   return { rows: [...rows, ...live], live: live.length };
 }
 

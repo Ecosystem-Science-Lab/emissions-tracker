@@ -16,7 +16,7 @@
 // "agents" in emissions-tracker.json. See docs/extending.md.
 import { isAbsolute, join, resolve as resolvePath } from "node:path";
 import { pathToFileURL } from "node:url";
-import { homeDir, machineHome } from "../config.mjs";
+import { agentFolders, machineHome } from "../config.mjs";
 import { collectCalls, unloggedCalls } from "./readers/claude-code.mjs";
 import { collectCodex } from "./readers/codex.mjs";
 import { collectGemini } from "./readers/gemini-cli.mjs";
@@ -24,11 +24,11 @@ import { collectAntigravity } from "./readers/antigravity.mjs";
 
 /** Where each built-in agent keeps its files. Environment variables follow each agent's own. */
 export function defaultPaths(env = process.env) {
-  const home = homeDir(env);
+  const f = agentFolders(env);
   return {
-    claudeProjects: join(env.CLAUDE_CONFIG_DIR || join(home, ".claude"), "projects"),
-    codexHome: env.CODEX_HOME || join(home, ".codex"),
-    geminiDir: join(home, ".gemini"),
+    claudeProjects: join(f.claude, "projects"),
+    codexHome: f.codex,
+    geminiDir: f.gemini,
     antigravityFile: join(machineHome(env), "antigravity.jsonl"),
   };
 }
@@ -48,6 +48,9 @@ export const BUILTIN_AGENTS = [
   { id: "gemini", tool: "gemini-cli", collect: ({ match, since, paths }) => collectGemini(paths.geminiDir, match, since) },
   { id: "antigravity", tool: "antigravity", collect: ({ match, since, paths }) => collectAntigravity(paths.antigravityFile, match, since) },
 ];
+
+/** The `tool` names of the built-in agents. The collector rejects pushed rows from other tools unless its `tools` option adds them. */
+export const KNOWN_TOOLS = BUILTIN_AGENTS.map((a) => a.tool);
 
 /** Check an agent module's shape, so a mistake fails with a clear message. */
 export function checkAgent(mod, where) {

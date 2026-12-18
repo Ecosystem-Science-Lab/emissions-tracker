@@ -10,16 +10,10 @@
 //   kg_co2e_per_unit    a number or { low, central, high }; an entry may give its own
 //   factor_name, factor_version   published with the report (e.g. "EPA car 2026", "2026-08")
 import { dayOf, monthOf } from "../util/dates.mjs";
+import { plus, times, toRange, zero } from "../util/range.mjs";
 import { readJson, readTextIfExists } from "../util/files.mjs";
 import { MISSING, missingFileNote, undatedNote } from "./file-notes.mjs";
 import { checkPath, sourceIn } from "./path-options.mjs";
-
-const range = (v) =>
-  typeof v === "number" && Number.isFinite(v)
-    ? { low: v, central: v, high: v }
-    : v && [v.low, v.central, v.high].every(Number.isFinite)
-      ? { low: v.low, central: v.central, high: v.high }
-      : null;
 
 /** Rows from a JSON file or a CSV file with a header row, or MISSING when the file does not exist. */
 export async function readActivity(file) {
@@ -44,7 +38,7 @@ export default {
   async load({ options, resolve, today, config }) {
     if (!options.key || !options.file) throw new Error('The "activity" source needs "key" and "file"');
     checkPath(options, "file", "file", sourceIn("activity", config));
-    const base = range(options.kg_co2e_per_unit);
+    const base = toRange(options.kg_co2e_per_unit);
     const months = {};
     const file = resolve(options.file);
     const rows = await readActivity(file);
@@ -55,11 +49,10 @@ export default {
       const m = monthOf(date);
       if (!m) undated++;
       if (!m || (day ? day > today : m > today.slice(0, 7))) continue;
-      const f = range(e.kg_co2e_per_unit) ?? base;
+      const f = toRange(e.kg_co2e_per_unit) ?? base;
       if (!f) throw new Error(`Activity "${options.key}": give kg_co2e_per_unit in the settings or on the entry dated ${date}`);
       if (!Number.isFinite(e.quantity) || e.quantity < 0) throw new Error(`Activity "${options.key}": the entry dated ${date} has no valid quantity`);
-      const prev = months[m] ?? { low: 0, central: 0, high: 0 };
-      months[m] = { low: prev.low + f.low * e.quantity, central: prev.central + f.central * e.quantity, high: prev.high + f.high * e.quantity };
+      months[m] = plus(months[m] ?? zero(), times(f, e.quantity));
     }
     return [
       {

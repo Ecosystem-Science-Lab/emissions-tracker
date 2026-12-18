@@ -1,6 +1,7 @@
 // Tokens to electricity and emissions. Factors: factors/ai-energy.json (see docs/method-ai.md).
 import { num, toolOf } from "./calls.mjs";
 import { classify } from "./classes.mjs";
+import { zero } from "../util/range.mjs";
 
 export { classify };
 export const SCENARIOS = /** @type {const} */ (["low", "central", "high"]);
@@ -36,10 +37,9 @@ export function callEstimate(call, factors) {
   return out;
 }
 
-const range = () => ({ low: 0, central: 0, high: 0 });
 const blank = () => ({
   calls: 0, input: 0, cache_write: 0, cache_read: 0, output: 0, web_search: 0, web_fetch: 0,
-  kwh: range(), kg_co2e: range(), parts: { electricity: 0, hardware: 0, construction: 0, training: 0 },
+  kwh: zero(), kg_co2e: zero(), parts: { electricity: 0, hardware: 0, construction: 0, training: 0 },
 });
 
 function add(row, call, e) {
