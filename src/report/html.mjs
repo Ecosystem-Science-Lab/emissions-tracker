@@ -2,7 +2,7 @@
 // the shown, rounded figures, so it can be published as it is. Restyle it through the CSS
 // variables at the top of the page, or build your own page from the JSON.
 import { ZERO_LIMIT } from "./series.mjs";
-import { digitsFor, formatNumber, roundTo, isAiInfo, rowDigits } from "./text.mjs";
+import { digitsFor, formatNumber, roundTo, aiSources, rowDigits } from "./text.mjs";
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const fmt = (n, digits) => formatNumber(n, "kg", { digits });
@@ -14,13 +14,20 @@ const monthName = (ym) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString("en-
 const PART_NAMES = { electricity: "data center electricity", training: "model training", hardware: "the manufacture of the servers", construction: "the construction of the data centers" };
 
 /** Sentences on the four parts of the AI figure and on the grid, for a source that publishes them. */
-function aiParts(ai) {
+function aiParts(ai, name) {
   const shares = ai.kg_co2e_share_percent;
   const keys = shares ? Object.keys(PART_NAMES).filter((k) => k in shares) : [];
   const list = keys.map((k) => `${PART_NAMES[k]} is ${shares[k] < 1 ? "less than 1%" : `${fmt(shares[k], 0)}%`}`);
   const grid = ai.grid ? ` The grid factor is ${fmt(ai.grid.g_co2e_per_kwh / 1000, 3)} kg CO₂e per kWh${ai.grid.name ? ` (${esc(ai.grid.name)} average${ai.grid.year ? `, ${esc(ai.grid.year)}` : ""})` : ""}.` : "";
   if (!list.length) return "";
-  return ` Of the emissions from AI use, ${list.slice(0, -1).join(", ")}${list.length > 1 ? " and " : ""}${list[list.length - 1]}.${grid}`;
+  return ` Of the emissions from ${name}, ${list.slice(0, -1).join(", ")}${list.length > 1 ? " and " : ""}${list[list.length - 1]}.${grid}`;
+}
+
+/** The paragraph for one AI use source. `label` is null when the report has one AI source. */
+function aiParagraph({ label, info: ai }) {
+  const name = label === null ? "AI use" : esc(label);
+  const kd = digitsFor(ai.kwh.central, "kwh");
+  return `<p>${name} was ${fmt(ai.model_requests, 0)} model ${ai.model_requests === 1 ? "request" : "requests"}, ${fmt(ai.tokens, 0)} tokens and ${fmt(ai.kwh.central, kd)} kWh of data center electricity (range ${fmt(ai.kwh.low, kd)} to ${fmt(ai.kwh.high, kd)}).${aiParts(ai, name)}</p>`;
 }
 
 const PALETTE = ["#3b6e8f", "#6a9a5b", "#c08a3e", "#8c5d8f", "#5f7f7a", "#a65d57", "#7d7d7d"];
@@ -103,8 +110,7 @@ export function renderHtml(pub, { title = null, intro = null } = {}) {
     .filter((m) => pub.sources.some((s) => Math.abs(m.values[s]) > ZERO_LIMIT))
     .map((m) => `<tr><th scope="row">${monthName(m.month)}</th>${pub.sources.map((s) => `<td>${cell(m.values[s], m.digits[s], false)}</td>`).join("")}<td>${kg(m.total, rd(m.total))}</td></tr>`)
     .join("");
-  const ai = Object.values(pub.info ?? {}).find(isAiInfo) ?? null;
-  const kd = ai ? digitsFor(ai.kwh.central, "kwh") : 0;
+  const ais = aiSources(pub);
   const factorText = Object.entries(pub.factors ?? {}).map(([k, v]) => `${esc(k)} ${esc(v)}`).join(", ");
   return `<!DOCTYPE html>
 <html lang="en">
@@ -166,8 +172,8 @@ ${yearChart(pub, colors)}
 <thead><tr><th scope="col">Month</th>${head}<th scope="col">Total</th></tr></thead>
 <tbody>${monthRows}</tbody>
 </table></div>
-${ai ? `<h2>AI Use</h2>
-<p>AI use was ${fmt(ai.model_requests, 0)} model ${ai.model_requests === 1 ? "request" : "requests"}, ${fmt(ai.tokens, 0)} tokens and ${fmt(ai.kwh.central, kd)} kWh of data center electricity (range ${fmt(ai.kwh.low, kd)} to ${fmt(ai.kwh.high, kd)}).${aiParts(ai)}</p>
+${ais.length ? `<h2>AI Use</h2>
+${ais.map(aiParagraph).join("\n")}
 <p class="muted">No AI company publishes the measured energy of its models. This report gives each model the published factors of a class of measured open models (<a href="https://doi.org/10.1016/j.spc.2026.11.003">Llopis-Garcia 2026</a>).</p>` : ""}
 ${factorText ? `<p class="muted">Factor versions: ${factorText}.</p>` : ""}
 <p class="muted">Each range comes from the low and high factor of its source. Year and month figures are rounded so that they add up to the totals shown.</p>
