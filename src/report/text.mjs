@@ -51,6 +51,21 @@ export const count = (x, one, many) => `${n(x)} ${x === 1 ? one : many}`;
 /** True for the `info` of an AI use source: model requests above 0, a token count, and kWh numbers. A user's source can have its own `info`. */
 export const isAiInfo = (i) => i?.model_requests > 0 && Number.isFinite(i.tokens) && ["low", "central", "high"].every((k) => Number.isFinite(i.kwh?.[k]));
 
+/**
+ * The AI use sources of a public report, in source order: [{ key, label, info }]. `label` is null when the
+ * report has one AI source, so its text stays "AI use". With two or more, it is the source's label (or its key),
+ * and a label that two AI sources share gets the key in parentheses.
+ */
+export function aiSources(pub) {
+  const ais = Object.entries(pub.info ?? {}).filter(([, i]) => isAiInfo(i));
+  const name = (k) => pub.labels?.[k] ?? k;
+  return ais.map(([key, info]) => {
+    if (ais.length === 1) return { key, label: null, info };
+    const shared = ais.some(([other]) => other !== key && name(other) === name(key));
+    return { key, label: shared ? `${name(key)} (${key})` : name(key), info };
+  });
+}
+
 /** The lines that `report` prints for a public report (publicReport in build.mjs), without notes. */
 export function reportText(pub) {
   if (!pub.sources.length) return [`No emissions recorded up to ${pub.as_of}.`];
@@ -64,9 +79,7 @@ export function reportText(pub) {
   for (const y of pub.years) lines.push(`  ${y.year}: ${kg(y.total, rd(y.total))}`);
   if (pub.equivalents) lines.push(pub.equivalents);
   // Each source that publishes model requests, whatever its key.
-  for (const ai of Object.values(pub.info ?? {})) {
-    if (isAiInfo(ai)) lines.push(`AI use: ${count(ai.model_requests, "model request", "model requests")}, ${n(ai.tokens)} tokens.`);
-  }
+  for (const { label, info } of aiSources(pub)) lines.push(`${label ?? "AI use"}: ${count(info.model_requests, "model request", "model requests")}, ${n(info.tokens)} tokens.`);
   return lines;
 }
 
