@@ -55,13 +55,13 @@ Ask only the questions that step 1 did not answer. Ask one question at a time an
 In a JavaScript project, add the package as a dependency:
 
 ```bash
-npm install github:Ecosystem-Science-Lab/emissions-tracker
+npm install emissions-tracker
 ```
 
 Each person who records AI use also needs the command installed globally, because Codex and Antigravity run it after every turn from a fixed path. Give the person this command, or run it on this machine if the person agrees:
 
 ```bash
-npm install -g github:Ecosystem-Science-Lab/emissions-tracker
+npm install -g emissions-tracker
 ```
 
 A project that is not JavaScript needs only the global install.
