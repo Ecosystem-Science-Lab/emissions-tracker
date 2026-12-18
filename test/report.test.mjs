@@ -743,7 +743,12 @@ test("report: long year labels stay inside the chart and clear of the year names
     { date: "2025-03-01", category: "Offset", kg_co2e: -123456789 },
     { date: "2026-03-01", category: "Hotel", kg_co2e: 250000 },
   ]);
-  const { labels } = chartBox(html);
+  const { rects, labels } = chartBox(html);
+  assert.equal(rects.length, 3);
+  const hotel = rects.find((r) => r.title.startsWith("Hotel: 12,345,678"));
+  const offset = rects.find((r) => r.title.startsWith("Offset: -123,456,789"));
+  assert.equal(offset.x + offset.width, hotel.x, "the negative bar ends where the positive bar starts");
+  assert.ok(Math.abs(hotel.width / offset.width - 0.1) < 0.001, "the bars keep the scale of the values");
   assert.deepEqual(labels.map((l) => [l.text, l.end]), [["12,345,678 kg", false], ["-123,456,789 kg", true], ["250,000 kg", false]]);
 });
 
