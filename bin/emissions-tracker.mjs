@@ -213,13 +213,13 @@ const isAiUse = (s) => (typeof s === "string" ? s : s?.module) === "ai-use";
  * the settings do not name.
  */
 function withLiveStore(project, store) {
-  const list = project.sources ?? DEFAULT_SOURCES;
-  const at = list.findIndex(isAiUse);
-  if (at < 0) return { ...project, sources: [...list, { module: "ai-use", dir: false, liveStore: store }] };
+  const sources = project.sources ?? DEFAULT_SOURCES;
+  const at = sources.findIndex(isAiUse);
+  if (at < 0) return { ...project, sources: [...sources, { module: "ai-use", dir: false, liveStore: store }] };
   const resolve = resolverFor(project);
   // Another ai-use source that names the same store does not read it again.
   const sameStore = (s) => isAiUse(s) && typeof s?.liveStore === "string" && resolve(s.liveStore) === store;
-  return { ...project, sources: list.map((s, i) => (i === at ? { ...(typeof s === "string" ? { module: s } : s), liveStore: store } : sameStore(s) ? { ...s, liveStore: null } : s)) };
+  return { ...project, sources: sources.map((s, i) => (i === at ? { ...(typeof s === "string" ? { module: s } : s), liveStore: store } : sameStore(s) ? { ...s, liveStore: null } : s)) };
 }
 
 /** The line that names the ai-use source that reads the collector store, or null when the settings list fewer than two ai-use sources. */
@@ -309,17 +309,17 @@ async function push(opts, say, io) {
 /** Claude Code passes the hook's input as JSON on standard input. */
 async function hookInput(stdin) {
   if (stdin == null || stdin.isTTY) return {};
-  let text = "";
+  let body = "";
   stdin.setEncoding("utf8");
   const read = (async () => {
-    for await (const chunk of stdin) text += chunk;
+    for await (const chunk of stdin) body += chunk;
   })();
   let timer;
   await Promise.race([read, new Promise((r) => (timer = setTimeout(r, 2000)))]);
   clearTimeout(timer);
   stdin.destroy();
   try {
-    return JSON.parse(text);
+    return JSON.parse(body);
   } catch {
     return {};
   }
@@ -484,13 +484,14 @@ async function serve(opts, say, io) {
     const line = liveStoreLine(config, store);
     if (line) say(line);
   }
+  const tools = text(opts, "tools");
   startServer({
     port: Number(opts.port ?? io.env.PORT ?? 4318),
     host: opts.host ?? "127.0.0.1",
     token,
     storeDir: store,
     project: list(projectTag),
-    tools: text(opts, "tools") ? list(opts.tools) : [],
+    tools: tools ? list(tools) : [],
     report,
     log: say,
   });
@@ -514,12 +515,12 @@ async function report(opts, say, io) {
   const r = await buildReport(project, opts.today ? { today: String(opts.today) } : {});
   const pub = publicReport(r);
   if (opts.json) {
-    const text = JSON.stringify(pub, null, 2) + "\n";
-    if (toStdout) io.out.write(text);
+    const json = JSON.stringify(pub, null, 2) + "\n";
+    if (toStdout) io.out.write(json);
     else {
       const file = resolve(io.cwd, String(opts.json));
       await mkdir(dirname(file), { recursive: true });
-      await writeFile(file, text);
+      await writeFile(file, json);
       tell(`Wrote ${opts.json}`);
     }
   }
