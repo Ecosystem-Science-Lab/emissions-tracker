@@ -4,7 +4,7 @@ import { appendFile, cp, mkdir, mkdtemp, readdir, readFile, writeFile } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cli, homeEnv } from "./helpers.mjs";
+import { cli, homeEnv, withEnv } from "./helpers.mjs";
 import { blankCall, cleanPushedCall, dedupeCalls, toolOf } from "../src/ai/calls.mjs";
 import { fileStore, startServer } from "../src/collector/index.mjs";
 import { otlpToCalls } from "../src/ai/otlp.mjs";
@@ -381,6 +381,31 @@ test("collect --dir: one line says when no ai-use source of the settings reads t
   const missing = await run([{ module: "entries", file: "x.json" }], ["--dir", "out"]);
   assert.equal(missing.notes.length, 1);
   assert.ok(missing.notes[0].includes("The settings list no"));
+});
+
+test("each command stops when an option that takes a value has no value", async () => {
+  const root = await mkdtemp(join(tmpdir(), "et-bare-"));
+  const cwd = join(root, "work");
+  await mkdir(cwd);
+  const env = homeEnv(root);
+  await withEnv(env, async () => {
+    const cases = [
+      [["collect", "--match", "x", "--tools"], "--tools needs a value. Give --tools <list>."],
+      [["push", "--match", "x", "--endpoint", "http://127.0.0.1:9", "--tools"], "--tools needs a value. Give --tools <list>."],
+      [["estimate", "--tools"], "--tools needs a value. Give --tools <list>."],
+      [["setup", "--endpoint", "http://127.0.0.1:9", "--token", "t", "--no-check", "--match", "x", "--tools"], "--tools needs a value. Give --tools <list>."],
+      [["serve", "--store", "s", "--project", "p", "--port", "0", "--tools"], "--tools needs a value. Give --tools <list>."],
+      [["collect", "--match", "x", "--dir"], "--dir needs a value. Give --dir <path>."],
+      [["collect", "--match", "x", "--recent"], "--recent needs a value. Give --recent <hours>."],
+      [["tag", "--project", "p", "--dir"], "--dir needs a value. Give --dir <path>."],
+      [["report", "--html"], "--html needs a value. Give --html <file>."],
+      [["report", "--config"], "--config needs a value. Give --config <file>."],
+    ];
+    for (const [argv, message] of cases) await assert.rejects(cli(argv, { env, cwd }), { message }, argv.join(" "));
+    const hook = await cli(["hook", "--always", "--match", "x", "--send-timeout", "--endpoint", "http://127.0.0.1:9"], { env, cwd });
+    assert.deepEqual(hook.out, ["emissions-tracker hook: --send-timeout needs a value. Give --send-timeout <seconds>."]);
+    assert.deepEqual(await readdir(cwd), [], "no file written");
+  });
 });
 
 test("collect without --dir: stops before it writes when the first ai-use source reads no folder", async () => {
