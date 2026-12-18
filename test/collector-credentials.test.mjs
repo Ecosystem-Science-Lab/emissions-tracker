@@ -447,6 +447,20 @@ test("a removed_endpoint list with an address that has user info keeps config.js
   assert.equal(await readFile(h.config, "utf8"), before, "config.json changed");
 });
 
+test("--remove --endpoint keeps a saved address with a query while Claude Code still sends to it", async () => {
+  const h = await home();
+  const Q = `http://127.0.0.1:9/p?k=${QS}`;
+  await mkdir(h.env.EMISSIONS_TRACKER_HOME, { recursive: true });
+  await writeFile(h.config, JSON.stringify({ endpoint: Q, token: "tok-old", match: "x" }));
+  await writeFile(h.claude, JSON.stringify({ env: { OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: `${Q}/v1/logs`, OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Bearer tok-old" } }));
+  const before = await readFile(h.config, "utf8");
+  const r = await run(["setup", "--remove", "--endpoint", "http://127.0.0.1:9/other"], h.env);
+  assert.equal(r.code, 0, r.out);
+  assert.ok(r.out.includes("has a query or fragment, and setup --remove does not remove it"), r.out);
+  NO_SECRET(r.out, "removal");
+  assert.equal(await readFile(h.config, "utf8"), before, "config.json changed");
+});
+
 test("a removed_endpoint with a query that no setup wrote is deleted by a full removal and never printed", async () => {
   for (const args of [["setup", "--remove"], ["setup", "--remove", "--endpoint", "http://127.0.0.1:9/other"]]) {
     const h = await home();
