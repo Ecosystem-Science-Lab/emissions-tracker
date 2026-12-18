@@ -1047,3 +1047,34 @@ test("report: a sum that ends in 5 rounds up in spite of binary arithmetic error
   assert.equal(pub.totals.credit.shown, -100);
   assert.equal(pub.years[0].values.hotel, 100);
 });
+
+test("command line: an ai-use path option that is not text stops report, report --live and serve --report with one line that names it", async () => {
+  const root = await mkdtemp(join(tmpdir(), "el-dirtype-"));
+  const env = { ...homeEnv(root), EMISSIONS_TRACKER_TOKEN: "t" };
+  const store = join(root, "store");
+  await mkdir(store);
+  const cases = [
+    [[{ module: "ai-use", dir: true }], "dir", "true", "folder"],
+    [[{ module: "ai-use", dir: 5 }], "dir", "5", "folder"],
+    [[{ module: "ai-use", dir: ["a"] }], "dir", "a list", "folder"],
+    [[{ module: "ai-use", dir: {} }], "dir", "an object", "folder"],
+    [[{ module: "ai-use", key: "a" }, { module: "ai-use", key: "b", dir: true }], "dir", "true", "folder"],
+    [[{ module: "ai-use", factors: true }], "factors", "true", "file"],
+    [[{ module: "ai-use", liveStore: 5 }], "liveStore", "5", "folder"],
+  ];
+  for (const [sources, name, value, what] of cases) {
+    const project = await mkdtemp(join(root, "p-"));
+    const config = join(project, "emissions-tracker.json");
+    await writeFile(config, JSON.stringify({ sources }));
+    const message = `An "ai-use" source in ${config} has "${name}": ${value}. "${name}" must be the path of a ${what}, as text.`;
+    const run = (argv) => cli([...argv, "--config", config], { env, cwd: project });
+    await assert.rejects(run(["report"]), { message });
+    await assert.rejects(run(["report", "--json", "-"]), { message });
+    // --live and serve --report replace liveStore, so only the other cases stop them.
+    if (name !== "liveStore") {
+      await assert.rejects(run(["serve", "--store", store, "--project", "*", "--report"]), { message });
+      await assert.rejects(run(["report", "--live", store]), { message });
+    }
+  }
+  await assert.rejects(buildReport({ sources: [{ module: "ai-use", dir: true }] }, { today: "2026-12-13" }), { message: 'An "ai-use" source has "dir": true. "dir" must be the path of a folder, as text.' });
+});
