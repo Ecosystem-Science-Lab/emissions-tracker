@@ -664,7 +664,9 @@ function chartBox(html) {
   const rects = [...html.matchAll(/<rect x="([-\d.]+)" y="[\d.]+" width="([-\d.]+)"[^>]*><title>([^<]*)<\/title>/g)].map((m) => ({ x: Number(m[1]), width: Number(m[2]), title: m[3] }));
   const labels = [...html.matchAll(/<text x="([-\d.]+)" y="[\d.]+" class="num"( text-anchor="end")?>([^<]*)<\/text>/g)].map((m) => ({ x: Number(m[1]), end: Boolean(m[2]), text: m[3] }));
   for (const r of rects) assert.ok(r.x >= 0 && r.width > 0 && r.x + r.width <= W, `bar outside the chart: ${JSON.stringify(r)}`);
-  for (const l of labels) assert.ok(l.end ? l.x >= 90 && l.x <= W : l.x >= 0 && l.x <= W - 90, `label outside the chart: ${JSON.stringify(l)}`);
+  // 7.8 px is the width of one character of the 13 px mono label font in Chromium.
+  const w = (l) => l.text.length * 7.8;
+  for (const l of labels) assert.ok(l.end ? l.x - w(l) >= 56 && l.x <= W : l.x >= 0 && l.x + w(l) <= W, `label outside the chart: ${JSON.stringify(l)}`);
   return { W, rects, labels };
 }
 
@@ -733,6 +735,21 @@ test("report: two sources of opposite sign share one chart and one month table",
   assert.match(html, /<th scope="row">April 2025<\/th>/);
   assert.match(html, /<th scope="row">May 2026<\/th>/);
   assert.match(html, /<th scope="row">June 2026<\/th><td>5\.0<\/td><td>-5\.0<\/td><td>0<\/td><td>0\.00<\/td>/);
+});
+
+test("report: long year labels stay inside the chart and clear of the year names", async () => {
+  const { html } = await negativeReport([
+    { date: "2024-03-01", category: "Hotel", kg_co2e: 12345678 },
+    { date: "2025-03-01", category: "Offset", kg_co2e: -123456789 },
+    { date: "2026-03-01", category: "Hotel", kg_co2e: 250000 },
+  ]);
+  const { rects, labels } = chartBox(html);
+  assert.equal(rects.length, 3);
+  const hotel = rects.find((r) => r.title.startsWith("Hotel: 12,345,678"));
+  const offset = rects.find((r) => r.title.startsWith("Offset: -123,456,789"));
+  assert.equal(offset.x + offset.width, hotel.x, "the negative bar ends where the positive bar starts");
+  assert.ok(Math.abs(hotel.width / offset.width - 0.1) < 0.001, "the bars keep the scale of the values");
+  assert.deepEqual(labels.map((l) => [l.text, l.end]), [["12,345,678 kg", false], ["-123,456,789 kg", true], ["250,000 kg", false]]);
 });
 
 async function negativeReport(entries) {
@@ -1029,4 +1046,35 @@ test("report: a sum that ends in 5 rounds up in spite of binary arithmetic error
   assert.equal(pub.totals.taxi.shown, 100);
   assert.equal(pub.totals.credit.shown, -100);
   assert.equal(pub.years[0].values.hotel, 100);
+});
+
+test("command line: an ai-use path option that is not text stops report, report --live and serve --report with one line that names it", async () => {
+  const root = await mkdtemp(join(tmpdir(), "el-dirtype-"));
+  const env = { ...homeEnv(root), EMISSIONS_TRACKER_TOKEN: "t" };
+  const store = join(root, "store");
+  await mkdir(store);
+  const cases = [
+    [[{ module: "ai-use", dir: true }], "dir", "true", "folder"],
+    [[{ module: "ai-use", dir: 5 }], "dir", "5", "folder"],
+    [[{ module: "ai-use", dir: ["a"] }], "dir", "a list", "folder"],
+    [[{ module: "ai-use", dir: {} }], "dir", "an object", "folder"],
+    [[{ module: "ai-use", key: "a" }, { module: "ai-use", key: "b", dir: true }], "dir", "true", "folder"],
+    [[{ module: "ai-use", factors: true }], "factors", "true", "file"],
+    [[{ module: "ai-use", liveStore: 5 }], "liveStore", "5", "folder"],
+  ];
+  for (const [sources, name, value, what] of cases) {
+    const project = await mkdtemp(join(root, "p-"));
+    const config = join(project, "emissions-tracker.json");
+    await writeFile(config, JSON.stringify({ sources }));
+    const message = `An "ai-use" source in ${config} has "${name}": ${value}. "${name}" must be the path of a ${what}, as text.`;
+    const run = (argv) => cli([...argv, "--config", config], { env, cwd: project });
+    await assert.rejects(run(["report"]), { message });
+    await assert.rejects(run(["report", "--json", "-"]), { message });
+    // --live and serve --report replace liveStore, so only the other cases stop them.
+    if (name !== "liveStore") {
+      await assert.rejects(run(["serve", "--store", store, "--project", "*", "--report"]), { message });
+      await assert.rejects(run(["report", "--live", store]), { message });
+    }
+  }
+  await assert.rejects(buildReport({ sources: [{ module: "ai-use", dir: true }] }, { today: "2026-12-13" }), { message: 'An "ai-use" source has "dir": true. "dir" must be the path of a folder, as text.' });
 });
