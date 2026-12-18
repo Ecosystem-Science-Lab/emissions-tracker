@@ -664,7 +664,9 @@ function chartBox(html) {
   const rects = [...html.matchAll(/<rect x="([-\d.]+)" y="[\d.]+" width="([-\d.]+)"[^>]*><title>([^<]*)<\/title>/g)].map((m) => ({ x: Number(m[1]), width: Number(m[2]), title: m[3] }));
   const labels = [...html.matchAll(/<text x="([-\d.]+)" y="[\d.]+" class="num"( text-anchor="end")?>([^<]*)<\/text>/g)].map((m) => ({ x: Number(m[1]), end: Boolean(m[2]), text: m[3] }));
   for (const r of rects) assert.ok(r.x >= 0 && r.width > 0 && r.x + r.width <= W, `bar outside the chart: ${JSON.stringify(r)}`);
-  for (const l of labels) assert.ok(l.end ? l.x >= 90 && l.x <= W : l.x >= 0 && l.x <= W - 90, `label outside the chart: ${JSON.stringify(l)}`);
+  // 7.8 px is the width of one character of the 13 px mono label font in Chromium.
+  const w = (l) => l.text.length * 7.8;
+  for (const l of labels) assert.ok(l.end ? l.x - w(l) >= 56 && l.x <= W : l.x >= 0 && l.x + w(l) <= W, `label outside the chart: ${JSON.stringify(l)}`);
   return { W, rects, labels };
 }
 
@@ -733,6 +735,21 @@ test("report: two sources of opposite sign share one chart and one month table",
   assert.match(html, /<th scope="row">April 2025<\/th>/);
   assert.match(html, /<th scope="row">May 2026<\/th>/);
   assert.match(html, /<th scope="row">June 2026<\/th><td>5\.0<\/td><td>-5\.0<\/td><td>0<\/td><td>0\.00<\/td>/);
+});
+
+test("report: long year labels stay inside the chart and clear of the year names", async () => {
+  const { html } = await negativeReport([
+    { date: "2024-03-01", category: "Hotel", kg_co2e: 12345678 },
+    { date: "2025-03-01", category: "Offset", kg_co2e: -123456789 },
+    { date: "2026-03-01", category: "Hotel", kg_co2e: 250000 },
+  ]);
+  const { rects, labels } = chartBox(html);
+  assert.equal(rects.length, 3);
+  const hotel = rects.find((r) => r.title.startsWith("Hotel: 12,345,678"));
+  const offset = rects.find((r) => r.title.startsWith("Offset: -123,456,789"));
+  assert.equal(offset.x + offset.width, hotel.x, "the negative bar ends where the positive bar starts");
+  assert.ok(Math.abs(hotel.width / offset.width - 0.1) < 0.001, "the bars keep the scale of the values");
+  assert.deepEqual(labels.map((l) => [l.text, l.end]), [["12,345,678 kg", false], ["-123,456,789 kg", true], ["250,000 kg", false]]);
 });
 
 async function negativeReport(entries) {

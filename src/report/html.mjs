@@ -28,7 +28,7 @@ const PALETTE = ["#3b6e8f", "#6a9a5b", "#c08a3e", "#8c5d8f", "#5f7f7a", "#a65d57
 /**
  * A horizontal stacked bar per year, drawn from the shown values. Values above 0 stack to the
  * right of the zero position and values below 0 stack to the left of it. When a value is below 0,
- * a zero line marks the zero position.
+ * a zero line marks the zero position. Each side of the plot reserves space for its longest total label.
  */
 function yearChart(pub, colors) {
   const rd = (x) => rowDigits(pub, x);
@@ -43,8 +43,12 @@ function yearChart(pub, colors) {
   const span = Math.max(hi - lo, 1e-9);
   const W = 640;
   const label = 56;
-  const value = 96;
-  const left = lo < 0 ? value : 0;
+  const numText = (r) => `${fmt(r.total, rd(r.total))} kg`;
+  // Space for the longest total label on each side: a 6 px gap and 8 px a character
+  // (13 px mono). Never less than 96, so pages with short labels keep their layout.
+  const room = (rs) => Math.max(96, ...rs.map((r) => 6 + numText(r).length * 8));
+  const value = room(rows.filter((r) => r.total >= 0));
+  const left = lo < 0 ? room(rows.filter((r) => r.total < 0)) : 0;
   const plot = W - label - left - value;
   const zero = r2(label + left + (-lo / span) * plot);
   const bar = 22;
@@ -68,7 +72,7 @@ function yearChart(pub, colors) {
       }
       return `<rect x="${x}" y="${y}" width="${w}" height="${bar}" fill="${colors[s]}"><title>${esc(pub.labels[s])}: ${kg(v, r.digits[s])} kg</title></rect>`;
     });
-    const text = `${fmt(r.total, rd(r.total))} kg`;
+    const text = numText(r);
     const num = r.total < 0
       ? `<text x="${r2(leftEnd - 6)}" y="${y + bar * 0.7}" class="num" text-anchor="end">${text}</text>`
       : `<text x="${r2(right + 6)}" y="${y + bar * 0.7}" class="num">${text}</text>`;
