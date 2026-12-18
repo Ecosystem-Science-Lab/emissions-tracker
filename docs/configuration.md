@@ -26,7 +26,7 @@ The file is optional. It goes in the folder you run `emissions-tracker` from, or
 | `name` | none | Shown in the report heading |
 | `match` | machine's `match` | Regular expression for the project folders whose AI use counts |
 | `equivalents` | `true` | `false` leaves the equivalents sentence out |
-| `sources` | first three sources above | Sources that the report counts, in the order of the report. Each entry names a `module` and gives that module's options |
+| `sources` | first three sources above | Sources that the report counts, in the order of the report. Each entry names a `module` and gives that module's options. When the list has no `ai-use` source, `report` reads no AI use files, `collect` without `--dir` and the cloud hook write no file, and `report --live` and `serve --report` read only the collector store |
 | `agents` | none | Extra agent modules for `collect` and `push`, as paths or package names. The built-in agents always run |
 | `collector` | none | `{ "endpoint": "https://example.org/ai-use" }`: where `push` and the cloud hook send calls. Never put the token here ([cloud.md](cloud.md)). The token that `setup` saved is sent only when this address is the saved endpoint |
 

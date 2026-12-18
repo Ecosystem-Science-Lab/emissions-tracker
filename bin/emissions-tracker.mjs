@@ -49,8 +49,10 @@ Recording AI use on a machine
   hook        Record this cloud session's AI use; run by the Stop hook that tag --cloud adds.
                 Sends to the collector when one is set (--endpoint, EMISSIONS_TRACKER_ENDPOINT,
                 or "collector": { "endpoint" } in emissions-tracker.json), otherwise or on
-                failure writes <dir>/requests/cloud-<session>.jsonl. Does nothing outside
-                a cloud session unless given --always. Never fails the hook.
+                failure writes <dir>/requests/cloud-<session>.jsonl, where <dir> is the
+                folder of the first ai-use source. With no such folder it writes nothing
+                and prints why. Does nothing outside a cloud session unless given --always.
+                Never fails the hook.
                 --send-timeout <seconds>   stop a send that has no answer after this time
                                   and write the file instead (default 60, at most 80)
   statusline  Used by Antigravity as its status line command.
@@ -145,6 +147,12 @@ function aiOptions(project) {
   return ai;
 }
 
+/**
+ * The settings with a collector store added to the ai-use sources. With no ai-use source, the added one reads only
+ * the store (dir false), so the report reads no AI use folder that the settings do not name.
+ */
+const withLiveStore = (project, store) => withSourceOptions(project, "ai-use", sourceOptions(project, "ai-use") ? { liveStore: store } : { dir: false, liveStore: store });
+
 /** A line for `collect` when no ai-use source of the settings reads `dir`, or null. */
 function unreadNote(project, dir) {
   const resolve = resolverFor(project);
@@ -164,12 +172,12 @@ function unreadNote(project, dir) {
 
 /**
  * The folder that `collect` writes to when --dir is not given: the folder of the first ai-use source, the one whose
- * options `collect` checks. With no ai-use source in the settings it is the default folder (unreadNote warns).
+ * options `collect` checks. With no ai-use source in the settings, `report` reads no AI use folder, so collect stops.
  */
 function collectDir(project) {
   const resolve = resolverFor(project);
   const spec = (project.sources ?? DEFAULT_SOURCES).find((s) => (typeof s === "string" ? s : s?.module) === "ai-use");
-  if (!spec) return resolve("data/ai-use");
+  if (!spec) throw new Error(`${project.file} lists no "ai-use" source, so \`report\` reads no AI use files and collect has no folder to write to. Add { "module": "ai-use" } to "sources", or give --dir <path>.`);
   const where = project.sources ? project.file : "the default sources";
   const options = typeof spec === "string" ? {} : spec;
   let dir;
@@ -386,7 +394,7 @@ async function serve(opts, say, io) {
   if (!token) throw new Error("Set EMISSIONS_TRACKER_TOKEN (for example: openssl rand -hex 32).");
   if (!storeDir || storeDir === true) throw new Error("Give --store <dir>.");
   if (!projectTag || projectTag === true) throw new Error('Give --project <name>, or --project "*" to keep every session.');
-  const report = opts.report ? withSourceOptions(await loadProjectConfig({ file: opts.config, cwd: io.cwd }), "ai-use", { liveStore: resolve(io.cwd, String(storeDir)) }) : null;
+  const report = opts.report ? withLiveStore(await loadProjectConfig({ file: opts.config, cwd: io.cwd }), resolve(io.cwd, String(storeDir))) : null;
   // Build the report once before the server starts, so a wrong settings file stops the command here and not at the first request.
   if (report) await buildReport(report);
   startServer({
@@ -407,7 +415,7 @@ async function report(opts, say, io) {
   const tell = toStdout ? (s) => io.err.write(`${s}\n`) : say;
   // The report reads only the project settings, so damaged machine settings do not stop it.
   let project = await loadProjectConfig({ file: opts.config, cwd: io.cwd });
-  if (opts.live) project = withSourceOptions(project, "ai-use", { liveStore: resolve(io.cwd, String(opts.live)) });
+  if (opts.live) project = withLiveStore(project, resolve(io.cwd, String(opts.live)));
   if (!project.file) {
     tell(`No emissions-tracker.json found in ${project.baseDir}. Using the default paths data/ai-use, data/travel.json and data/other.json in that folder.`);
   }
