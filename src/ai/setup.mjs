@@ -582,13 +582,13 @@ async function takeDown(entry, file, ctx, log, tool) {
   const { settings, existed } = await entry.format.read(file, REMOVE_ADVICE);
   if (!existed) return nothing;
   if (!ctx.targets.length && entry.address) {
-    // No collector address is saved, so the values cannot be matched to this package. Name what the file sends to.
+    // No collector address is saved, so the values cannot be matched to this package. Name the address that the file contains.
     const found = entry.address(settings);
     if (!found) return nothing;
     // The value can be of any JSON type. It is shown without user info, query and fragment, which can be credentials of another service.
-    if (typeof found !== "string") return { message: `left alone: ${file} sends telemetry to a value that is not text, and no collector address is saved. To remove it, edit the telemetry settings in that file (docs/agents.md).` };
+    if (typeof found !== "string") return { message: `left alone: ${file} has a telemetry address that is not text, and no collector address is saved. To remove it, edit the telemetry settings in that file (docs/agents.md).` };
     const shown = addressParts(found);
-    const head = `left alone: ${file} sends telemetry to ${shown.text ?? "an address that this message does not show"}, and no collector address is saved.`;
+    const head = `left alone: ${file} names the telemetry address ${shown.text ?? "that this message does not show"}, and no collector address is saved.`;
     if (shown.cut) return { message: `${head} This message does not show the user name, password, query or fragment of that address. emissions-tracker never writes an address with a query or fragment.` };
     // A command would put the password in the shell history, so no command is given.
     if (shown.userInfo) return { message: `${head} This message does not show the user name or password of that address. To remove it, edit the telemetry settings in that file (docs/agents.md).` };
