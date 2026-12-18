@@ -46,7 +46,8 @@ export async function buildReport(cfg, { today = new Date().toISOString().slice(
   const shown = shownFigures(series);
   const labels = labelsOf(lines);
   // With two or more AI use sources, a note that names no file starts with the name of its source.
-  const ai = lines.filter((l) => Number.isFinite(l.info?.model_requests));
+  const ai = lines.filter((l) => Number.isFinite(l.info?.model_requests) && Number.isFinite(l.info.tokens) && ["low", "central", "high"].every((k) => Number.isFinite(l.info.kwh?.[k])));
+  // (Like isAiInfo in text.mjs, but a source with 0 requests also counts, because it can still have notes.)
   const named = ai.length > 1 ? new Set(ai.map((l) => l.key)) : new Set();
   const textOf = (l, note) => (named.has(l.key) && !note.file ? `${labels[l.key]?.trim() ? labels[l.key] : l.key}: ${note.text}` : note.text);
   return {
