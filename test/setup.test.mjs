@@ -6,6 +6,8 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PassThrough, Writable } from "node:stream";
+import { main } from "../bin/emissions-tracker.mjs";
 import {
   antigravityCommand, codexNotify, geminiTelemetry, mergeAntigravity, mergeCodexToml, mergeGemini, mergeRepoClaude,
   mergeRepoGeminiEnv, mergeSettings, removeAntigravity, removeCodexToml, removeGemini, removeSettings, setupMachine,
@@ -192,6 +194,88 @@ test("setup reads both answers from piped input", async () => {
   assert.equal(status, 0);
   const config = JSON.parse(await readFile(join(home, ".emissions-tracker", "config.json"), "utf8"));
   assert.deepEqual(config, { endpoint: "http://127.0.0.1:9/x", token: "secret-piped", match: "x" });
+});
+
+/** Standard input and output as a terminal gives them to the command: the bytes typed, and raw mode that the reader turns on and off. */
+function terminal(...lines) {
+  const stdin = new PassThrough();
+  const modes = [];
+  Object.assign(stdin, { isTTY: true, setRawMode: (on) => (modes.push(on), stdin) });
+  let shown = "";
+  const out = Object.assign(new Writable({ write: (chunk, _encoding, done) => ((shown += chunk), done()) }), { isTTY: true, columns: 80 });
+  // One answer at a time, after its question is shown, as a person types.
+  lines.forEach((keys, i) => setTimeout(() => stdin.write(keys), 50 * (i + 1)));
+  return { stdin, out, modes, shown: () => shown };
+}
+
+/** readline edits lines only when TERM is not "dumb", so the run sets TERM as a terminal emulator does. */
+async function runInTerminal(home, t, argv = ["setup", "--match", "x", "--no-check", "--tools", "claude"]) {
+  const term = process.env.TERM;
+  process.env.TERM = "xterm-256color";
+  try {
+    return await withEnv(homeEnv(home), () => main(argv, { env: homeEnv(home), cwd: home, stdin: t.stdin, out: t.out, err: t.err ?? t.out }));
+  } finally {
+    if (term === undefined) delete process.env.TERM;
+    else process.env.TERM = term;
+  }
+}
+
+test("setup: in a terminal the token prompt shows no typed characters, and the terminal leaves raw mode", { timeout: 10000 }, async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-tty-"));
+  const t = terminal("http://127.0.0.1:9/x\r", "SECRET-tok\x7fen\r");
+  await runInTerminal(home, t);
+  assert.match(t.shown(), /127\.0\.0\.1:9\/x/, "the address prompt still shows what is typed");
+  assert.doesNotMatch(t.shown(), /SECRET/);
+  assert.equal(t.modes.at(-1), false);
+  const config = JSON.parse(await readFile(join(home, ".emissions-tracker", "config.json"), "utf8"));
+  assert.equal(config.token, "SECRET-toen"); // backspace still edits the hidden line
+});
+
+// Ctrl-D closes the reader only on an empty line, so the second case erases what it typed first (Ctrl-A, Ctrl-K).
+for (const [name, key] of [["Ctrl-C", "SECRET-part\x03"], ["Ctrl-D", "SECRET-part\x01\x0b\x04"]]) {
+  test(`setup: ${name} at the hidden token prompt stops setup, shows nothing typed, writes no token, and the terminal leaves raw mode`, { timeout: 10000 }, async () => {
+    const home = await mkdtemp(join(tmpdir(), "el-tty-"));
+    const t = terminal("http://127.0.0.1:9/x\r", key);
+    await assert.rejects(runInTerminal(home, t), /standard input is closed/);
+    assert.doesNotMatch(t.shown(), /SECRET/);
+    assert.equal(t.modes.at(-1), false);
+    await assert.rejects(readFile(join(home, ".emissions-tracker", "config.json"), "utf8"), { code: "ENOENT" });
+  });
+}
+
+test("setup > file: with a terminal as input and standard output in a file, the prompts and the typed answers go to standard error, the token stays hidden, and the terminal leaves raw mode", { timeout: 10000 }, async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-tty-"));
+  const t = terminal("http://127.0.0.1:9/x\r", "SECRET-redir\r");
+  const written = [];
+  const stdout = Object.assign(new Writable({ write: (chunk, _encoding, done) => (written.push(String(chunk)), done()) }), { isTTY: false });
+  const stderr = t.out; // the stand-in terminal output is the screen
+  await runInTerminal(home, { ...t, out: stdout, err: stderr });
+  assert.doesNotMatch(t.shown(), /SECRET/);
+  assert.doesNotMatch(written.join(""), /SECRET/);
+  assert.match(t.shown(), /Collector base URL/);
+  assert.match(t.shown(), /Collector token \(not shown\)/);
+  assert.doesNotMatch(written.join(""), /Collector (base URL|token)/);
+  assert.equal(t.modes.at(-1), false);
+  const config = JSON.parse(await readFile(join(home, ".emissions-tracker", "config.json"), "utf8"));
+  assert.equal(config.token, "SECRET-redir");
+});
+
+test("setup: keys typed while the collector check runs do not show the hidden token (Ctrl-Y gives back text that Ctrl-U removed)", { timeout: 10000 }, async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-tty-"));
+  const server = createServer((req, res) => {
+    req.resume();
+    setTimeout(() => res.writeHead(200, { "content-type": "application/json" }).end('{"partialSuccess":{}}'), 500);
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const base = `http://127.0.0.1:${server.address().port}/x`;
+    const t = terminal(`${base}\r`, "SECRET-a\x15SECRET-b\r", "\x19");
+    await runInTerminal(home, t, ["setup", "--match", "x", "--tools", "claude"]);
+    assert.doesNotMatch(t.shown(), /SECRET/);
+    assert.equal(t.modes.at(-1), false);
+  } finally {
+    server.close();
+  }
 });
 
 test("hook: a closed output pipe does not make the hook fail", async () => {
