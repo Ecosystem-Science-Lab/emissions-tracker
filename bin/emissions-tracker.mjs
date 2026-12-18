@@ -44,11 +44,13 @@ Recording AI use on a machine
                 --dir <path>      AI use directory (default: dir of the first ai-use source)
                                   report reads only the folders of its ai-use sources
   push        Read the agents' local files and send new model requests to the collector.
+                --send-timeout <seconds>   stop when the whole send takes longer than this; the next push continues from the last answered batch (default 60, at most 80)
   setup       Set up Claude Code, Gemini CLI, Codex and Antigravity to send AI use to a collector.
                 --endpoint <url>  collector's base URL
                 --token <token>   collector token (or EMISSIONS_TRACKER_TOKEN, or a prompt)
                 --force           replace telemetry settings for another collector
                 --no-check        skip the token and Codex endpoint checks
+                --send-timeout <seconds>   wait this long for each check (default 15, at most 80)
                 --remove          remove the settings
   tag         Add the project tag to this repository (.claude/settings.json, .gemini/.env).
                 --project <name>  tag (default: the machine's project setting)
@@ -63,7 +65,7 @@ Recording AI use on a machine
                 folder of the first ai-use source. With no such folder it writes nothing
                 and prints why. Does nothing outside a cloud session unless given --always.
                 Never fails the hook.
-                --send-timeout <seconds>   stop a send that has no answer after this time
+                --send-timeout <seconds>   stop when the whole send takes longer than this
                                   and write the file instead (default 60, at most 80)
   statusline  Used by Antigravity as its status line command.
 
@@ -310,7 +312,15 @@ async function saveCalls(found, report, project, opts, say, match, cwd) {
 
 const notAccepted = (rejected) => `The collector did not accept ${n(rejected)} records. The next run sends them again. One possible cause: a collector accepts a tool that is not built in only with --tools.`;
 
+/** --send-timeout in seconds, from 1 to 80. */
+function sendSeconds(opts, fallback) {
+  const seconds = Number(opts["send-timeout"] ?? fallback);
+  if (!(seconds >= 1 && seconds <= 80)) throw new Error("--send-timeout must be a number of seconds from 1 to 80.");
+  return seconds;
+}
+
 async function push(opts, say, io) {
+  const seconds = sendSeconds(opts, 60);
   const { machine, project } = await context(opts, io);
   const address = collectorAddress(opts, io.env, project, machine);
   if (!address) throw new Error("No collector address. Run `emissions-tracker setup`, or give --endpoint.");
@@ -318,7 +328,14 @@ async function push(opts, say, io) {
   const { url, token, stateFile } = sendTarget(address, machine, io.env);
   const agents = await loadAgents(project.agents, project.baseDir);
   const { found, report } = await gather({ match: matchOf(opts, machine, project), since: sinceOf(opts), tools: toolsOf(opts), agents, env: io.env });
-  const { pushed, rejected } = await pushCalls(found, { url, token, stateFile });
+  let result;
+  try {
+    result = await pushCalls(found, { url, token, stateFile, signal: AbortSignal.timeout(Math.floor(seconds * 1000)) });
+  } catch (err) {
+    if (err?.name === "TimeoutError") throw new Error(`${err.message} The send stopped after ${seconds} s. Run push again when the collector answers, or give a longer --send-timeout.`);
+    throw err;
+  }
+  const { pushed, rejected } = result;
   printFound(report, say);
   say(`Sent ${n(pushed)} new or changed records to ${url}.`);
   if (rejected) say(notAccepted(rejected));
@@ -371,8 +388,7 @@ async function runHook(opts, say, io) {
   const endpoint = collectorAddress(opts, env, project, machine);
   if (endpoint) {
     try {
-      const seconds = Number(opts["send-timeout"] ?? 60);
-      if (!(seconds >= 1 && seconds <= 80)) throw new Error("--send-timeout must be a number of seconds from 1 to 80.");
+      const seconds = sendSeconds(opts, 60);
       // In a cloud session the platform's proxy can add the real token (docs/cloud.md), so the placeholder is the fallback.
       const { url, token, stateFile, notice } = sendTarget(endpoint, machine, env, { fallback: PROXY_TOKEN });
       if (notice) say(notice);
@@ -451,6 +467,7 @@ function questioner(io) {
 }
 
 async function setup(opts, say, io) {
+  const checkSeconds = sendSeconds(opts, 15);
   const { ask, close } = questioner(io);
   try {
     if (isCloudSession(io.env) && !opts.remove) say("This is a cloud session: settings written here are lost with the container. See docs/cloud.md for the Stop hook that records cloud sessions.");
@@ -475,6 +492,7 @@ async function setup(opts, say, io) {
       force: Boolean(opts.force),
       check: !opts["no-check"],
       remove: Boolean(opts.remove),
+      checkSeconds,
       log: say,
       env: io.env,
     });
@@ -514,10 +532,11 @@ async function tag(opts, say, io) {
 
 async function serve(opts, say, io) {
   const raw = io.env.EMISSIONS_TRACKER_TOKEN;
-  const { token, hasControl } = cleanToken(raw ?? "");
+  const { token, hasControl, hasWide } = cleanToken(raw ?? "");
   const storeDir = opts.store ?? io.env.EMISSIONS_TRACKER_STORE;
   const projectTag = opts.project ?? io.env.EMISSIONS_TRACKER_PROJECT;
   if (hasControl) throw new Error("EMISSIONS_TRACKER_TOKEN has a line break or another control character. Set a token without them (for example: openssl rand -hex 32).");
+  if (hasWide) throw new Error("EMISSIONS_TRACKER_TOKEN has a character above U+00FF (for example € or an emoji), and no client can send it in a request header. Set a token that has only Latin-1 characters (for example: openssl rand -hex 32).");
   if (!token) throw new Error("Set EMISSIONS_TRACKER_TOKEN (for example: openssl rand -hex 32).");
   if (!storeDir || storeDir === true) throw new Error("Give --store <dir>.");
   if (!projectTag || projectTag === true) throw new Error('Give --project <name>, or --project "*" to keep every session.');

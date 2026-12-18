@@ -12,7 +12,7 @@
 import { chmod, copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addressParts, agentFolders, endpoints, machineConfigFile, requestErrorCode, sameAddress } from "../config.mjs";
+import { addressParts, agentFolders, cleanToken, endpoints, machineConfigFile, requestErrorCode, sameAddress } from "../config.mjs";
 import { readJson, readTextIfExists } from "../util/files.mjs";
 import { trimSlashes } from "../util/text.mjs";
 
@@ -278,28 +278,35 @@ export function mergeRepoGeminiEnv(text, project) {
 /* ---------- Files ---------- */
 
 /** Send an empty batch to /v1/logs. 200 means the collector is set up and the token is right. */
-export async function checkEndpoint(logsUrl, token, fetchImpl = globalThis.fetch) {
+export async function checkEndpoint(logsUrl, token, fetchImpl = globalThis.fetch, seconds = 15) {
   try {
     const res = await fetchImpl(logsUrl, {
       method: "POST",
       redirect: "manual", // a redirect would send the token again, to another path
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body: '{"resourceLogs":[]}',
+      signal: AbortSignal.timeout(Math.floor(seconds * 1000)),
     });
     return res.status;
   } catch (err) {
     // Node's message can quote a header value, and so the token.
+    if (err?.name === "TimeoutError") return `no answer in ${seconds} s`;
     const code = requestErrorCode(err);
     return code ? `no response (${code})` : "no response";
   }
 }
+
+/** The reason that setup leaves the Codex hook out when /v1/calls gives no answer. */
+const noCallsAnswer = (err, seconds) => err?.name === "TimeoutError"
+  ? `No answer from /v1/calls in ${seconds} s. Run setup again when the collector is available.`
+  : "No response from /v1/calls. Run setup again when the collector is available.";
 
 /**
  * Send an empty batch to /v1/calls, which the Codex hook uses through `push`. Gives null when the collector
  * accepts it, and otherwise the reason that setup leaves the Codex hook out. `unusable` is true when the answer
  * shows that `push` cannot send to this address (404, 405, a redirect, or a 2xx reply that is not from a collector). The token and the reply are never shown.
  */
-export async function checkCallsEndpoint(callsUrl, token, fetchImpl = globalThis.fetch) {
+export async function checkCallsEndpoint(callsUrl, token, fetchImpl = globalThis.fetch, seconds = 15) {
   let res;
   try {
     res = await fetchImpl(callsUrl, {
@@ -307,18 +314,18 @@ export async function checkCallsEndpoint(callsUrl, token, fetchImpl = globalThis
       redirect: "manual", // a redirect would send the token again, to another path
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body: '{"calls":[]}',
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(Math.floor(seconds * 1000)),
     });
-  } catch {
-    return { reason: "No response from /v1/calls. Run setup again when the collector is available." };
+  } catch (err) {
+    return { reason: noCallsAnswer(err, seconds) };
   }
   const status = res.status;
   if (status >= 200 && status < 300) {
     let text;
     try {
       text = await res.text();
-    } catch {
-      return { reason: "No response from /v1/calls. Run setup again when the collector is available." };
+    } catch (err) {
+      return { reason: noCallsAnswer(err, seconds) };
     }
     let reply = null;
     try {
@@ -666,7 +673,8 @@ async function filesInUse(env, config, targets) {
  * Set up (or with `remove`, take down) every agent found on this machine, or those in `tools`.
  * @param {{ endpoint?: string, token?: string, match?: string, project?: string, tools?: string[] | null,
  *   force?: boolean, check?: boolean, remove?: boolean, env?: NodeJS.ProcessEnv, log?: (s: string) => void,
- *   fetchImpl?: typeof fetch }} opts
+ *   fetchImpl?: typeof fetch, checkSeconds?: number }} opts
+ *   `checkSeconds` is how long each collector check waits for an answer (default 15).
  */
 export async function setupMachine(opts) {
   const log = opts.log ?? console.log;
@@ -736,6 +744,7 @@ export async function setupMachine(opts) {
 
   const token = ctx.token;
   if (!token || /[\s\p{Cc}]/u.test(token)) throw new Error("Give a token that has no spaces, line breaks or other control characters (--token, EMISSIONS_TRACKER_TOKEN or the prompt).");
+  if (cleanToken(token).hasWide) throw new Error("Give a token that has no character above U+00FF, such as € or an emoji (--token, EMISSIONS_TRACKER_TOKEN or the prompt). A request header can hold only Latin-1 characters.");
   const match = o.match ?? config.match;
   if (!match) throw new Error("Give --match <pattern>: the text that identifies your project folders (for example the repository name).");
   try {
@@ -745,10 +754,10 @@ export async function setupMachine(opts) {
   }
 
   if (o.check) {
-    const status = await checkEndpoint(urls.logs, token, o.fetchImpl);
+    const status = await checkEndpoint(urls.logs, token, o.fetchImpl, o.checkSeconds);
     if (status !== 200) throw new Error(`${urls.logs} ${typeof status === "number" ? "answered" : "gave"} ${status}. ${EXPLAIN[status] ?? ""} Nothing was changed.`.replace(/\s+/g, " "));
     log("The collector accepted the token.");
-    if (tools.includes("codex")) ctx.codexSkip = await checkCallsEndpoint(urls.calls, token, o.fetchImpl);
+    if (tools.includes("codex")) ctx.codexSkip = await checkCallsEndpoint(urls.calls, token, o.fetchImpl, o.checkSeconds);
   }
 
   if (!tools.length) log("No Claude Code, Codex, Gemini CLI or Antigravity settings folder found.");

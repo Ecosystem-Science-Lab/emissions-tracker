@@ -29,7 +29,7 @@ function authorized(req, token) {
 }
 
 /**
- * The white space around `token` is removed. It throws when `token` still has a control character, because no client can send such a token.
+ * The white space around `token` is removed. It throws when `token` still has a control character or a character above U+00FF, because no client can send such a token.
  * @param {{ token: string | undefined, store: { append(calls: any[]): Promise<number> } | null,
  *   project: string | string[], attribute?: string, log?: (line: string) => void }} opts
  *   `project` is the tag a telemetry session must carry to be kept; "*" keeps every session.
@@ -37,8 +37,9 @@ function authorized(req, token) {
  *   `events` adds telemetry event handlers (see otlpToCalls).
  */
 export function createCollector({ token, store, project, attribute = "project", tools = [], events = null, log = console.log }) {
-  const key = token ? cleanToken(token) : { token: "", hasControl: false };
+  const key = token ? cleanToken(token) : { token: "", hasControl: false, hasWide: false };
   if (key.hasControl) throw new Error("The collector token has a line break or another control character. Set a token without them (for example: openssl rand -hex 32).");
+  if (key.hasWide) throw new Error("The collector token has a character above U+00FF (for example € or an emoji), and no client can send it in a request header. Set a token that has only Latin-1 characters (for example: openssl rand -hex 32).");
   const accepted = [...KNOWN_TOOLS, ...tools];
   /** The parsed body, or the Response to send when the request cannot be accepted. */
   async function readBody(req) {

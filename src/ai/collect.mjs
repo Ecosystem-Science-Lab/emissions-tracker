@@ -77,6 +77,13 @@ export async function writeRecords(found, { dir, label }) {
   return { added, file, written: true };
 }
 
+/** The error for a send that a time limit or an abort stopped, or null. It keeps the name, which the hook reads, and never contains Node's message. */
+function stopped(err, url, pushed) {
+  if (err?.name === "TimeoutError") return Object.assign(new Error(`No answer from ${url} in time. ${pushed} records were sent before this.`), { name: "TimeoutError" });
+  if (err?.name === "AbortError") return Object.assign(new Error(`The send to ${url} was stopped. ${pushed} records were sent before this.`), { name: "AbortError" });
+  return null;
+}
+
 /**
  * Send calls the collector has not received from this machine yet to its /v1/calls route.
  * `stateFile` remembers what was sent to each collector address, so a row is sent again only when its
@@ -93,9 +100,10 @@ export async function writeRecords(found, { dir, label }) {
  * An error never contains Node's message, because it can quote the token.
  */
 export async function pushCalls(found, { url, token, stateFile, batchSize = 1000, fetchImpl = globalThis.fetch, signal }) {
-  const { token: bearer, hasControl } = cleanToken(token ?? "");
+  const { token: bearer, hasControl, hasWide } = cleanToken(token ?? "");
   if (!bearer) throw new Error("No collector token. Run `emissions-tracker setup` first, or set EMISSIONS_TRACKER_TOKEN.");
   if (hasControl) throw new Error("The collector token has a line break or another control character, so it was not sent. Set a token without them.");
+  if (hasWide) throw new Error("The collector token has a character above U+00FF (for example € or an emoji), so it was not sent. A request header can hold only Latin-1 characters.");
   const state = await readJson(stateFile, { missing: {}, invalid: "fallback" });
   const collectors = state && typeof state.collectors === "object" && state.collectors && !Array.isArray(state.collectors) ? state.collectors : {};
   // The key is the address in the form `fetch` requests, the same form that `target()` in config.mjs
@@ -125,8 +133,8 @@ export async function pushCalls(found, { url, token, stateFile, batchSize = 1000
       });
     } catch (err) {
       // Node's message can quote a header value, and so the token. Every error here gets fixed text; a timeout or abort keeps its name, which the hook reads.
-      if (err?.name === "TimeoutError") throw Object.assign(new Error(`No answer from ${url} in time. ${pushed} records were sent before this.`), { name: "TimeoutError" });
-      if (err?.name === "AbortError") throw Object.assign(new Error(`The send to ${url} was stopped. ${pushed} records were sent before this.`), { name: "AbortError" });
+      const stop = stopped(err, url, pushed);
+      if (stop) throw stop;
       const code = requestErrorCode(err);
       throw new Error(code ? `No answer from ${url} (${code}). ${pushed} records were sent before this.` : `The request to ${url} failed before an answer came. ${pushed} records were sent before this.`);
     }
@@ -134,7 +142,12 @@ export async function pushCalls(found, { url, token, stateFile, batchSize = 1000
       throw new Error(`${url} answered with a redirect (${res.status}) to another address. Nothing more was sent. Save the final address with emissions-tracker setup.`);
     }
     if (!res.ok) throw new Error(`${url} answered ${res.status}. ${pushed} records were sent before this.`);
-    const reply = await res.json().catch(() => null);
+    // A reply that stops half way is a time out or an abort, and keeps that name; any other bad body is "no accepted count".
+    const reply = await res.json().catch((err) => {
+      const stop = stopped(err, url, pushed);
+      if (stop) throw stop;
+      return null;
+    });
     const accepted = reply?.accepted;
     if (!Number.isInteger(accepted) || accepted < 0 || accepted > batch.length) {
       throw new Error(`${url} did not answer as a collector does: its reply has no "accepted" count. ${pushed} records were sent before this.`);
