@@ -486,3 +486,35 @@ test("command line: the JSON that Codex's notify hook appends is ignored", () =>
   assert.deepEqual(parseArgs(["--quiet", "--recent", "48", '{"type":"agent-turn-complete"}']), { quiet: true, recent: "48" });
   assert.deepEqual(parseArgs(["--recent", "48", "--quiet", '{"type":"agent-turn-complete"}']), { recent: "48", quiet: true });
 });
+
+test("collect without --dir: stops before it writes when the settings list no ai-use source", async () => {
+  const root = await mkdtemp(join(tmpdir(), "el-noai-"));
+  const env = homeEnv(root);
+  const machine = join(root, ".emissions-tracker");
+  await mkdir(machine, { recursive: true });
+  const line = { ts: "2026-12-01T10:00:00.000Z", conversation: "c0", model: "Gemini 3.1 Pro (High)", input: 50, cache_write: 0, cache_read: 0, output: 5 };
+  await writeFile(join(machine, "antigravity.jsonl"), JSON.stringify(line) + "\n");
+  for (const sources of [["entries"], []]) {
+    const project = await mkdtemp(join(root, "p-"));
+    const config = join(project, "emissions-tracker.json");
+    await writeFile(config, JSON.stringify({ sources }));
+    const collect = (argv = []) => cli(["collect", "--match", "x", "--tools", "antigravity", "--label", "l", "--config", config, ...argv], { env, cwd: project });
+    await assert.rejects(collect(), { message: `${config} lists no "ai-use" source, so \`report\` reads no AI use files and collect has no folder to write to. Add { "module": "ai-use" } to "sources", or give --dir <path>.` });
+    assert.deepEqual(await readdir(project), ["emissions-tracker.json"], "nothing is written");
+    await collect(["--dir", "out"]);
+    assert.equal((await readdir(join(project, "out", "requests"))).length, 1, "--dir still writes");
+  }
+});
+
+test("report --live: with no ai-use source in the settings, the report reads only the collector store", async () => {
+  const root = await mkdtemp(join(tmpdir(), "el-live-noai-"));
+  const env = homeEnv(root);
+  const store = join(root, "store");
+  await mkdir(store);
+  await mkdir(join(root, "data", "ai-use", "requests"), { recursive: true });
+  const row = { ts: "2026-12-01T10:00:00.000Z", conversation: "c0", model: "Gemini 3.1 Pro (High)", input: 50, cache_write: 0, cache_read: 0, output: 5 };
+  await writeFile(join(root, "data", "ai-use", "requests", "x.jsonl"), JSON.stringify(row) + "\n");
+  await writeFile(join(root, "emissions-tracker.json"), JSON.stringify({ sources: ["entries"] }));
+  const { out } = await cli(["report", "--live", store, "--today", "2026-12-13", "--json", "-"], { env, cwd: root });
+  assert.equal(JSON.parse(out.join("\n")).info.ai_use.model_requests, 0, "data/ai-use is not in the settings, so it is not read");
+});
