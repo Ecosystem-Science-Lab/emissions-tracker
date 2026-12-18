@@ -122,7 +122,13 @@ const sinceOf = (opts) => {
   return Number.isFinite(hours) && hours > 0 ? Date.now() - hours * 3_600_000 : 0;
 };
 
-const toolsOf = (opts) => (opts.tools ? String(opts.tools).split(",").map((t) => t.trim()) : null);
+/** The value of `--key` as text, or undefined when the option is missing, empty, or given with no value. */
+const text = (opts, key) => (opts[key] && opts[key] !== true ? String(opts[key]) : undefined);
+
+/** The parts of a comma-separated value, with the white space around each part removed. */
+const list = (value) => String(value).split(",").map((t) => t.trim());
+
+const toolsOf = (opts) => (opts.tools ? list(opts.tools) : null);
 
 function printFound(report, say) {
   for (const [tool, v] of Object.entries(report)) {
@@ -263,9 +269,9 @@ function collectDir(project) {
 
 async function saveCalls(found, report, project, opts, say, match, cwd) {
   const ai = aiOptions(project);
-  const named = Boolean(opts.dir && opts.dir !== true);
+  const named = text(opts, "dir");
   // A --dir is relative to the current folder; the source's dir is relative to the settings file, where the report reads it.
-  const dir = named ? resolve(cwd, String(opts.dir)) : collectDir(project);
+  const dir = named ? resolve(cwd, named) : collectDir(project);
   const { added, file, written } = await writeRecords(found, { dir, label: opts.label ?? hostname() });
   printFound(report, say);
   if (!found.size) say(`No session matched ${match.source}. --match is a regular expression for project folder paths.`);
@@ -366,7 +372,7 @@ async function runHook(opts, say, io) {
       say(`Could not send to the collector (${why}). Writing the AI use file instead.`);
     }
   }
-  const label = opts.label && opts.label !== true ? String(opts.label) : cloudLabel(input.session_id ?? env.CLAUDE_CODE_SESSION_ID);
+  const label = text(opts, "label") ?? cloudLabel(input.session_id ?? env.CLAUDE_CODE_SESSION_ID);
   await saveCalls(found, report, project, { ...opts, label }, say, match, io.cwd);
 }
 
@@ -406,7 +412,7 @@ async function setup(opts, say, io) {
     if (isCloudSession(io.env) && !opts.remove) say("This is a cloud session: settings written here are lost with the container. See docs/cloud.md for the Stop hook that records cloud sessions.");
     const machine = await loadMachineConfig(io.env);
     // A removal asks nothing and needs no address: setupMachine falls back to the saved one, then to the one an earlier removal kept.
-    let endpoint = opts.endpoint && opts.endpoint !== true ? String(opts.endpoint) : null;
+    let endpoint = text(opts, "endpoint") ?? null;
     if (!opts.remove) {
       endpoint ??= machine.endpoint ?? (await ask("Collector base URL (for example https://example.org/ai-use): "));
       if (!endpoint) throw new Error("Give --endpoint <url>.");
@@ -417,9 +423,9 @@ async function setup(opts, say, io) {
     await setupMachine({
       endpoint: endpoint ?? undefined,
       token,
-      match: opts.match && opts.match !== true ? String(opts.match) : undefined,
-      project: opts.project && opts.project !== true ? String(opts.project) : undefined,
-      tools: opts.tools ? String(opts.tools).split(",").map((t) => t.trim()) : null,
+      match: text(opts, "match"),
+      project: text(opts, "project"),
+      tools: toolsOf(opts),
       force: Boolean(opts.force),
       check: !opts["no-check"],
       remove: Boolean(opts.remove),
@@ -433,17 +439,17 @@ async function setup(opts, say, io) {
 
 async function tag(opts, say, io) {
   if (opts["remove-cloud"] || opts.cloud) {
-    const root = resolve(io.cwd, opts.dir && opts.dir !== true ? String(opts.dir) : ".");
+    const root = resolve(io.cwd, text(opts, "dir") ?? ".");
     const claude = join(root, ".claude", "settings.json");
     const { settings } = await readJsonFile(claude);
-    const command = opts["hook-command"] && opts["hook-command"] !== true ? String(opts["hook-command"]) : cloudHookCommand();
+    const command = text(opts, "hook-command") ?? cloudHookCommand();
     const next = opts["remove-cloud"] ? removeRepoCloudHook(settings) : mergeRepoCloudHook(settings, command);
     await writeText(claude, `${JSON.stringify(next, null, 2)}\n`, { existed: false });
     say(opts["remove-cloud"] ? `Removed the cloud Stop hook from ${claude}.` : `Added the cloud Stop hook to ${claude}. Commit it. See docs/cloud.md for sending to a collector.`);
     if (opts["remove-cloud"]) return;
   }
   const machine = await loadMachineConfig(io.env);
-  const project = opts.project && opts.project !== true ? String(opts.project) : machine.project;
+  const project = text(opts, "project") ?? machine.project;
   // The cloud hook works without the telemetry tag, so --cloud alone does not need one.
   if (opts.cloud && !project) return;
   if (!project || !/^[A-Za-z0-9_.-]+$/.test(project)) throw new Error("Give --project <name> (letters, digits, dot, dash, underscore).");
@@ -453,8 +459,8 @@ async function tag(opts, say, io) {
   // Repository files are tracked by git, so no backup copy is made.
   await writeText(claude, `${JSON.stringify(mergeRepoClaude(settings, project), null, 2)}\n`, { existed: false });
   const gemini = join(root, ".gemini", ".env");
-  const text = (await readTextIfExists(gemini)) ?? "";
-  await writeText(gemini, mergeRepoGeminiEnv(text, project), { existed: false });
+  const geminiEnv = (await readTextIfExists(gemini)) ?? "";
+  await writeText(gemini, mergeRepoGeminiEnv(geminiEnv, project), { existed: false });
   say(`Tagged ${root} as project=${project} in .claude/settings.json and .gemini/.env. Commit both files.`);
   say("Gemini CLI reads .gemini/.env only in a folder you trust (/permissions in Gemini CLI).");
   say("If .gitignore excludes .env files, add an exception: !.gemini/.env (it contains no secret).");
@@ -483,8 +489,8 @@ async function serve(opts, say, io) {
     host: opts.host ?? "127.0.0.1",
     token,
     storeDir: store,
-    project: String(projectTag).split(",").map((p) => p.trim()),
-    tools: opts.tools && opts.tools !== true ? String(opts.tools).split(",").map((t) => t.trim()) : [],
+    project: list(projectTag),
+    tools: text(opts, "tools") ? list(opts.tools) : [],
     report,
     log: say,
   });
