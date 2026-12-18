@@ -12,7 +12,7 @@
 import { chmod, copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addressParts, endpoints, homeDir, machineConfigFile, sameAddress } from "../config.mjs";
+import { addressParts, cleanToken, endpoints, homeDir, machineConfigFile, requestErrorCode, sameAddress } from "../config.mjs";
 import { readJson, readTextIfExists } from "../util/files.mjs";
 import { trimSlashes } from "../util/text.mjs";
 
@@ -242,7 +242,9 @@ export async function checkEndpoint(logsUrl, token, fetchImpl = globalThis.fetch
     });
     return res.status;
   } catch (err) {
-    return `no response (${err.cause?.code ?? err.message})`;
+    // Node's message can quote a header value, and so the token.
+    const code = requestErrorCode(err);
+    return code ? `no response (${code})` : "no response";
   }
 }
 
@@ -648,8 +650,8 @@ export async function setupMachine(opts) {
     return { tools };
   }
 
-  const token = ctx.token;
-  if (!token || /\s/.test(token)) throw new Error("Give a token that has no spaces (--token or EMISSIONS_TRACKER_TOKEN).");
+  const { token, hasControl } = cleanToken(ctx.token);
+  if (!token || hasControl || /\s/.test(token)) throw new Error("Give a token that has no spaces, line breaks or other control characters (--token, EMISSIONS_TRACKER_TOKEN or the prompt).");
   const match = o.match ?? config.match;
   if (!match) throw new Error("Give --match <pattern>: the text that identifies your project folders (for example the repository name).");
   try {

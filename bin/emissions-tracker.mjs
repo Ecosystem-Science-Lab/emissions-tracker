@@ -14,7 +14,7 @@ import { PROXY_TOKEN, cloudHookCommand, cloudLabel, folderPattern, isCloudSessio
 import { loadAiFactors } from "../src/ai/factors.mjs";
 import { runStatusline } from "../src/ai/readers/antigravity.mjs";
 import { mergeRepoClaude, mergeRepoGeminiEnv, readJsonFile, setupMachine, writeText } from "../src/ai/setup.mjs";
-import { collectorAddress, loadMachineConfig, loadProjectConfig, sendTarget, sourceOptions, withSourceOptions } from "../src/config.mjs";
+import { cleanToken, collectorAddress, loadMachineConfig, loadProjectConfig, sendTarget, sourceOptions, withSourceOptions } from "../src/config.mjs";
 import { buildReport, publicReport } from "../src/report/build.mjs";
 import { renderHtml } from "../src/report/html.mjs";
 import { count, digitsFor, formatNumber, n, noteLines, reportText } from "../src/report/text.mjs";
@@ -436,9 +436,11 @@ async function tag(opts, say, io) {
 }
 
 async function serve(opts, say, io) {
-  const token = io.env.EMISSIONS_TRACKER_TOKEN;
+  const raw = io.env.EMISSIONS_TRACKER_TOKEN;
+  const { token, hasControl } = cleanToken(raw ?? "");
   const storeDir = opts.store ?? io.env.EMISSIONS_TRACKER_STORE;
   const projectTag = opts.project ?? io.env.EMISSIONS_TRACKER_PROJECT;
+  if (hasControl) throw new Error("EMISSIONS_TRACKER_TOKEN has a line break or another control character. Set a token without them (for example: openssl rand -hex 32).");
   if (!token) throw new Error("Set EMISSIONS_TRACKER_TOKEN (for example: openssl rand -hex 32).");
   if (!storeDir || storeDir === true) throw new Error("Give --store <dir>.");
   if (!projectTag || projectTag === true) throw new Error('Give --project <name>, or --project "*" to keep every session.');

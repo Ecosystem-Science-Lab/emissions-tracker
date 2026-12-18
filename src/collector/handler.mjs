@@ -11,6 +11,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { KNOWN_TOOLS, cleanPushedCall } from "../ai/calls.mjs";
 import { otlpToCalls } from "../ai/otlp.mjs";
+import { cleanToken } from "../config.mjs";
 import { trimSlashes } from "../util/text.mjs";
 
 // A Claude Code batch of 512 events, the exporter's largest, is about 1 MB.
@@ -27,6 +28,7 @@ function authorized(req, token) {
 }
 
 /**
+ * It throws when `token` has a control character, because no client can send such a token.
  * @param {{ token: string | undefined, store: { append(calls: any[]): Promise<number> } | null,
  *   project: string | string[], attribute?: string, log?: (line: string) => void }} opts
  *   `project` is the tag a telemetry session must carry to be kept; "*" keeps every session.
@@ -34,6 +36,7 @@ function authorized(req, token) {
  *   `events` adds telemetry event handlers (see otlpToCalls).
  */
 export function createCollector({ token, store, project, attribute = "project", tools = [], events = null, log = console.log }) {
+  if (token && cleanToken(token).hasControl) throw new Error("The collector token has a line break or another control character. Set a token without them (for example: openssl rand -hex 32).");
   const accepted = [...KNOWN_TOOLS, ...tools];
   /** The parsed body, or the Response to send when the request cannot be accepted. */
   async function readBody(req) {

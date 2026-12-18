@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { mergeCall, toStoredRow } from "./calls.mjs";
 import { BUILTIN_AGENTS, defaultPaths } from "./agents.mjs";
 import { readJson, readJsonl } from "../util/files.mjs";
-import { sendEndpoints } from "../config.mjs";
+import { requestErrorCode, sendEndpoints } from "../config.mjs";
 
 export { defaultPaths };
 export const TOOLS = BUILTIN_AGENTS.map((a) => a.id);
@@ -90,6 +90,7 @@ export async function writeRecords(found, { dir, label }) {
  * collector version) records no row of that batch, so the next run sends all of it again.
  * A redirect is an error: a redirect would send the token again, to another path.
  * `signal` stops the send, including the read of a reply, when it aborts.
+ * An error never contains Node's message, because it can quote the token.
  */
 export async function pushCalls(found, { url, token, stateFile, batchSize = 1000, fetchImpl = globalThis.fetch, signal }) {
   if (!token) throw new Error("No collector token. Run `emissions-tracker setup` first, or set EMISSIONS_TRACKER_TOKEN.");
@@ -111,13 +112,21 @@ export async function pushCalls(found, { url, token, stateFile, batchSize = 1000
   let rejected = 0;
   for (let i = 0; i < pending.length; i += batchSize) {
     const batch = pending.slice(i, i + batchSize);
-    const res = await fetchImpl(url, {
-      method: "POST",
-      redirect: "manual",
-      signal,
-      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-      body: JSON.stringify({ calls: batch.map(([, , r]) => r) }),
-    });
+    let res;
+    try {
+      res = await fetchImpl(url, {
+        method: "POST",
+        redirect: "manual",
+        signal,
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({ calls: batch.map(([, , r]) => r) }),
+      });
+    } catch (err) {
+      // Node's message can quote a header value, and so the token. A timeout or abort keeps its own error (the hook reads its name).
+      if (err?.name === "TimeoutError" || err?.name === "AbortError") throw err;
+      const code = requestErrorCode(err);
+      throw new Error(code ? `No answer from ${url} (${code}). ${pushed} records were sent before this.` : `The request to ${url} failed before an answer came. ${pushed} records were sent before this.`);
+    }
     if (res.status >= 300 && res.status < 400) {
       throw new Error(`${url} answered with a redirect (${res.status}) to another address. Nothing more was sent. Save the final address with emissions-tracker setup.`);
     }
