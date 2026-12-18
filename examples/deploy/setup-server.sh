@@ -44,6 +44,7 @@ for _ in $(seq 1 20); do
   [ "$code" != "000" ] && break
   sleep 1
 done
+[ "$code" = "000" ] && { echo "The collector did not answer after 20 tries. See: journalctl -u emissions-tracker -e"; exit 1; }
 [ "$code" = "200" ] || { echo "The collector answered $code. See: journalctl -u emissions-tracker -e"; exit 1; }
 
 cat <<MSG
