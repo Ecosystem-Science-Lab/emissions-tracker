@@ -386,7 +386,7 @@ test("push: an empty EMISSIONS_TRACKER_ENDPOINT does not hide the collector in t
   const shell = { ...homeEnv(join(root, "sh")), CLAUDE_CONFIG_DIR: aiFixtures, CODEX_HOME: join(root, "none"), EMISSIONS_TRACKER_ENDPOINT: "", EMISSIONS_TRACKER_TOKEN: "right" };
   const args = ["--config", file, "--match", "my-project", "--tools", "claude"];
   try {
-    await assert.rejects(main(["push", "--endpoint", ...args], { env: shell, cwd: dir }), /No collector address/);
+    await assert.rejects(main(["push", "--endpoint", ...args], { env: shell, cwd: dir }), /--endpoint needs a value/);
     assert.equal((await fileStore(storeDir).read()).length, 0, "a bare --endpoint sent nothing");
     await assert.rejects(main(["push", "--endpoint", "", ...args], { env: shell, cwd: dir }), /No collector address/);
     assert.equal((await fileStore(storeDir).read()).length, 0, "a blank --endpoint sent nothing");
