@@ -113,7 +113,7 @@ test("setupMachine: configures the agents found, keeps tokens out of backups, an
   assert.equal(claude.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, urls.logs);
   assert.equal(claude.model, "opus");
   assert.match(await readFile(join(env.CODEX_HOME, "config.toml"), "utf8"), /notify = \[.*"push"/);
-  assert.deepEqual(await read(configFile), { endpoint: urls.base, token: "secret-A", match: "my-project" });
+  assert.deepEqual(await read(configFile), { agent_files: [{ tool: "claude", file: claudeFile }], endpoint: urls.base, token: "secret-A", match: "my-project" });
   await assert.rejects(
     setupMachine({ endpoint: urls.base, token: "tok", match: "x", tools: [], env, fetchImpl: async () => new Response(null, { status: 401 }), log: () => {} }),
     /answered 401\. The collector rejected the token\. Nothing was changed\./,
@@ -129,7 +129,7 @@ test("setupMachine: configures the agents found, keeps tokens out of backups, an
   const logs = [];
   await setupMachine({ remove: true, tools: ["codex"], env, log: (s) => logs.push(s) });
   assert.match(logs.join("\n"), /token kept in .*config\.json, because the other agents use it/);
-  assert.deepEqual(await read(configFile), { endpoint: urls.base, token: "secret-D", match: "my-project" });
+  assert.deepEqual(await read(configFile), { agent_files: [{ tool: "claude", file: claudeFile }], endpoint: urls.base, token: "secret-D", match: "my-project" });
   assert.equal(await readFile(join(env.CODEX_HOME, "config.toml"), "utf8"), "");
   assert.ok((await read(claudeFile)).env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, "Claude Code still sends telemetry");
 
@@ -1121,4 +1121,102 @@ test("setup: a value of the user's own in the Claude Code telemetry settings sti
   const after = await readFile(h.claude, "utf8");
   assert.equal(after, before);
   assert.ok(after.includes("t1") && after.includes("otlp,console") && !after.includes("t2"));
+});
+
+/* ---------- Records stay while an agent file still sends (issue 64) ---------- */
+
+const configOf = (h) => join(h.env.EMISSIONS_TRACKER_HOME, "config.json");
+const geminiOf = (h) => join(h.home, ".gemini", "settings.json");
+const readConfig = async (h) => JSON.parse(await readFile(configOf(h), "utf8"));
+
+test("setup --remove --endpoint with another address keeps the token while agent files still send to the saved address", async () => {
+  const h = await homeWithAgents();
+  const E = `${BASE}/ai`;
+  const set = await runSetupWith("tokA", ["--endpoint", E, "--tools", "claude,gemini", "--no-check"], h.env);
+  assert.equal(set.code, 0, set.out);
+  const before = await readFile(configOf(h), "utf8");
+  const r = await runSetupWith("unused", ["--remove", "--endpoint", "http://127.0.0.1:9/other"], h.env);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /claude: nothing to remove/);
+  assert.match(r.out, /gemini: nothing to remove/);
+  assert.ok(r.out.includes(`was not changed, because ${h.claude}, ${geminiOf(h)} still send telemetry to a collector address saved there.`), r.out);
+  assert.ok(r.out.includes(`Run setup --remove with no --endpoint to remove the settings in ${h.claude}.`), r.out);
+  assert.ok(!r.out.includes("token removed"), r.out);
+  assert.ok(!r.out.includes("tokA"), r.out);
+  assert.equal(await readFile(configOf(h), "utf8"), before, "config.json changed");
+  const plain = await runSetupWith("unused", ["--remove"], h.env);
+  assert.equal(plain.code, 0, plain.out);
+  assert.match(plain.out, /claude: removed/);
+  assert.match(plain.out, /gemini: removed/);
+  assert.match(plain.out, /token removed from /);
+  assert.ok(!(await allText(h)).includes("tokA"), "a token is left");
+  assert.deepEqual(await readConfig(h), { match: "x", removed_endpoint: E });
+  // With the agent values deleted by hand, a removal for another address deletes the token, as the issue asks.
+  const h2 = await homeWithAgents();
+  await runSetupWith("tokB", ["--endpoint", E, "--tools", "claude,gemini", "--no-check"], h2.env);
+  await writeFile(h2.claude, "{}");
+  await writeFile(geminiOf(h2), "{}");
+  const gone2 = await runSetupWith("unused", ["--remove", "--endpoint", "http://127.0.0.1:9/other"], h2.env);
+  assert.equal(gone2.code, 0, gone2.out);
+  assert.match(gone2.out, /token removed from /);
+  assert.deepEqual(await readConfig(h2), { match: "x", removed_endpoint: E });
+});
+
+test("setup --remove never strips /v1/logs from a saved address, so another service at the shorter path stays", async () => {
+  for (const args of [["--remove", "--endpoint", `${BASE}/svc/v1/logs`], ["--remove"]]) {
+    const h = await homeWithAgents();
+    await earlierInstall(h, { saved: `${BASE}/svc/v1/logs`, claude: `${BASE}/svc/v1/logs/v1/logs`, gemini: `${BASE}/svc`, token: "tok-old" });
+    await writeFile(geminiOf(h), JSON.stringify({ telemetry: { enabled: true, otlpEndpoint: `${BASE}/svc`, otlpHeaders: { Authorization: "Bearer tok-other" } } }));
+    const geminiBefore = await readFile(geminiOf(h), "utf8");
+    const r = await runSetupWith("unused", args, h.env);
+    assert.equal(r.code, 0, `${args}: ${r.out}`);
+    assert.match(r.out, /claude: removed/, args.join(" "));
+    assert.match(r.out, /gemini: nothing to remove/, args.join(" "));
+    assert.equal(await readFile(geminiOf(h), "utf8"), geminiBefore, `${args}: another service changed`);
+    assert.deepEqual(await names(join(h.home, ".gemini")), ["settings.json", "tmp"], `${args}: gemini backup`);
+    const text = await allText(h);
+    assert.ok(!text.includes("tok-old") && text.includes("tok-other"), args.join(" "));
+  }
+});
+
+test("setup keeps an earlier address while a skipped agent file still sends to it", async () => {
+  const h = await homeWithAgents();
+  const OLD = `${BASE}/old`;
+  const NEW = `${BASE}/new`;
+  assert.equal((await runSetupWith("tok-old", ["--endpoint", OLD, "--tools", "claude,gemini", "--no-check"], h.env)).code, 0);
+  const r = await runSetupWith("tok-new", ["--endpoint", NEW, "--tools", "claude,gemini", "--no-check"], h.env);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /claude: skipped: /);
+  assert.match(r.out, /gemini: skipped: /);
+  assert.ok(r.out.includes(`keeps the earlier collector address as removed_endpoint, because ${h.claude}, ${geminiOf(h)} still send telemetry to it. setup --remove removes those settings.`), r.out);
+  const config = await readConfig(h);
+  assert.equal(config.endpoint, NEW);
+  assert.equal(config.removed_endpoint, OLD);
+  const plain = await runSetupWith("unused", ["--remove"], h.env);
+  assert.equal(plain.code, 0, plain.out);
+  assert.match(plain.out, /claude: removed/);
+  assert.match(plain.out, /gemini: removed/);
+  const text = await allText(h);
+  assert.ok(!text.includes("tok-old") && !text.includes("tok-new"), "a token is left");
+});
+
+test("setup --remove in another CLAUDE_CONFIG_DIR keeps the token while the recorded file still sends", async () => {
+  const h = await homeWithAgents();
+  const E = `${BASE}/ai`;
+  assert.equal((await runSetupWith("tokA", ["--endpoint", E, "--tools", "claude", "--no-check"], h.env)).code, 0);
+  const before = await readFile(configOf(h), "utf8");
+  const other = join(h.home, "c2");
+  await mkdir(other, { recursive: true });
+  const r = await runSetupWith("unused", ["--remove"], { ...h.env, CLAUDE_CONFIG_DIR: other });
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /claude: nothing to remove/);
+  assert.ok(r.out.includes(`This run does not read ${h.claude}. Run setup --remove with CLAUDE_CONFIG_DIR set to ${h.env.CLAUDE_CONFIG_DIR} to remove its settings.`), r.out);
+  assert.ok(!r.out.includes("token removed") && !r.out.includes("tokA"), r.out);
+  assert.equal(await readFile(configOf(h), "utf8"), before, "config.json changed");
+  const back = await runSetupWith("unused", ["--remove"], h.env);
+  assert.equal(back.code, 0, back.out);
+  assert.match(back.out, /claude: removed/);
+  assert.match(back.out, /token removed from /);
+  assert.deepEqual(await readConfig(h), { match: "x", removed_endpoint: E });
+  assert.ok(!(await allText(h)).includes("tokA"), "a token is left");
 });

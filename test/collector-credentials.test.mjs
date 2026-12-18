@@ -384,17 +384,20 @@ const GUARD = "was not changed, because the saved address has a user name or pas
 /** Removal with --endpoint while the saved address has user info: config.json stays, and a plain removal then clears everything. */
 async function guarded(h, endpoints) {
   const configBefore = await readFile(h.config, "utf8");
+  let guardedOut = "";
   for (const endpoint of endpoints) {
     const r = await run(["setup", "--remove", "--endpoint", endpoint], h.env);
     assert.equal(r.code, 0, `${endpoint}: ${r.out}`);
     assert.ok(r.out.includes(GUARD), `${endpoint}: ${r.out}`);
     NO_SECRET(r.out, endpoint);
+    guardedOut += r.out;
     assert.equal(await readFile(h.config, "utf8"), configBefore, `${endpoint}: config.json changed`);
   }
   const plain = await run(["setup", "--remove"], h.env);
   assert.equal(plain.code, 0, plain.out);
   NO_SECRET(plain.out, "plain removal");
-  return plain.out;
+  // An --endpoint that names the saved address as saved removes its settings in the first run. Later runs find nothing.
+  return guardedOut + plain.out;
 }
 
 test("a removal with --endpoint leaves config.json alone while the saved address has user info", async () => {
@@ -429,6 +432,18 @@ test("a removed_endpoint with user info alone also keeps config.json while --end
   assert.match(out, /gemini: removed/);
   assert.ok(!(await everything(h.root)).includes("tok-old"), "the old token is left");
   NO_SECRET(await readFile(h.config, "utf8"), "config.json");
+});
+
+test("a removed_endpoint with a query that no setup wrote is deleted by a full removal and never printed", async () => {
+  for (const args of [["setup", "--remove"], ["setup", "--remove", "--endpoint", "http://127.0.0.1:9/other"]]) {
+    const h = await home();
+    await mkdir(h.env.EMISSIONS_TRACKER_HOME, { recursive: true });
+    await writeFile(h.config, JSON.stringify({ removed_endpoint: `http://127.0.0.1:9/p?k=${QS}`, match: "x" }));
+    const r = await run(args, h.env);
+    assert.equal(r.code, 0, `${args}: ${r.out}`);
+    NO_SECRET(r.out, args.join(" "));
+    assert.deepEqual(JSON.parse(await readFile(h.config, "utf8")), { match: "x" }, args.join(" "));
+  }
 });
 
 test("--force over a value that is not text: backup copies show <removed> and no secret", async () => {
