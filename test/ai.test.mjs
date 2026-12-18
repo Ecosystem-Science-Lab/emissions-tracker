@@ -448,6 +448,37 @@ test("options: --key=value, empty values, and options that a command does not ta
   });
 });
 
+test("options: numbers, lists with an empty part, an empty --json, and --config in setup and tag", async () => {
+  const root = await mkdtemp(join(tmpdir(), "et-values-"));
+  const cwd = join(root, "work");
+  await mkdir(cwd);
+  const env = homeEnv(root);
+  const served = { ...env, EMISSIONS_TRACKER_TOKEN: "t" };
+  await withEnv(env, async () => {
+    const recent = await cli(["collect", "--match", "x", "--tools", "codex", "--recent", "48", "--dir", join(root, "d")], { env, cwd });
+    assert.deepEqual(recent.out.filter((l) => / from \d+ files?$/.test(l)), ["codex: 0 records from 0 files"], "--recent 48 still works");
+    const cases = [
+      [["collect", "--match", "x", "--recent", "abc"], env, "--recent must be a number of hours greater than 0."],
+      [["push", "--match", "x", "--endpoint", "http://127.0.0.1:9", "--recent", "0"], env, "--recent must be a number of hours greater than 0."],
+      [["serve", "--store", "s", "--project", "p", "--port", "abc"], served, "--port must be a whole number from 0 to 65535."],
+      [["serve", "--store", "s", "--project", "p", "--port", "65536"], served, "--port must be a whole number from 0 to 65535."],
+      [["serve", "--store", "s", "--project", "p"], { ...served, PORT: "abc" }, "PORT must be a whole number from 0 to 65535."],
+      [["collect", "--match", "x", "--tools", "codex,"], env, "--tools has an empty part in its comma-separated list. Remove the extra comma."],
+      [["push", "--match", "x", "--endpoint", "http://127.0.0.1:9", "--tools", ",codex"], env, "--tools has an empty part in its comma-separated list. Remove the extra comma."],
+      [["estimate", "--tools", "codex,"], env, "--tools has an empty part in its comma-separated list. Remove the extra comma."],
+      [["setup", "--endpoint", "http://127.0.0.1:9", "--token", "t", "--no-check", "--match", "x", "--tools", "codex, ,claude"], env, "--tools has an empty part in its comma-separated list. Remove the extra comma."],
+      [["report", "--json", ""], env, "--json has an empty value. Give --json <file>, or --json - for standard output."],
+      [["report", "--json= "], env, "--json has an empty value. Give --json <file>, or --json - for standard output."],
+      [["setup", "--config", "x.json", "--remove"], env, "setup does not accept --config. It accepts --endpoint, --token, --force, --no-check, --remove, --send-timeout, --match, --project and --tools."],
+      [["tag", "--config", "x.json", "--project", "p"], env, "tag does not accept --config. It accepts --project, --cloud, --hook-command, --remove-cloud and --dir."],
+    ];
+    for (const [argv, e, message] of cases) await assert.rejects(cli(argv, { env: e, cwd }), { message }, argv.join(" "));
+    const hook = await cli(["hook", "--always", "--match", "x", "--recent", "abc"], { env, cwd });
+    assert.deepEqual(hook.out, ["emissions-tracker hook: --recent must be a number of hours greater than 0."]);
+    assert.deepEqual(await readdir(cwd), [], "no file written");
+  });
+});
+
 test("collect without --dir: stops before it writes when the first ai-use source reads no folder", async () => {
   const root = await mkdtemp(join(tmpdir(), "el-nodir-"));
   const env = homeEnv(root);

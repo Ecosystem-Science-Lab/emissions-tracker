@@ -72,14 +72,14 @@ Recording AI use on a machine
   collect and push accept:
                 --match <regex>   which project folders count (default: the machine's match setting)
                 --tools <list>    some of ${TOOLS.join(",")}
-                --recent <hours>  read only files changed in the last N hours
+                --recent <hours>  read only files changed in the last N hours (a number greater than 0)
                 --quiet           print nothing
 
 Collecting and reporting
   serve       Run a standalone collector.
                 --store <dir>     folder for the stored model requests (or EMISSIONS_TRACKER_STORE)
                 --project <name>  tag that a telemetry session must have; "*" accepts all
-                --port <n>        default 4318;  --host <addr>  default 127.0.0.1
+                --port <n>        0 to 65535, default PORT or 4318;  --host <addr>  default 127.0.0.1
                 --report          also answer GET /report and /report.json
                 --tools <list>    extra tool names to accept from custom agent modules
                 The token comes from EMISSIONS_TRACKER_TOKEN.
@@ -90,12 +90,13 @@ Collecting and reporting
                 --live <dir>      also read a collector store directory
                 --today <date>    count entries up to this date (YYYY-MM-DD)
 
-  Commands other than estimate accept --config <file> (default: emissions-tracker.json in this directory).
+  collect, push, hook, serve and report accept --config <file> (default: emissions-tracker.json in this directory). serve reads it only with --report.
   Give each option as --name value or as --name=value. A command stops when it gets an
   option that it does not take. It also stops when an option shown with <...> has no
   value or an empty value. There are two exceptions: report --json with no value writes
-  to standard output, and push and hook send nothing with --endpoint "" (setup then
+  to standard output (an empty value stops it), and push and hook send nothing with --endpoint "" (setup then
   uses the saved address or asks). --help works with every command except statusline, which ignores it.
+  A list such as --tools claude,codex stops the command when a part is empty, for example after a final comma.
   Docs: https://github.com/Ecosystem-Science-Lab/emissions-tracker
 `;
 
@@ -113,12 +114,14 @@ const ACCEPTS = {
   estimate: ["days", "match", "tools"],
   collect: ["label", "dir", "match", "tools", "recent", "quiet", "config"],
   push: ["endpoint", "send-timeout", "match", "tools", "recent", "quiet", "config"],
-  setup: ["endpoint", "token", "force", "no-check", "remove", "send-timeout", "match", "project", "tools", "config"],
-  tag: ["project", "cloud", "hook-command", "remove-cloud", "dir", "config"],
+  setup: ["endpoint", "token", "force", "no-check", "remove", "send-timeout", "match", "project", "tools"],
+  tag: ["project", "cloud", "hook-command", "remove-cloud", "dir"],
   hook: ["always", "endpoint", "send-timeout", "label", "dir", "match", "tools", "recent", "quiet", "config"],
   serve: ["store", "project", "port", "host", "report", "tools", "config"],
   report: ["html", "json", "live", "today", "config"],
 };
+
+const EMPTY_JSON = "--json has an empty value. Give --json <file>, or --json - for standard output.";
 
 const BARE_TOKEN = "--token needs a value. Give --token <token>, or set EMISSIONS_TRACKER_TOKEN. Give a token that starts with -- as --token=<token>, in EMISSIONS_TRACKER_TOKEN or at the prompt.";
 
@@ -128,7 +131,8 @@ const BARE_TOKEN = "--token needs a value. Give --token <token>, or set EMISSION
  * the first wrong one stops the command before a later word is read: after a bare --token the next word can be the token,
  * and no message shows it. A command stops when it does not take an option, when an option that takes a value has none
  * or an empty one (`--tools`, `--tools ""`), or when an option that takes no value has one (`--remove=no`). An empty
- * --endpoint is allowed: it means "no collector". Every checked command takes --help.
+ * --endpoint is allowed: it means "no collector". An empty --json stops the command; a bare --json means standard output.
+ * Every checked command takes --help.
  */
 export function parseArgs(argv, command = null) {
   const accepted = command ? [...ACCEPTS[command], "help"] : null;
@@ -150,6 +154,7 @@ export function parseArgs(argv, command = null) {
     if (accepted) {
       if (FLAGS.has(key) && value !== true) throw new Error(`--${key} takes no value. Give --${key} alone.`);
       if (key === "token" && value === true) throw new Error(BARE_TOKEN);
+      if (key === "json" && value !== true && value.trim() === "") throw new Error(EMPTY_JSON);
       const empty = value === true || (typeof value === "string" && value.trim() === "" && key !== "endpoint");
       if (empty && Object.hasOwn(VALUES, key)) throw new Error(`--${key} needs a value. Give --${key} ${VALUES[key]}.`);
     }
@@ -170,18 +175,25 @@ function matchOf(opts, machine, project) {
   return new RegExp(String(m), "i");
 }
 
-const sinceOf = (opts) => {
+/** The start time that --recent gives, or 0 (read every file) without --recent. */
+function sinceOf(opts) {
+  if (opts.recent === undefined) return 0;
   const hours = Number(opts.recent);
-  return Number.isFinite(hours) && hours > 0 ? Date.now() - hours * 3_600_000 : 0;
-};
+  if (!(Number.isFinite(hours) && hours > 0)) throw new Error("--recent must be a number of hours greater than 0.");
+  return Date.now() - hours * 3_600_000;
+}
 
 /** The value of `--key` as text, or undefined when the option is missing, empty, or given with no value. */
 const text = (opts, key) => (opts[key] && opts[key] !== true ? String(opts[key]) : undefined);
 
-/** The parts of a comma-separated value, with the white space around each part removed. */
-const list = (value) => String(value).split(",").map((t) => t.trim());
+/** The parts of a comma-separated value, with the white space around each part removed. `name` is the option or variable that gave it. An empty part stops the command. */
+function list(value, name) {
+  const parts = String(value).split(",").map((t) => t.trim());
+  if (parts.includes("")) throw new Error(`${name} has an empty part in its comma-separated list. Remove the extra comma.`);
+  return parts;
+}
 
-const toolsOf = (opts) => (opts.tools ? list(opts.tools) : null);
+const toolsOf = (opts) => (opts.tools ? list(opts.tools, "--tools") : null);
 
 function printFound(report, say) {
   for (const [tool, v] of Object.entries(report)) {
@@ -237,11 +249,13 @@ async function estimate(opts, say, io) {
 }
 
 async function collect(opts, say, io) {
+  const since = sinceOf(opts);
+  const tools = toolsOf(opts);
   const { machine, project } = await context(opts, io);
   checkFactors(aiOptions(project), project);
   const agents = await loadAgents(project.agents, project.baseDir);
   const match = matchOf(opts, machine, project);
-  const { found, report } = await gather({ match, since: sinceOf(opts), tools: toolsOf(opts), agents, env: io.env });
+  const { found, report } = await gather({ match, since, tools, agents, env: io.env });
   await saveCalls(found, report, project, opts, say, match, io.cwd);
 }
 
@@ -349,15 +363,27 @@ function sendSeconds(opts, fallback) {
   return seconds;
 }
 
+/** The port from --port, then PORT, then 4318: a whole number from 0 to 65535 (0 lets the system choose). A blank PORT counts as not set. */
+function portOf(opts, env) {
+  const fromEnv = env.PORT?.trim() ? env.PORT : undefined;
+  const [name, raw] = opts.port !== undefined ? ["--port", opts.port] : fromEnv !== undefined ? ["PORT", fromEnv] : ["PORT", 4318];
+  const digits = String(raw).trim();
+  const port = Number(digits);
+  if (!/^\d+$/.test(digits) || port > 65535) throw new Error(`${name} must be a whole number from 0 to 65535.`);
+  return port;
+}
+
 async function push(opts, say, io) {
   const seconds = sendSeconds(opts, 60);
+  const since = sinceOf(opts);
+  const tools = toolsOf(opts);
   const { machine, project } = await context(opts, io);
   const address = collectorAddress(opts, io.env, project, machine);
   if (!address) throw new Error("No collector address. Run `emissions-tracker setup`, or give --endpoint.");
   // The token that setup saved goes only to the endpoint that setup saved (see tokenFor).
   const { url, token, stateFile } = sendTarget(address, machine, io.env);
   const agents = await loadAgents(project.agents, project.baseDir);
-  const { found, report } = await gather({ match: matchOf(opts, machine, project), since: sinceOf(opts), tools: toolsOf(opts), agents, env: io.env });
+  const { found, report } = await gather({ match: matchOf(opts, machine, project), since, tools, agents, env: io.env });
   let result;
   try {
     result = await pushCalls(found, { url, token, stateFile, signal: AbortSignal.timeout(Math.floor(seconds * 1000)) });
@@ -410,12 +436,14 @@ async function runHook(opts, say, io, wrong) {
   const { env } = io;
   if (!opts.always && !isCloudSession(env)) return;
   if (wrong) throw wrong;
+  const since = sinceOf(opts);
+  const tools = toolsOf(opts);
   const input = await hookInput(io.stdin);
   const dir = env.CLAUDE_PROJECT_DIR || input.cwd || io.cwd;
   const { machine, project } = await context(opts, { env, cwd: dir });
   const match = new RegExp(String(opts.match ?? project.match ?? machine.match ?? folderPattern(basename(dir))), "i");
   const agents = await loadAgents(project.agents, project.baseDir);
-  const { found, report } = await gather({ match, since: sinceOf(opts), tools: toolsOf(opts), agents, env });
+  const { found, report } = await gather({ match, since, tools, agents, env });
   const endpoint = collectorAddress(opts, env, project, machine);
   if (endpoint) {
     try {
@@ -499,6 +527,7 @@ function questioner(io) {
 
 async function setup(opts, say, io) {
   const checkSeconds = sendSeconds(opts, 15);
+  const tools = toolsOf(opts);
   const { ask, close } = questioner(io);
   try {
     if (isCloudSession(io.env) && !opts.remove) say("This is a cloud session: settings written here are lost with the container. See docs/cloud.md for the Stop hook that records cloud sessions.");
@@ -518,7 +547,7 @@ async function setup(opts, say, io) {
       token,
       match: text(opts, "match"),
       project: text(opts, "project"),
-      tools: toolsOf(opts),
+      tools,
       force: Boolean(opts.force),
       check: !opts["no-check"],
       remove: Boolean(opts.remove),
@@ -564,12 +593,15 @@ async function serve(opts, say, io) {
   const raw = io.env.EMISSIONS_TRACKER_TOKEN;
   const { token, hasControl, hasWide } = cleanToken(raw ?? "");
   const storeDir = opts.store ?? io.env.EMISSIONS_TRACKER_STORE;
-  const projectTag = opts.project ?? io.env.EMISSIONS_TRACKER_PROJECT;
+  const projectTag = opts.project ?? (io.env.EMISSIONS_TRACKER_PROJECT?.trim() || undefined);
   if (hasControl) throw new Error("EMISSIONS_TRACKER_TOKEN has a line break or another control character. Set a token without them (for example: openssl rand -hex 32).");
   if (hasWide) throw new Error("EMISSIONS_TRACKER_TOKEN has a character above U+00FF (for example € or an emoji), and no client can send it in a request header. Set a token that has only Latin-1 characters (for example: openssl rand -hex 32).");
   if (!token) throw new Error("Set EMISSIONS_TRACKER_TOKEN (for example: openssl rand -hex 32).");
   if (!storeDir || storeDir === true) throw new Error("Give --store <dir>.");
   if (!projectTag || projectTag === true) throw new Error('Give --project <name>, or --project "*" to keep every session.');
+  const port = portOf(opts, io.env);
+  const projects = list(projectTag, opts.project !== undefined ? "--project" : "EMISSIONS_TRACKER_PROJECT");
+  const extraTools = toolsOf(opts) ?? [];
   const store = resolve(io.cwd, String(storeDir));
   const config = opts.report ? await loadProjectConfig({ file: opts.config, cwd: io.cwd }) : null;
   const report = config ? withLiveStore(config, store) : null;
@@ -579,14 +611,13 @@ async function serve(opts, say, io) {
     const line = liveStoreLine(config, store);
     if (line) say(line);
   }
-  const tools = text(opts, "tools");
   startServer({
-    port: Number(opts.port ?? io.env.PORT ?? 4318),
+    port,
     host: opts.host ?? "127.0.0.1",
     token,
     storeDir: store,
-    project: list(projectTag),
-    tools: tools ? list(tools) : [],
+    project: projects,
+    tools: extraTools,
     report,
     log: say,
   });
