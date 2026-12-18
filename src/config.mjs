@@ -151,12 +151,16 @@ export const ENV_TOKEN_BAD = "EMISSIONS_TRACKER_TOKEN has a line break or anothe
 /**
  * A collector token as push, the hook, setup and serve use it: the white space around it is removed.
  * `hasControl` is true when what is left has a control character (a line break, a tab, NUL, DEL and others).
+ * `hasWide` is true when it has a character above U+00FF (for example a euro sign or an emoji). Node cannot send such a character in a header.
  * Node's fetch refuses such a header with a message that quotes the token, so the token is refused first.
  */
 export function cleanToken(value) {
   const token = String(value).trim();
-  return { token, hasControl: /\p{Cc}/u.test(token) };
+  return { token, hasControl: /\p{Cc}/u.test(token), hasWide: /[^\u0000-\u00FF]/u.test(token) };
 }
+
+/** The message for a token in EMISSIONS_TRACKER_TOKEN that has a character above U+00FF. It does not show the token. */
+export const ENV_TOKEN_WIDE = "EMISSIONS_TRACKER_TOKEN has a character above U+00FF (for example € or an emoji), so it was not sent. A request header can hold only Latin-1 characters. Set it to the right token.";
 
 /** Codes of failed requests that Node gives, which a message can show. Any other code is not shown, because a custom fetch could put any text there. */
 const REQUEST_CODES = new Set(["ECONNREFUSED", "ECONNRESET", "ENOTFOUND", "ETIMEDOUT", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "EPIPE", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT", "UND_ERR_SOCKET", "UND_ERR_INVALID_ARG", "CERT_HAS_EXPIRED", "DEPTH_ZERO_SELF_SIGNED_CERT", "SELF_SIGNED_CERT_IN_CHAIN", "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "ERR_TLS_CERT_ALTNAME_INVALID"]);
@@ -173,12 +177,13 @@ export function requestErrorCode(err) {
  * `setup` saved, compared by origin and path, so a project file that names another address cannot
  * make this machine send the token there. `withheld` is true when a saved token exists and the
  * destination differs; `saved` is the saved endpoint (null when there is none).
- * It throws when the token that would be sent has a control character. The message does not show the token.
+ * It throws when the token that would be sent has a control character or a character above U+00FF. The message does not show the token.
  */
 export function tokenFor(dest, machine, env = process.env) {
   if (env.EMISSIONS_TRACKER_TOKEN) {
-    const { token, hasControl } = cleanToken(env.EMISSIONS_TRACKER_TOKEN);
+    const { token, hasControl, hasWide } = cleanToken(env.EMISSIONS_TRACKER_TOKEN);
     if (hasControl) throw new Error(ENV_TOKEN_BAD);
+    if (hasWide) throw new Error(ENV_TOKEN_WIDE);
     return { token, withheld: false, saved: null };
   }
   if (!machine.token) return { token: null, withheld: false, saved: null };
@@ -194,8 +199,9 @@ export function tokenFor(dest, machine, env = process.env) {
   }
   if (same) {
     // This check is outside the try block above, which would turn the error into "withheld".
-    const { token, hasControl } = cleanToken(machine.token);
+    const { token, hasControl, hasWide } = cleanToken(machine.token);
     if (hasControl) throw new Error(`The token in ${machineConfigFile(env)} has a line break or another control character, so it was not sent. Run \`emissions-tracker setup\` again with the right token.`);
+    if (hasWide) throw new Error(`The token in ${machineConfigFile(env)} has a character above U+00FF (for example € or an emoji), so it was not sent. A request header can hold only Latin-1 characters. Run \`emissions-tracker setup\` again with the right token.`);
     return { token, withheld: false, saved };
   }
   return { token: null, withheld: true, saved };

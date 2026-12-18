@@ -81,7 +81,7 @@ export function gather(opts: { match: RegExp; since?: number; tools?: string[] |
   report: Record<string, { files: number; records: number; shortfalls?: number }>;
 }>;
 export function writeRecords(found: Map<string, Call>, opts: { dir: string; label: string }): Promise<{ added: number; file: string; written: boolean }>;
-export function pushCalls(found: Map<string, Call>, opts: { url: string; token: string; stateFile: string; batchSize?: number; fetchImpl?: typeof fetch }): Promise<{ pushed: number; rejected: number }>;
+export function pushCalls(found: Map<string, Call>, opts: { url: string; token: string; stateFile: string; batchSize?: number; fetchImpl?: typeof fetch; signal?: AbortSignal }): Promise<{ pushed: number; rejected: number }>;
 export function runStatusline(opts?: { input?: string; env?: Record<string, string | undefined>; stdout?: { write(s: string): unknown } }): void;
 
 export interface Leg { date: string; from?: string; to?: string; distance_km?: number; cabin?: string; [k: string]: unknown }

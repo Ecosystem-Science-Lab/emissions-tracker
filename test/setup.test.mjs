@@ -231,6 +231,26 @@ test("setup: in a terminal the token prompt shows no typed characters, and the t
   assert.equal(config.token, "SECRET-toen"); // backspace still edits the hidden line
 });
 
+test("setup: U+2028 at the hidden token prompt never shows the token; setup saves the text before it or refuses the token", { timeout: 10000 }, async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-tty-"));
+  const t = terminal("http://127.0.0.1:9/x\r", "tok-SECRET\u2028rest-SECRET\r");
+  // Some Node versions end the line at U+2028 (24 and 26 in our runs). Others keep it in the line (20 and 22), and setup then refuses the token.
+  const error = await runInTerminal(home, t).then(() => null, (e) => e);
+  assert.doesNotMatch(t.shown(), /SECRET/);
+  assert.equal(t.modes.at(-1), false);
+  const config = await readFile(join(home, ".emissions-tracker", "config.json"), "utf8").catch(() => null);
+  if (error) {
+    // U+2028 is white space too, so the white-space rule can speak first.
+    assert.match(error.message, /^Give a token that has no (character above U\+00FF|spaces, line breaks or other control characters)/);
+    assert.doesNotMatch(error.message, /SECRET/);
+    assert.equal(config, null);
+  } else {
+    assert.equal(JSON.parse(config).token, "tok-SECRET");
+  }
+  const settings = await readFile(join(home, ".claude", "settings.json"), "utf8").catch(() => "");
+  assert.ok(!`${config}${settings}`.includes("rest-SECRET"));
+});
+
 // Ctrl-D closes the reader only on an empty line, so the second case erases what it typed first (Ctrl-A, Ctrl-K).
 for (const [name, key] of [["Ctrl-C", "SECRET-part\x03"], ["Ctrl-D", "SECRET-part\x01\x0b\x04"]]) {
   test(`setup: ${name} at the hidden token prompt stops setup, shows nothing typed, writes no token, and the terminal leaves raw mode`, { timeout: 10000 }, async () => {
