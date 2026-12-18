@@ -392,7 +392,7 @@ const AGENT_SETTINGS = {
     setUp(settings, file, { urls, token, force }) {
       const { settings: next, conflicts } = mergeSettings(settings, telemetryEnv(urls.logs, token));
       if (conflicts.length && !force) return skipConflict(file, conflicts);
-      const note = [conflicts.includes(HEADERS) ? `the earlier value of ${HEADERS} is not in the backup copy` : "", hiddenNote(settings.env?.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT)].filter(Boolean).join("; ") || undefined;
+      const note = [conflicts.includes(HEADERS) ? `the earlier value of ${HEADERS} is not in the backup copy` : "", hiddenNote(settings.env?.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT")].filter(Boolean).join("; ") || undefined;
       return { next, note, done: `telemetry set in ${file}` };
     },
     remove(settings, { urls, verbatim }) {
@@ -442,7 +442,7 @@ const AGENT_SETTINGS = {
       const { settings: next, conflicts } = mergeGemini(settings, geminiTelemetry(urls.base, token));
       if (conflicts.length && !force) return skipConflict(file, conflicts);
       const headerNote = settings.telemetry?.otlpHeaders && !sameAddress(settings.telemetry.otlpEndpoint, urls.base) ? "the earlier value of telemetry.otlpHeaders is not in the backup copy" : "";
-      const note = [headerNote, hiddenNote(settings.telemetry?.otlpEndpoint)].filter(Boolean).join("; ") || undefined;
+      const note = [headerNote, hiddenNote(settings.telemetry?.otlpEndpoint, "telemetry.otlpEndpoint")].filter(Boolean).join("; ") || undefined;
       return { next, note, done: `telemetry set in ${file}` };
     },
     remove(settings, { urls, verbatim }) {
@@ -481,10 +481,14 @@ function hideAddress(holder, key) {
   if (parts.userInfo || parts.cut) holder[key] = parts.text ?? "<removed>";
 }
 
-/** The note for the log when setup replaces an address that the backup copy shows in a shortened form, or "". */
-const hiddenNote = (value) => {
+/** The note for the log when setup replaces an address that the backup copy does not show in full, or "". `name` is the setting. */
+const hiddenNote = (value, name) => {
+  if (value === undefined) return "";
+  const whole = `the earlier value of ${name} is not in the backup copy`;
+  if (typeof value !== "string") return whole;
   const parts = addressParts(value);
-  return parts.userInfo || parts.cut ? "the user name, password, query and fragment of the earlier address are not in the backup copy" : "";
+  if (!parts.userInfo && !parts.cut) return "";
+  return parts.text === null ? whole : "the user name, password, query and fragment of the earlier address are not in the backup copy";
 };
 
 /** The settings of an agent as a backup writes them: the token is replaced, whatever address the file names. */
@@ -516,8 +520,8 @@ async function setUp(entry, file, ctx, log) {
   const { settings, existed } = await entry.format.read(file);
   const r = entry.setUp(settings, file, ctx);
   if (r.skip) return { message: `skipped: ${r.skip}`, skipped: true, conflict: r.conflict };
-  if (r.note) log(`  ${r.note}`);
   await writeText(file, entry.format.text(r.next), { log, existed, secret: Boolean(entry.hideToken), backupText: backupText(entry, settings) });
+  if (r.note) log(`  ${r.note}`);
   return { message: r.done };
 }
 
@@ -537,7 +541,7 @@ async function takeDown(entry, file, ctx, log, tool) {
     const head = `left alone: ${file} sends telemetry to ${shown.text ?? "an address that this message does not show"}, and no collector address is saved.`;
     if (shown.cut) return { message: `${head} This message does not show the user name, password, query or fragment of that address. emissions-tracker never writes an address with a query or fragment.` };
     // A command would put the password in the shell history, so no command is given.
-    if (shown.userInfo) return { message: `${head} The address has a user name or password, so it is not shown. To remove it, edit the telemetry settings in that file (docs/agents.md).` };
+    if (shown.userInfo) return { message: `${head} This message does not show the user name or password of that address. To remove it, edit the telemetry settings in that file (docs/agents.md).` };
     if (shown.text === null) return { message: `${head} To remove it, edit the telemetry settings in that file (docs/agents.md).` };
     return { message: `${head} Run setup --remove --endpoint ${shellQuote(entry.endpointFor?.(shown.text) ?? shown.text)} --tools ${tool} to remove it` };
   }
