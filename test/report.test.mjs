@@ -305,6 +305,45 @@ test("command line: an ai-use source with another key still gives the unmatched-
   assert.match(await readFile(join(dir, "r.html"), "utf8"), /<h2>AI Use<\/h2>/);
 });
 
+test("command line: two or more ai-use sources each give their own AI use line and page paragraph, by label", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-two-ai-"));
+  const row = (id) => JSON.stringify({ id, request_id: id, ts: "2026-03-01T10:00:00.000Z", model: "claude-opus-5-5", input: 1000, cache_write: 0, cache_read: 0, output: 500, tool: "claude-code", source: "claude-code" });
+  const put = async (sub, ids) => {
+    await mkdir(join(dir, sub, "requests"), { recursive: true });
+    await writeFile(join(dir, sub, "requests", "a.jsonl"), ids.map(row).join("\n") + "\n");
+  };
+  await put("lab", ["l1"]);
+  await put("home", ["h1", "h2"]);
+  await put("cloud", ["c1", "c2", "c3"]);
+  await put("blank", ["b1"]);
+  // A source of the user's whose key is an inherited property name and which has requests and no emissions.
+  await writeFile(join(dir, "ai-like.mjs"), 'export default { name: "ai-like", async load() { return [{ key: "constructor", label: "Mine", months: {}, info: { model_requests: 2, tokens: 10, kwh: { low: 0, central: 0, high: 0 } } }]; } };\n');
+  // ai_home and ai_cloud have no label, so both have the default label "AI use" and each line adds its key.
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [
+    { module: "ai-use", dir: "lab", key: "ai_lab", label: "Lab AI use" },
+    { module: "ai-use", dir: "home", key: "ai_home" },
+    { module: "ai-use", dir: "cloud", key: "ai_cloud" },
+    { module: "ai-use", dir: "blank", key: "ai_blank", label: "" },
+    { module: "./ai-like.mjs" },
+  ] }));
+  const args = ["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13"];
+  const { out } = await cli(args, ctx);
+  assert.ok(out.includes("Lab AI use: 1 model request, 1,500 tokens."), out.join("\n"));
+  assert.ok(out.includes("AI use (ai_home): 2 model requests, 3,000 tokens."), out.join("\n"));
+  assert.ok(out.includes("AI use (ai_cloud): 3 model requests, 4,500 tokens."), out.join("\n"));
+  assert.ok(out.includes("ai_blank: 1 model request, 1,500 tokens."), out.join("\n"));
+  assert.ok(out.includes("constructor: 2 model requests, 10 tokens."), out.join("\n"));
+  assert.ok(!out.some((l) => l.includes("native code")), out.join("\n"));
+  await cli([...args, "--html", join(dir, "r.html")], ctx);
+  const html = await readFile(join(dir, "r.html"), "utf8");
+  assert.ok(html.includes("<p>ai_blank was 1 model request"));
+  assert.equal(html.split("<h2>AI Use</h2>").length - 1, 1);
+  assert.match(html, /<p>Lab AI use was 1 model request, 1,500 tokens and .*Of the emissions from Lab AI use, /);
+  assert.match(html, /<p>AI use \(ai_home\) was 2 model requests, 3,000 tokens and .*Of the emissions from AI use \(ai_home\), /);
+  assert.match(html, /<p>AI use \(ai_cloud\) was 3 model requests, 4,500 tokens and /);
+  assert.equal(html.split("No AI company publishes").length - 1, 1);
+});
+
 test("command line: a request with no valid time is left out of every AI figure and counted", async () => {
   // One request of 1,000,000 output tokens on claude-opus-5-5 (frontier): 1,000,000 / 1.339 = 746,826 effective tokens, so 0.746826 million.
   // Electricity 0.746826 x 0.87767 x 0.4832 = 0.31672 kg. Hardware x 0.0128425 = 0.009591. Construction x 0.00560246 = 0.004184.
