@@ -44,7 +44,7 @@ Recording AI use on a machine
                 --dir <path>      AI use directory (default: dir of the first ai-use source)
                                   report reads only the folders of its ai-use sources
   push        Read the agents' local files and send new model requests to the collector.
-                --send-timeout <seconds>   stop the send when no answer comes in this time (default 60, at most 80)
+                --send-timeout <seconds>   stop when the whole send takes longer than this; the next push continues from the last answered batch (default 60, at most 80)
   setup       Set up Claude Code, Gemini CLI, Codex and Antigravity to send AI use to a collector.
                 --endpoint <url>  collector's base URL
                 --token <token>   collector token (or EMISSIONS_TRACKER_TOKEN, or a prompt)
@@ -65,7 +65,7 @@ Recording AI use on a machine
                 folder of the first ai-use source. With no such folder it writes nothing
                 and prints why. Does nothing outside a cloud session unless given --always.
                 Never fails the hook.
-                --send-timeout <seconds>   stop a send that has no answer after this time
+                --send-timeout <seconds>   stop when the whole send takes longer than this
                                   and write the file instead (default 60, at most 80)
   statusline  Used by Antigravity as its status line command.
 
