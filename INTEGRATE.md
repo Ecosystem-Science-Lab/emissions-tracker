@@ -58,8 +58,6 @@ In a JavaScript project, add the package as a dependency:
 npm install github:Ecosystem-Science-Lab/emissions-tracker
 ```
 
-The package is not on the npm registry, so always install it from GitHub as shown.
-
 Each person who records AI use also needs the command installed globally, because Codex and Antigravity run it after every turn from a fixed path. Give the person this command, or run it on this machine if the person agrees:
 
 ```bash

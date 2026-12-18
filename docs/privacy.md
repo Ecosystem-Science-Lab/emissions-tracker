@@ -2,6 +2,8 @@
 
 ## On Each Machine
 
+`estimate` reads local session files for all projects unless you use `--match`. Those files can include prompts, responses and code. The command prints aggregate figures and sends no data. It loads no project modules, reads no collector settings and writes no files. If you run it with `npx`, npm can download and cache the package.
+
 `collect`, `push` and `statusline` read the agents' session files, which contain prompts, responses and file contents. They take from them only the time, model, tool, session ID, request ID and token counts of each model request, for projects whose path matches the machine's `match` pattern. The working directory is used to apply the pattern and is not written to the AI use file or sent. The Antigravity status line writes each response's project folder path to `antigravity.jsonl` in the machine folder, so that `collect` can apply each project's pattern. That path is not written to the AI use file or sent.
 
 ## Sent to the Collector
