@@ -22,11 +22,19 @@ import { startServer } from "../src/collector/node-server.mjs";
 import { DEFAULT_SOURCES } from "../src/sources/defaults.mjs";
 import { BUILTIN_SOURCES, checkOptions, resolverFor } from "../src/sources/index.mjs";
 import { aiUseDir, unplacedModelsNote } from "../src/sources/ai-use.mjs";
+import { dayOf } from "../src/util/dates.mjs";
 import { readJsonlDir, readTextIfExists } from "../src/util/files.mjs";
 
 const HELP = `emissions-tracker: record AI use and travel, and report the emissions.
 
 Usage: emissions-tracker <command> [options]
+
+Quick estimate
+  estimate    Estimate AI emissions from local requests in the last 7 days.
+              Reads all projects by default. Saves and sends nothing.
+                --days <n>        use the last n days
+                --match <regex>   limit to matching project folders
+                --tools <list>    some of ${TOOLS.join(",")}
 
 Recording AI use on a machine
   collect     Read the agents' local files and add the model requests to an AI use file.
@@ -49,8 +57,10 @@ Recording AI use on a machine
   hook        Record this cloud session's AI use; run by the Stop hook that tag --cloud adds.
                 Sends to the collector when one is set (--endpoint, EMISSIONS_TRACKER_ENDPOINT,
                 or "collector": { "endpoint" } in emissions-tracker.json), otherwise or on
-                failure writes <dir>/requests/cloud-<session>.jsonl. Does nothing outside
-                a cloud session unless given --always. Never fails the hook.
+                failure writes <dir>/requests/cloud-<session>.jsonl, where <dir> is the
+                folder of the first ai-use source. With no such folder it writes nothing
+                and prints why. Does nothing outside a cloud session unless given --always.
+                Never fails the hook.
                 --send-timeout <seconds>   stop a send that has no answer after this time
                                   and write the file instead (default 60, at most 80)
   statusline  Used by Antigravity as its status line command.
@@ -76,7 +86,7 @@ Collecting and reporting
                 --live <dir>      also read a collector store directory
                 --today <date>    count entries up to this date (YYYY-MM-DD)
 
-  Every command accepts --config <file> (default: emissions-tracker.json in this directory).
+  Commands other than estimate accept --config <file> (default: emissions-tracker.json in this directory).
   Docs: https://github.com/Ecosystem-Science-Lab/emissions-tracker
 `;
 
@@ -129,6 +139,46 @@ function printTotals(summary, say) {
   for (const line of noteLines([unplacedModelsNote(summary)].filter(Boolean))) say(line);
 }
 
+/** A one-time estimate. Never load settings or project modules from the current directory. */
+async function estimate(opts, say, io) {
+  for (const key of Object.keys(opts)) {
+    if (!["days", "match", "tools"].includes(key)) throw new Error(`estimate does not accept --${key}. Use --days, --match or --tools.`);
+  }
+  const days = Number(opts.days ?? 7);
+  if (opts.days === true || !Number.isSafeInteger(days) || days <= 0) throw new Error("Give --days a positive whole number.");
+  const tools = toolsOf(opts);
+  if (tools?.some((t) => !TOOLS.includes(t))) throw new Error(`Choose --tools from ${TOOLS.join(", ")}.`);
+  const match = opts.match === undefined ? /.*/ : matchOf(opts, {}, {});
+  const now = Date.now();
+  const since = now - days * 86_400_000;
+  const { found } = await gather({ match, tools, since, env: io.env });
+  // A recently changed file can span many days. A Claude session total can also include
+  // requests from before the window, so only count individually dated requests.
+  const calls = dedupeCalls(found.values()).filter((c) => {
+    if (c.unlogged || !dayOf(c.ts)) return false;
+    const time = Date.parse(c.ts);
+    return time >= since && time <= now;
+  });
+
+  say(`AI use on this computer in the last ${count(days, "day", "days")}`);
+  if (!calls.length) {
+    say("No matching model requests were found. Check that your coding agent saves local usage records or try a longer period with --days.");
+    return;
+  }
+  const summary = summarize(calls, await loadAiFactors());
+  const requests = (row) => count(row.calls, "model request", "model requests");
+  const format = (v) => formatNumber(v, "kwh");
+  const range = (r, unit) => `${format(r.central)} ${unit} (${format(r.low)} to ${format(r.high)})`;
+  say(`Estimated emissions: ${range(summary.total.kg_co2e, "kg CO2e")}`);
+  say(`Estimated data center electricity: ${range(summary.total.kwh, "kWh")}`);
+  say(`${requests(summary.total)}, ${count(summary.total.tokens, "token", "tokens")}`);
+  for (const [tool, row] of Object.entries(summary.by_tool)) {
+    say(`  ${tool}: ${requests(row)}, ${format(row.kg_co2e.central)} kg CO2e`);
+  }
+  say("Estimates use local token counts, model classes and the world average electricity mix.");
+  if (summary.unplaced_models.length) say("The estimate uses the frontier class for models it could not identify.");
+}
+
 async function collect(opts, say, io) {
   const { machine, project } = await context(opts, io);
   aiOptions(project);
@@ -144,6 +194,12 @@ function aiOptions(project) {
   checkOptions(BUILTIN_SOURCES["ai-use"], ai, "ai-use");
   return ai;
 }
+
+/**
+ * The settings with a collector store added to the ai-use sources. With no ai-use source, the added one reads only
+ * the store (dir false), so the report reads no AI use folder that the settings do not name.
+ */
+const withLiveStore = (project, store) => withSourceOptions(project, "ai-use", sourceOptions(project, "ai-use") ? { liveStore: store } : { dir: false, liveStore: store });
 
 /** A line for `collect` when no ai-use source of the settings reads `dir`, or null. */
 function unreadNote(project, dir) {
@@ -164,12 +220,12 @@ function unreadNote(project, dir) {
 
 /**
  * The folder that `collect` writes to when --dir is not given: the folder of the first ai-use source, the one whose
- * options `collect` checks. With no ai-use source in the settings it is the default folder (unreadNote warns).
+ * options `collect` checks. With no ai-use source in the settings, `report` reads no AI use folder, so collect stops.
  */
 function collectDir(project) {
   const resolve = resolverFor(project);
   const spec = (project.sources ?? DEFAULT_SOURCES).find((s) => (typeof s === "string" ? s : s?.module) === "ai-use");
-  if (!spec) return resolve("data/ai-use");
+  if (!spec) throw new Error(`${project.file} lists no "ai-use" source, so \`report\` reads no AI use files and collect has no folder to write to. Add { "module": "ai-use" } to "sources", or give --dir <path>.`);
   const where = project.sources ? project.file : "the default sources";
   const options = typeof spec === "string" ? {} : spec;
   let dir;
@@ -386,7 +442,7 @@ async function serve(opts, say, io) {
   if (!token) throw new Error("Set EMISSIONS_TRACKER_TOKEN (for example: openssl rand -hex 32).");
   if (!storeDir || storeDir === true) throw new Error("Give --store <dir>.");
   if (!projectTag || projectTag === true) throw new Error('Give --project <name>, or --project "*" to keep every session.');
-  const report = opts.report ? withSourceOptions(await loadProjectConfig({ file: opts.config, cwd: io.cwd }), "ai-use", { liveStore: resolve(io.cwd, String(storeDir)) }) : null;
+  const report = opts.report ? withLiveStore(await loadProjectConfig({ file: opts.config, cwd: io.cwd }), resolve(io.cwd, String(storeDir))) : null;
   // Build the report once before the server starts, so a wrong settings file stops the command here and not at the first request.
   if (report) await buildReport(report);
   startServer({
@@ -407,7 +463,7 @@ async function report(opts, say, io) {
   const tell = toStdout ? (s) => io.err.write(`${s}\n`) : say;
   // The report reads only the project settings, so damaged machine settings do not stop it.
   let project = await loadProjectConfig({ file: opts.config, cwd: io.cwd });
-  if (opts.live) project = withSourceOptions(project, "ai-use", { liveStore: resolve(io.cwd, String(opts.live)) });
+  if (opts.live) project = withLiveStore(project, resolve(io.cwd, String(opts.live)));
   if (!project.file) {
     tell(`No emissions-tracker.json found in ${project.baseDir}. Using the default paths data/ai-use, data/travel.json and data/other.json in that folder.`);
   }
@@ -447,6 +503,8 @@ export async function main(argv, io = {}) {
   const opts = parseArgs(rest);
   const quiet = opts.quiet ? () => {} : say;
   switch (command) {
+    case "estimate":
+      return opts.help ? say(HELP) : estimate(opts, say, io);
     case "collect":
       return collect(opts, quiet, io);
     case "push":

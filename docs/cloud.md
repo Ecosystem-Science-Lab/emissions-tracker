@@ -26,7 +26,7 @@ The hook counts the folders matched by `match` in `emissions-tracker.json`. With
 
 ## Where the Hook Records
 
-**Without a collector**, the hook writes the session's calls to `<dir>/requests/cloud-<session>.jsonl` in the repository, where `<dir>` is set on the `ai-use` source (default `data/ai-use`). If the first `ai-use` source reads no folder (for example, `dir` is false), the hook writes no file and prints a line that says so. The agent must commit that file during the session, so add a line to the repository's agent instructions:
+**Without a collector**, the hook writes the session's calls to `<dir>/requests/cloud-<session>.jsonl` in the repository, where `<dir>` is set on the `ai-use` source (default `data/ai-use`). If the settings list no `ai-use` source, or the first `ai-use` source reads no folder (for example, `dir` is false), the hook writes no file and prints a line that says so. The agent must commit that file during the session, so add a line to the repository's agent instructions:
 
 ```markdown
 - In a cloud session, commit and push the files in data/ai-use/requests/ before the session ends.
@@ -50,7 +50,7 @@ The hook runs after the agent's last reply of a turn, so the hook writes the cou
 
 If the cloud environment limits network access, its allowed hosts must include the collector's host. On Claude Code on the web, saving a network secret for a host also allows that host.
 
-When a send fails (no token, a wrong token, or the collector is down), the hook writes the AI use file instead, so the calls are kept either way. If the first ai-use source reads no folder (for example, `dir` is false), the hook writes no file after a failed send. It prints a line that says so, and the calls are kept only in the collector, if a later send in the same session succeeds. A send that has no answer after 60 seconds also counts as failed, and so does a send still running 80 seconds after the hook started. The hook then still has time to write the file before Claude Code stops it at 120 seconds. `--send-timeout <seconds>` changes the 60 (at most 80). The report counts a request once even when it is in both that file and the collector's store.
+When a send fails (no token, a wrong token, or the collector is down), the hook writes the AI use file instead. If the settings list no ai-use source, or the first ai-use source reads no folder (for example, `dir` is false), the hook writes no file after a failed send. It prints a line that says so, and the calls are kept only in the collector, if a later send in the same session succeeds. A send that has no answer after 60 seconds also counts as failed, and so does a send still running 80 seconds after the hook started. The hook then still has time to write the file before Claude Code stops it at 120 seconds. `--send-timeout <seconds>` changes the 60 (at most 80). The report counts a request once even when it is in both that file and the collector's store.
 
 ## Telemetry in Cloud Sessions
 
