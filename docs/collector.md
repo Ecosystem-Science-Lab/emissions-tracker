@@ -59,7 +59,7 @@ export EMISSIONS_TRACKER_TOKEN="$(openssl rand -hex 32)"
 emissions-tracker serve --store /var/lib/emissions-tracker --project my-project --port 4318
 ```
 
-`serve` removes spaces and line breaks around the token, and refuses a token that still has a line break, a tab or another control character. It listens on 127.0.0.1 by default. Put it behind a proxy with TLS: agents send the token in a header, so never expose the collector over plain HTTP. [examples/deploy/](../examples/deploy/) has a systemd unit, an nginx block, and `setup-server.sh`, which installs both, creates the token and checks that the collector answers within 15 seconds.
+`serve` removes spaces and line breaks around the token, and refuses a token that still has a line break, a tab or another control character. It listens on 127.0.0.1 by default. Put it behind a proxy with TLS: agents send the token in a header, so never expose the collector over plain HTTP. [examples/deploy/](../examples/deploy/) has a systemd unit, an nginx block, and `setup-server.sh`, which installs both, creates the token and checks that the collector answers. Each check request has a time limit of 15 seconds.
 
 With `--report` and a project settings file in the working directory, it also serves `GET /report` (HTML) and `GET /report.json` (the public figures) from the store and the data files.
 
