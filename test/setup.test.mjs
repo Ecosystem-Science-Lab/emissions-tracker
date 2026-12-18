@@ -1140,8 +1140,8 @@ test("setup --remove --endpoint with another address keeps the token while agent
   assert.match(r.out, /claude: nothing to remove/);
   assert.match(r.out, /gemini: nothing to remove/);
   assert.ok(r.out.includes("was not changed, because a Claude Code or Gemini CLI settings file can still send telemetry to a collector address saved there."), r.out);
-  assert.ok(r.out.includes(`${h.claude} still sends telemetry to a saved collector address. Run setup --remove with no --endpoint to remove those settings.`), r.out);
-  assert.ok(r.out.includes(`${geminiOf(h)} still sends telemetry to a saved collector address. Run setup --remove with no --endpoint`), r.out);
+  assert.ok(r.out.includes(`${h.claude} still names a saved collector address. Run setup --remove with no --endpoint to remove those settings.`), r.out);
+  assert.ok(r.out.includes(`${geminiOf(h)} still names a saved collector address. Run setup --remove with no --endpoint`), r.out);
   assert.ok(!r.out.includes("token removed"), r.out);
   assert.ok(!r.out.includes("tokA"), r.out);
   assert.equal(await readFile(configOf(h), "utf8"), before, "config.json changed");
@@ -1211,7 +1211,7 @@ test("setup --remove in another CLAUDE_CONFIG_DIR keeps the token while the reco
   const r = await runSetupWith("unused", ["--remove"], { ...h.env, CLAUDE_CONFIG_DIR: other });
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /claude: nothing to remove/);
-  assert.ok(r.out.includes(`${h.claude} still sends telemetry to a saved collector address. It is outside the settings folders of this run. Run setup --remove with CLAUDE_CONFIG_DIR set to ${h.env.CLAUDE_CONFIG_DIR} to remove those settings.`), r.out);
+  assert.ok(r.out.includes(`${h.claude} still names a saved collector address. It is outside the settings folders of this run. Run setup --remove with CLAUDE_CONFIG_DIR set to ${h.env.CLAUDE_CONFIG_DIR} to remove those settings.`), r.out);
   assert.ok(!r.out.includes("token removed") && !r.out.includes("tokA"), r.out);
   assert.equal(await readFile(configOf(h), "utf8"), before, "config.json changed");
   const back = await runSetupWith("unused", ["--remove"], h.env);

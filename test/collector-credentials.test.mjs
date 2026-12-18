@@ -115,6 +115,32 @@ test("setup --remove with no saved address: the Gemini CLI message names the add
   }
 });
 
+test("setup --remove with no saved address: an address that no --endpoint value can remove gets edit advice, and a blank address is nothing to remove", async () => {
+  const h = await home();
+  await writeFile(h.claude, JSON.stringify({ env: { OTEL_LOGS_EXPORTER: "otlp", OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: "https://other.example/ingest" } }));
+  const r = await run(["setup", "--remove", "--tools", "claude"], h.env);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /names the telemetry address https:\/\/other\.example\/ingest, and no collector address is saved\. To remove it, edit the telemetry settings in that file/);
+  assert.ok(!r.out.includes("--endpoint"), r.out);
+  await writeFile(h.gemini, JSON.stringify({ telemetry: { enabled: true, otlpEndpoint: "   " } }));
+  const blank = await run(["setup", "--remove", "--tools", "gemini"], h.env);
+  assert.equal(blank.code, 0, blank.out);
+  assert.match(blank.out, /gemini: nothing to remove/);
+  assert.ok(!blank.out.includes("names the telemetry address"), blank.out);
+});
+
+test("setup --remove with only a saved address that has a query: the messages do not say that no address is saved and that the file sends telemetry", async () => {
+  const h = await home();
+  await mkdir(h.env.EMISSIONS_TRACKER_HOME, { recursive: true });
+  await writeFile(h.config, JSON.stringify({ removed_endpoint: "https://other.example/g?k=1" }));
+  await writeFile(h.gemini, JSON.stringify({ telemetry: { enabled: false, otlpEndpoint: "https://other.example/g?k=1" } }));
+  const r = await run(["setup", "--remove"], h.env);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /gemini: nothing to remove/);
+  assert.match(r.out, /still names a saved collector address that has a query or fragment/);
+  assert.ok(!r.out.includes("no collector address is saved") && !r.out.includes("sends telemetry"), r.out);
+});
+
 test("setup: an address with a user name or password is refused, and nothing is sent or written", async () => {
   const h = await home();
   const seen = [];
