@@ -285,7 +285,7 @@ export async function checkEndpoint(logsUrl, token, fetchImpl = globalThis.fetch
       redirect: "manual", // a redirect would send the token again, to another path
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body: '{"resourceLogs":[]}',
-      signal: AbortSignal.timeout(seconds * 1000),
+      signal: AbortSignal.timeout(Math.floor(seconds * 1000)),
     });
     return res.status;
   } catch (err) {
@@ -314,7 +314,7 @@ export async function checkCallsEndpoint(callsUrl, token, fetchImpl = globalThis
       redirect: "manual", // a redirect would send the token again, to another path
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body: '{"calls":[]}',
-      signal: AbortSignal.timeout(seconds * 1000),
+      signal: AbortSignal.timeout(Math.floor(seconds * 1000)),
     });
   } catch (err) {
     return { reason: noCallsAnswer(err, seconds) };

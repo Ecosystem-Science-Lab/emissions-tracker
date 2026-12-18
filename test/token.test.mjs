@@ -229,7 +229,7 @@ test("white space around a token is removed and the token works", async () => {
   }
 });
 
-const WIDE = { euro: "€", emoji: "😀", "U+0100": "Ā" };
+const WIDE = { euro: "€", emoji: "😀", "U+0100": "Ā", "U+2028": "\u2028" };
 const wide = (c) => `tok-SECRET${c}x`;
 const WIDE_ENV = "EMISSIONS_TRACKER_TOKEN has a character above U+00FF (for example € or an emoji), so it was not sent. A request header can hold only Latin-1 characters. Set it to the right token.";
 const WIDE_SAVED = (file) => `The token in ${file} has a character above U+00FF (for example € or an emoji), so it was not sent. A request header can hold only Latin-1 characters. Run \`emissions-tracker setup\` again with the right token.`;
@@ -288,10 +288,12 @@ test("a token with a character above U+00FF is refused by every reader without s
         ["prompt, no check", ["--no-check"], {}, `${wide(ch)}\n`],
       ];
       for (const [how, extra, extraEnv, input] of cases) {
+        if (name === "U+2028" && input !== null) continue; // the prompt cases are in setup.test.mjs
         h = await home();
         r = await run(["setup", "--endpoint", c.base, "--match", "x", ...extra], { ...h.env, ...extraEnv }, input ?? "");
         assert.equal(r.code, 1, `setup ${how} ${label}: ${r.out}${r.err}`);
-        assert.equal(r.err, `${WIDE_SETUP}\n`, `setup ${how} ${label}`);
+        // U+2028 is also white space, so setup names its white space rule first.
+        assert.equal(r.err, `${name === "U+2028" ? SETUP_MSG : WIDE_SETUP}\n`, `setup ${how} ${label}`);
         noToken(r, `setup ${how} ${label}`);
         assert.equal(await exists(h.config), false, `setup ${how} ${label}: config.json written`);
         assert.equal(await exists(join(h.env.CLAUDE_CONFIG_DIR, "settings.json")), false, `setup ${how} ${label}: settings.json written`);
@@ -318,6 +320,7 @@ test("a token with a character above U+00FF is refused by every reader without s
     const h = await home();
     const r = await run(["push", "--endpoint", c.base, "--match", "my-project"], { ...h.env, CLAUDE_CONFIG_DIR: aiFixtures, EMISSIONS_TRACKER_TOKEN: "tok-SECRET\u00ffx" });
     assert.equal(r.code, 0, `${r.out}${r.err}`);
+    noToken(r, "U+00FF");
     assert.equal(c.seen.length, 1);
     assert.equal(c.seen[0].auth, `Bearer ${Buffer.from("tok-SECRET\u00ffx", "latin1").toString("latin1")}`);
   } finally {
@@ -344,15 +347,15 @@ async function silent({ logs = false, partial = false } = {}) {
 }
 
 test("push stops after --send-timeout when the collector never answers, and says so", { timeout: 30_000 }, async () => {
-  for (const opts of [{}, { partial: true }]) {
+  for (const [opts, secs] of [[{}, "1"], [{ partial: true }, "1.001"]]) {
     const s = await silent(opts);
     try {
       const h = await home();
       const started = Date.now();
-      const r = await run(["push", "--endpoint", s.base, "--match", "my-project", "--send-timeout", "1"], { ...h.env, CLAUDE_CONFIG_DIR: aiFixtures, EMISSIONS_TRACKER_TOKEN: "tok-SECRETok" }, null, 10_000);
+      const r = await run(["push", "--endpoint", s.base, "--match", "my-project", "--send-timeout", secs], { ...h.env, CLAUDE_CONFIG_DIR: aiFixtures, EMISSIONS_TRACKER_TOKEN: "tok-SECRETok" }, null, 10_000);
       assert.equal(r.code, 1, `${JSON.stringify(opts)}: ${r.out}${r.err}`);
       assert.ok(Date.now() - started < 8000, "push waited too long");
-      assert.equal(r.err, `No answer from ${s.base}/v1/calls in time. 0 records were sent before this. The send stopped after 1 s. Run push again when the collector answers, or give a longer --send-timeout.\n`);
+      assert.equal(r.err, `No answer from ${s.base}/v1/calls in time. 0 records were sent before this. The send stopped after ${secs} s. Run push again when the collector answers, or give a longer --send-timeout.\n`);
       noToken(r, "push timeout");
     } finally {
       await s.close();
@@ -365,6 +368,8 @@ test("push stops after --send-timeout when the collector never answers, and says
       const r = await run(["push", "--endpoint", c.base, "--match", "my-project", "--send-timeout", value], { ...h.env, CLAUDE_CONFIG_DIR: aiFixtures, EMISSIONS_TRACKER_TOKEN: "tok-SECRETok" });
       assert.equal(r.code, 1, `--send-timeout ${value}`);
       assert.equal(r.err, `${SEND_MSG}\n`);
+      assert.equal(r.out, "", `--send-timeout ${value}`);
+      noToken(r, `--send-timeout ${value}`);
     }
     assert.deepEqual(c.seen, [], "the collector got no request");
   } finally {
@@ -377,28 +382,30 @@ test("setup stops each check after --send-timeout and changes nothing", { timeou
   try {
     const h = await home();
     const started = Date.now();
-    const r = await run(["setup", "--endpoint", s.base, "--match", "x", "--tools", "claude", "--token", "tok-SECRETok", "--send-timeout", "1"], h.env, "", 10_000);
+    const r = await run(["setup", "--endpoint", s.base, "--match", "x", "--tools", "claude", "--token", "tok-SECRETok", "--send-timeout", "1.001"], h.env, "", 10_000);
     assert.equal(r.code, 1, `${r.out}${r.err}`);
     assert.ok(Date.now() - started < 8000, "setup waited too long");
-    assert.equal(r.err, `${s.base}/v1/logs gave no answer in 1 s. Nothing was changed.\n`);
+    assert.equal(r.err, `${s.base}/v1/logs gave no answer in 1.001 s. Nothing was changed.\n`);
     noToken(r, "setup timeout");
     assert.equal(await exists(h.config), false, "config.json written");
     assert.equal(await exists(join(h.env.CLAUDE_CONFIG_DIR, "settings.json")), false, "settings.json written");
   } finally {
     await s.close();
   }
-  s = await silent({ logs: true });
-  try {
-    const h = await home();
-    const started = Date.now();
-    const r = await run(["setup", "--endpoint", s.base, "--match", "x", "--tools", "codex", "--token", "tok-SECRETok", "--send-timeout", "1"], h.env, "", 10_000);
-    assert.equal(r.code, 0, `${r.out}${r.err}`);
-    assert.ok(Date.now() - started < 8000, "setup waited too long");
-    assert.ok(r.out.includes("No answer from /v1/calls in 1 s. Run setup again when the collector is available."), r.out);
-    noToken(r, "setup codex timeout");
-    assert.ok(!(await readFile(join(h.env.CODEX_HOME, "config.toml"), "utf8").catch(() => "")).includes("notify"), "the Codex hook was written");
-  } finally {
-    await s.close();
+  for (const opts of [{ logs: true }, { logs: true, partial: true }]) {
+    s = await silent(opts);
+    try {
+      const h = await home();
+      const started = Date.now();
+      const r = await run(["setup", "--endpoint", s.base, "--match", "x", "--tools", "codex", "--token", "tok-SECRETok", "--send-timeout", "1"], h.env, "", 10_000);
+      assert.equal(r.code, 0, `${JSON.stringify(opts)}: ${r.out}${r.err}`);
+      assert.ok(Date.now() - started < 8000, "setup waited too long");
+      assert.ok(r.out.includes("No answer from /v1/calls in 1 s. Run setup again when the collector is available."), r.out);
+      noToken(r, "setup codex timeout");
+      assert.ok(!(await readFile(join(h.env.CODEX_HOME, "config.toml"), "utf8").catch(() => "")).includes("notify"), "the Codex hook was written");
+    } finally {
+      await s.close();
+    }
   }
   const c = await collector();
   try {

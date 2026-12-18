@@ -77,6 +77,13 @@ export async function writeRecords(found, { dir, label }) {
   return { added, file, written: true };
 }
 
+/** The error for a send that a time limit or an abort stopped, or null. It keeps the name, which the hook reads, and never contains Node's message. */
+function stopped(err, url, pushed) {
+  if (err?.name === "TimeoutError") return Object.assign(new Error(`No answer from ${url} in time. ${pushed} records were sent before this.`), { name: "TimeoutError" });
+  if (err?.name === "AbortError") return Object.assign(new Error(`The send to ${url} was stopped. ${pushed} records were sent before this.`), { name: "AbortError" });
+  return null;
+}
+
 /**
  * Send calls the collector has not received from this machine yet to its /v1/calls route.
  * `stateFile` remembers what was sent to each collector address, so a row is sent again only when its
@@ -126,8 +133,8 @@ export async function pushCalls(found, { url, token, stateFile, batchSize = 1000
       });
     } catch (err) {
       // Node's message can quote a header value, and so the token. Every error here gets fixed text; a timeout or abort keeps its name, which the hook reads.
-      if (err?.name === "TimeoutError") throw Object.assign(new Error(`No answer from ${url} in time. ${pushed} records were sent before this.`), { name: "TimeoutError" });
-      if (err?.name === "AbortError") throw Object.assign(new Error(`The send to ${url} was stopped. ${pushed} records were sent before this.`), { name: "AbortError" });
+      const stop = stopped(err, url, pushed);
+      if (stop) throw stop;
       const code = requestErrorCode(err);
       throw new Error(code ? `No answer from ${url} (${code}). ${pushed} records were sent before this.` : `The request to ${url} failed before an answer came. ${pushed} records were sent before this.`);
     }
@@ -137,8 +144,8 @@ export async function pushCalls(found, { url, token, stateFile, batchSize = 1000
     if (!res.ok) throw new Error(`${url} answered ${res.status}. ${pushed} records were sent before this.`);
     // A reply that stops half way is a time out or an abort, and keeps that name; any other bad body is "no accepted count".
     const reply = await res.json().catch((err) => {
-      if (err?.name === "TimeoutError") throw Object.assign(new Error(`No answer from ${url} in time. ${pushed} records were sent before this.`), { name: "TimeoutError" });
-      if (err?.name === "AbortError") throw Object.assign(new Error(`The send to ${url} was stopped. ${pushed} records were sent before this.`), { name: "AbortError" });
+      const stop = stopped(err, url, pushed);
+      if (stop) throw stop;
       return null;
     });
     const accepted = reply?.accepted;

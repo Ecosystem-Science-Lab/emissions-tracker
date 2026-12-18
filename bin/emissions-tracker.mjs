@@ -307,7 +307,7 @@ async function push(opts, say, io) {
   const { found, report } = await gather({ match: matchOf(opts, machine, project), since: sinceOf(opts), tools: toolsOf(opts), agents, env: io.env });
   let result;
   try {
-    result = await pushCalls(found, { url, token, stateFile, signal: AbortSignal.timeout(seconds * 1000) });
+    result = await pushCalls(found, { url, token, stateFile, signal: AbortSignal.timeout(Math.floor(seconds * 1000)) });
   } catch (err) {
     if (err?.name === "TimeoutError") throw new Error(`${err.message} The send stopped after ${seconds} s. Run push again when the collector answers, or give a longer --send-timeout.`);
     throw err;
