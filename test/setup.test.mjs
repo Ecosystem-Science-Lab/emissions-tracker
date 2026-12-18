@@ -1352,3 +1352,33 @@ test("setup --remove finishes for addresses that earlier versions saved as https
   assert.equal(other.code, 0, other.out);
   assert.equal(await readFile(configOf(h2), "utf8"), before, "config.json changed");
 });
+
+test("setup records a Claude file that cannot be read, so a removal from another folder keeps the token", async () => {
+  const h = await homeWithAgents();
+  const A = `${BASE}/a`;
+  await mkdir(h.env.EMISSIONS_TRACKER_HOME, { recursive: true });
+  await writeFile(configOf(h), JSON.stringify({ endpoint: A, token: "tok-old", match: "x" }));
+  await writeFile(h.claude, `// c\n${JSON.stringify({ env: { OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: `${A}/v1/logs`, OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Bearer tok-old" } })}`);
+  const set = await runSetupWith("tok-old", ["--endpoint", A, "--tools", "gemini", "--no-check"], h.env);
+  assert.equal(set.code, 0, set.out);
+  assert.ok((await readConfig(h)).agent_files.some((r) => r.tool === "claude" && r.file === h.claude), JSON.stringify(await readConfig(h)));
+  const other = join(h.home, "c2");
+  await mkdir(other, { recursive: true });
+  const before = await readFile(configOf(h), "utf8");
+  const r = await runSetupWith("unused", ["--remove"], { ...h.env, CLAUDE_CONFIG_DIR: other });
+  assert.equal(r.code, 0, r.out);
+  assert.ok(r.out.includes(`${h.claude} could not be read`), r.out);
+  assert.equal(await readFile(configOf(h), "utf8"), before, "config.json changed");
+});
+
+test("setup --remove --endpoint picks the saved address with the exact same text first", async () => {
+  const h = await homeWithAgents();
+  const P = "http://127.0.0.1:9/p";
+  await mkdir(h.env.EMISSIONS_TRACKER_HOME, { recursive: true });
+  await writeFile(configOf(h), JSON.stringify({ endpoint: P, token: "tok-old", match: "x", removed_endpoint: `${P}/` }));
+  await writeFile(h.claude, JSON.stringify({ env: { OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: `${P}//v1/logs`, OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Bearer tok-old" } }));
+  const r = await runSetupWith("unused", ["--remove", "--endpoint", `${P}/`], h.env);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /claude: removed/);
+  assert.ok(!(await readFile(h.claude, "utf8")).includes("tok-old"), "the token is left");
+});

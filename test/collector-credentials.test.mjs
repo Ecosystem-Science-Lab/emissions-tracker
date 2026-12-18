@@ -461,6 +461,20 @@ test("--remove --endpoint keeps a saved address with a query while Claude Code s
   assert.equal(await readFile(h.config, "utf8"), before, "config.json changed");
 });
 
+test("no backup copy keeps a token when Claude Code and Antigravity share one settings file", async () => {
+  const h = await home();
+  const dir = join(h.root, ".gemini", "antigravity-cli");
+  await mkdir(dir, { recursive: true });
+  const env = { ...h.env, CLAUDE_CONFIG_DIR: dir };
+  for (let i = 0; i < 2; i++) {
+    const r = await run(["setup", "--endpoint", "http://127.0.0.1:9/p", "--token", "tok-shared", "--match", "x", "--tools", "claude,antigravity", "--no-check"], env);
+    assert.equal(r.code, 0, r.out);
+  }
+  const r = await run(["setup", "--remove"], env);
+  assert.equal(r.code, 0, r.out);
+  assert.ok(!(await everything(h.root)).includes("tok-shared"), "a file or backup keeps the token");
+});
+
 test("a removed_endpoint with a query that no setup wrote is deleted by a full removal and never printed", async () => {
   for (const args of [["setup", "--remove"], ["setup", "--remove", "--endpoint", "http://127.0.0.1:9/other"]]) {
     const h = await home();

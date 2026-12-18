@@ -97,7 +97,7 @@ function removalTargets(given, config) {
   const saved = savedAddresses(config);
   if (given != null) {
     // An --endpoint that names a saved address means that address as saved. Its /v1/logs is not stripped first, so the value of another service at the shorter path stays.
-    const named = saved.find((s) => asSaved(s) && sameAddress(s, given));
+    const named = saved.find((s) => asSaved(s) && s.trim() === String(given).trim()) ?? saved.find((s) => asSaved(s) && sameAddress(s, given));
     if (named) return [asSaved(named)];
     const forms = [];
     let error = null;
@@ -111,7 +111,7 @@ function removalTargets(given, config) {
     if (!forms.length) throw error;
     return forms;
   }
-  // A saved endpoint with a query or fragment is refused, as before. A removed_endpoint that no setup wrote matches nothing.
+  // A saved endpoint with a query or fragment is refused, as before. Removal does not remove settings at a removed_endpoint that no setup wrote (one with a query or fragment). filesInUse still compares it, so a full removal keeps it while a file sends to it.
   if (typeof config.endpoint === "string" && config.endpoint && !asSaved(config.endpoint)) endpoints(config.endpoint);
   return saved.map(asSaved).filter(Boolean);
 }
@@ -541,9 +541,9 @@ const hiddenNote = (value, name) => {
   return parts.text === null ? whole : "the user name, password, query and fragment of the earlier address are not in the backup copy";
 };
 
-/** The settings of an agent as a backup writes them: the token of every agent is replaced, whatever address the file names, because two agents can share one file. */
+/** The settings of an agent as a backup writes them. Two agents can share one JSON file, so every agent's token is replaced, whatever address the file names. */
 function backupText(entry, settings) {
-  if (!entry.hideToken) return undefined;
+  if (entry.format !== JSON_FILE) return undefined;
   const copy = structuredClone(settings);
   for (const e of Object.values(AGENT_SETTINGS)) e.hideToken?.(copy);
   return entry.format.text(copy);
@@ -748,7 +748,8 @@ export async function setupMachine(opts) {
   const skipped = results.some((r) => r.skipped);
   // An earlier address stays in removed_endpoint while a file can still send to it: a file in this run's folders or a recorded file that
   // sends to it, or one that cannot be read. One address cannot tell two senders apart, so a file of another program at that address counts too.
-  // An address with a user name or password is never kept (issue 90). Each readable file that sends to a saved address or to the new one is recorded.
+  // An address with a user name or password is never kept (issue 90). Each file in this run's folders or in agent_files that sends to a saved
+  // address or to the new one, or that cannot be read, is recorded. A removal from other folders then still checks it.
   const kept = [];
   const users = [];
   for (const saved of savedAddresses(config)) {
@@ -760,10 +761,10 @@ export async function setupMachine(opts) {
       users.push(...files);
     }
   }
-  const atNew = (await filesInUse(env, config, [{ base: urls.base, logs: urls.logs, clean: true }])).filter((f) => !f.unreadable);
+  const atNew = (await filesInUse(env, config, [{ base: urls.base, logs: urls.logs, clean: true }]));
   // Record each Claude Code and Gemini CLI file that this run wrote, so a removal run with other folders still checks it.
   const written = tools.filter((t, i) => !results[i].skipped && AGENT_SETTINGS[t]?.address).map((t) => ({ tool: t, file: resolve(AGENT_SETTINGS[t].file(AGENT_SETTINGS[t].dir(env))) }));
-  const records = [...recordedFiles(config), ...users.filter((f) => !f.unreadable), ...atNew, ...written].map((r) => ({ tool: r.tool, file: r.file })).filter((r, i, all) => all.findIndex((x) => x.tool === r.tool && resolve(x.file) === resolve(r.file)) === i);
+  const records = [...recordedFiles(config), ...users, ...atNew, ...written].map((r) => ({ tool: r.tool, file: r.file })).filter((r, i, all) => all.findIndex((x) => x.tool === r.tool && resolve(x.file) === resolve(r.file)) === i);
   delete config.removed_endpoint;
   delete config.agent_files;
   if (kept.length) config.removed_endpoint = kept.length === 1 ? kept[0] : kept;
