@@ -520,8 +520,8 @@ async function setUp(entry, file, ctx, log) {
   const { settings, existed } = await entry.format.read(file);
   const r = entry.setUp(settings, file, ctx);
   if (r.skip) return { message: `skipped: ${r.skip}`, skipped: true, conflict: r.conflict };
-  if (r.note) log(`  ${r.note}`);
   await writeText(file, entry.format.text(r.next), { log, existed, secret: Boolean(entry.hideToken), backupText: backupText(entry, settings) });
+  if (r.note) log(`  ${r.note}`);
   return { message: r.done };
 }
 
