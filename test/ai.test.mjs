@@ -413,6 +413,10 @@ test("collect without --dir: stops before it writes when the first ai-use source
     await nothing(c.project);
   }
 
+  const bad = await setup([{ module: "ai-use", factors: true }]);
+  await assert.rejects(bad.collect(), { message: `The first "ai-use" source in ${bad.config} has "factors": true. "factors" must be the path of a file, as text.` });
+  await nothing(bad.project);
+
   const second = await setup([{ ...ai(false), key: "a" }, { ...ai("b"), key: "b" }]);
   await assert.rejects(second.collect(), /The first "ai-use" source in .* has "dir": false, so it reads no folder/);
   await nothing(second.project);
@@ -538,4 +542,10 @@ test("report --live: with two ai-use sources, only the first reads the collector
   assert.equal(info.ai_a.model_requests, 2, "the first source reads its folder and the store");
   assert.equal(info.ai_b.model_requests, 1, "the second source reads only its folder");
   assert.ok(err.includes(`Only the first "ai-use" source in ${config}, with the key ai_a, reads the collector store ${store}.`), err.join("\n"));
+  // A second source that names the same store in its settings does not read it again.
+  await writeFile(config, JSON.stringify({ sources: [{ module: "ai-use", dir: "a", key: "ai_a" }, { module: "ai-use", dir: "b", key: "ai_b", liveStore: "store" }] }));
+  const again = await cli(["report", "--live", store, "--config", config, "--today", "2026-12-13", "--json", "-"], { env, cwd: root });
+  const info2 = JSON.parse(again.out.join("\n")).info;
+  assert.equal(info2.ai_a.model_requests, 2);
+  assert.equal(info2.ai_b.model_requests, 1, "the same store is read once");
 });

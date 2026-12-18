@@ -23,12 +23,12 @@ const nameOf = (l) => (l.label != null && String(l.label).trim() ? String(l.labe
 
 /**
  * The label of each report line. When two or more lines have the same name, each of them gets its key in parentheses,
- * for example "Air travel (travel_home)". Other labels stay as they are.
+ * for example "Air travel (travel_home)". A label that is empty or blank becomes the key, and a label that is not text becomes text.
  */
 function labelsOf(lines) {
   const counts = new Map();
   for (const l of lines) counts.set(nameOf(l), (counts.get(nameOf(l)) ?? 0) + 1);
-  return Object.fromEntries(lines.map((l) => [l.key, counts.get(nameOf(l)) > 1 ? `${nameOf(l)} (${l.key})` : l.label]));
+  return Object.fromEntries(lines.map((l) => [l.key, counts.get(nameOf(l)) > 1 ? `${nameOf(l)} (${l.key})` : nameOf(l)]));
 }
 
 /**
@@ -49,7 +49,7 @@ export async function buildReport(cfg, { today = new Date().toISOString().slice(
   const ai = lines.filter((l) => Number.isFinite(l.info?.model_requests) && Number.isFinite(l.info.tokens) && ["low", "central", "high"].every((k) => Number.isFinite(l.info.kwh?.[k])));
   // (Like isAiInfo in text.mjs, but a source with 0 requests also counts, because it can still have notes.)
   const named = ai.length > 1 ? new Set(ai.map((l) => l.key)) : new Set();
-  const textOf = (l, note) => (named.has(l.key) && !note.file ? `${labels[l.key]?.trim() ? labels[l.key] : l.key}: ${note.text}` : note.text);
+  const textOf = (l, note) => (named.has(l.key) && !note.file ? `${labels[l.key]}: ${note.text}` : note.text);
   return {
     name: cfg.name ?? null,
     today,
