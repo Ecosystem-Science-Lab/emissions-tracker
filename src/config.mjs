@@ -152,10 +152,13 @@ export function cleanToken(value) {
   return { token, hasControl: /\p{Cc}/u.test(token) };
 }
 
-/** The code of a failed request (such as ECONNREFUSED), or null. Node's message is never used: it can quote a header value. */
+/** Codes of failed requests that Node gives, which a message can show. Any other code is not shown, because a custom fetch could put any text there. */
+const REQUEST_CODES = new Set(["ECONNREFUSED", "ECONNRESET", "ENOTFOUND", "ETIMEDOUT", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "EPIPE", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT", "UND_ERR_SOCKET", "UND_ERR_INVALID_ARG", "CERT_HAS_EXPIRED", "DEPTH_ZERO_SELF_SIGNED_CERT", "SELF_SIGNED_CERT_IN_CHAIN", "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "ERR_TLS_CERT_ALTNAME_INVALID"]);
+
+/** The code of a failed request (such as ECONNREFUSED) when it is one of those above, or null. Node's message is never used: it can quote a header value. */
 export function requestErrorCode(err) {
   const code = err?.cause?.code ?? err?.code;
-  return typeof code === "string" && /^[A-Z][A-Z0-9_]*$/.test(code) ? code : null;
+  return REQUEST_CODES.has(code) ? code : null;
 }
 
 /**

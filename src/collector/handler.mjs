@@ -28,7 +28,7 @@ function authorized(req, token) {
 }
 
 /**
- * It throws when `token` has a control character, because no client can send such a token.
+ * The white space around `token` is removed. It throws when `token` still has a control character, because no client can send such a token.
  * @param {{ token: string | undefined, store: { append(calls: any[]): Promise<number> } | null,
  *   project: string | string[], attribute?: string, log?: (line: string) => void }} opts
  *   `project` is the tag a telemetry session must carry to be kept; "*" keeps every session.
@@ -36,13 +36,14 @@ function authorized(req, token) {
  *   `events` adds telemetry event handlers (see otlpToCalls).
  */
 export function createCollector({ token, store, project, attribute = "project", tools = [], events = null, log = console.log }) {
-  if (token && cleanToken(token).hasControl) throw new Error("The collector token has a line break or another control character. Set a token without them (for example: openssl rand -hex 32).");
+  const key = token ? cleanToken(token) : { token: "", hasControl: false };
+  if (key.hasControl) throw new Error("The collector token has a line break or another control character. Set a token without them (for example: openssl rand -hex 32).");
   const accepted = [...KNOWN_TOOLS, ...tools];
   /** The parsed body, or the Response to send when the request cannot be accepted. */
   async function readBody(req) {
-    if (!token || !store) return { error: json({ error: "The collector has no token or store configured" }, 503) };
+    if (!key.token || !store) return { error: json({ error: "The collector has no token or store configured" }, 503) };
     if (req.method !== "POST") return { error: empty(405) };
-    if (!authorized(req, token)) return { error: empty(401) };
+    if (!authorized(req, key.token)) return { error: empty(401) };
     if (!(req.headers.get("content-type") ?? "").includes("json")) {
       return { error: json({ error: "Send JSON. For OTLP, set the exporter protocol to http/json." }, 415) };
     }

@@ -144,6 +144,11 @@ test("setup refuses the token from the flag, the environment and the prompt, wit
       assert.equal(await exists(h.config), false, `${label}: config.json written`);
       assert.equal(await exists(join(h.env.CLAUDE_CONFIG_DIR, "settings.json")), false, `${label}: settings.json written`);
     }
+    const h = await home();
+    const r = await run(["setup", "--endpoint", c.base, "--match", "x", "--token", "--no-check"], h.env, "");
+    assert.equal(r.code, 1, `${r.out}${r.err}`);
+    assert.equal(r.err, "--token needs a value. Give --token <token>, or set EMISSIONS_TRACKER_TOKEN. A token that starts with -- can be given only in EMISSIONS_TRACKER_TOKEN or at the prompt.\n");
+    assert.equal(await exists(h.config), false, "config.json written");
     assert.deepEqual(c.seen, [], "the collector got no request");
   } finally {
     await c.close();
@@ -161,6 +166,10 @@ test("serve and createCollector refuse the token", async () => {
     assert.throws(() => createCollector({ token: bad(ch), store, project: "*" }), (e) => /^The collector token has a line break or another control character\./.test(e.message) && !e.message.includes("SECRET"));
   }
   assert.ok(createCollector({ token: "tok-ok", store, project: "*" }), "a good token is accepted");
+  // The white space around the token is removed, so a client that sends the bare token is accepted.
+  const padded = createCollector({ token: " tok-ok\n", store, project: "*" });
+  const res = await padded.handle(new Request("http://localhost/v1/calls", { method: "POST", headers: { authorization: "Bearer tok-ok", "content-type": "application/json" }, body: '{"calls":[]}' }));
+  assert.equal(res.status, 200);
 });
 
 test("a request error never shows Node's message", async () => {
@@ -181,9 +190,26 @@ test("a request error never shows Node's message", async () => {
     noToken(r, "push, euro sign");
 
     const row = { ...blankCall(), id: "x1", request_id: "r1", ts: "2026-03-01T00:00:00Z", model: "m1", tool: "claude-code", source: "claude-code", session: "s1", input: 1, output: 1 };
+    const stateFile = join(h.root, "pushed.json");
+    const found = new Map([["x1", row]]);
+    for (const ch of ["\n", "\t"]) {
+      await assert.rejects(
+        pushCalls(found, { url: `${c.base}/v1/calls`, token: `tok-SECRET${ch}x`, stateFile }),
+        (e) => !e.message.includes("SECRET") && /^The collector token has a line break or another control character, so it was not sent\./.test(e.message),
+      );
+    }
+    const url = `${c.base}/v1/calls`;
     await assert.rejects(
-      pushCalls(new Map([["x1", row]]), { url: `${c.base}/v1/calls`, token: "tok-SECRET\nx", stateFile: join(h.root, "pushed.json") }),
-      (e) => !e.message.includes("SECRET") && /^The request to .* failed before an answer came\./.test(e.message),
+      pushCalls(found, { url, token: "tok-ok", stateFile, fetchImpl: async () => { throw Object.assign(new Error("Bearer tok-SECRET"), { name: "TimeoutError", code: "TOKSECRET" }); } }),
+      (e) => e.name === "TimeoutError" && !e.message.includes("SECRET"),
+    );
+    await assert.rejects(
+      pushCalls(found, { url, token: "tok-ok", stateFile, fetchImpl: async () => { throw Object.assign(new Error("Bearer tok-SECRET"), { name: "AbortError" }); } }),
+      (e) => e.name === "AbortError" && !e.message.includes("SECRET"),
+    );
+    await assert.rejects(
+      pushCalls(found, { url, token: "tok-ok", stateFile, fetchImpl: async () => { throw Object.assign(new TypeError("Bearer tok-SECRET"), { cause: { code: "TOKSECRET" } }); } }),
+      (e) => e.message === `The request to ${url} failed before an answer came. 0 records were sent before this.`,
     );
 
     r = await run(["setup", "--endpoint", c.base, "--match", "x", "--token", "tok-SECRET€x"], h.env, "");

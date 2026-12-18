@@ -387,6 +387,7 @@ async function setup(opts, say, io) {
       endpoint ??= machine.endpoint ?? (await ask("Collector base URL (for example https://example.org/ai-use): "));
       if (!endpoint) throw new Error("Give --endpoint <url>.");
     }
+    if (opts.token === true) throw new Error("--token needs a value. Give --token <token>, or set EMISSIONS_TRACKER_TOKEN. A token that starts with -- can be given only in EMISSIONS_TRACKER_TOKEN or at the prompt.");
     let token = opts.token ?? io.env.EMISSIONS_TRACKER_TOKEN ?? null;
     if (!opts.remove && !token) token = await ask("Collector token: ");
     await setupMachine({

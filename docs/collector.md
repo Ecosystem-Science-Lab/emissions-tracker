@@ -41,6 +41,8 @@ const collector = createCollector({
 export const POST = (req) => collector.handle(req);
 ```
 
+`createCollector` removes spaces and line breaks around `token`. It throws when the token still has a line break, a tab or another control character. `pushCalls` refuses such a token too, and its errors never show the token.
+
 `collector.handle` routes by the end of the path (`/v1/logs`, `/v1/calls`, `/v1/metrics`, `/v1/traces`), so the collector can use any URL prefix. The base URL you give to `emissions-tracker setup` is that prefix, for example `https://example.org/api/ai-use`. `setup` accepts a base URL, or an address that ends in one `/v1/logs` or `/v1/calls`, and saves the base: `https://example.org/api/ai-use/v1/logs/` and `https://example.org/api/ai-use//` both become `https://example.org/api/ai-use`. `setup` refuses a slash before the suffix (`https://example.org/api/ai-use//v1/logs`) with the message "Not a collector URL. Remove the slash before /v1/logs or /v1/calls, or give the base URL, for example https://example.org/ai-use." `push` and the hook still send such an address to `//v1/calls` as written (final slashes and one `/v1/logs` or `/v1/calls` suffix are removed first). The spelling of the base is kept (host case, port, path case, slashes inside the path). `setup` refuses, with exit code 1 and no change to any file, an address with a query or fragment, an address with a user name or password (any spelling that the URL parser reads as user info counts, for example `https:\\user:pw@host`; the message is "Not a collector URL. A collector URL has no user name or password. Give the address without them, and give the collector token to setup with --token or in EMISSIONS_TRACKER_TOKEN."; `push` and the hook refuse it too), an address with more than one `/v1/logs` or `/v1/calls` suffix (such as `/v1/logs/v1/logs`), and an address that is not a valid HTTP or HTTPS URL (such as `http://[bad` or one with a bad port). `--no-check` and `--force` do not skip this check. A collector whose own base ends in `/v1/logs` or `/v1/calls` is not supported. The error messages do not repeat the address, because it can hold a credential.
 
 A full Next.js example is in [examples/nextjs/](../examples/nextjs/). Set up a store and a request size limit on the server:
@@ -57,7 +59,7 @@ export EMISSIONS_TRACKER_TOKEN="$(openssl rand -hex 32)"
 emissions-tracker serve --store /var/lib/emissions-tracker --project my-project --port 4318
 ```
 
-`serve` refuses a token that has a line break, a tab or another control character. It listens on 127.0.0.1 by default. Put it behind a proxy with TLS: agents send the token in a header, so never expose the collector over plain HTTP. [examples/deploy/](../examples/deploy/) has a systemd unit, an nginx block, and `setup-server.sh`, which installs both, creates the token and checks that the collector answers.
+`serve` removes spaces and line breaks around the token, and refuses a token that still has a line break, a tab or another control character. It listens on 127.0.0.1 by default. Put it behind a proxy with TLS: agents send the token in a header, so never expose the collector over plain HTTP. [examples/deploy/](../examples/deploy/) has a systemd unit, an nginx block, and `setup-server.sh`, which installs both, creates the token and checks that the collector answers.
 
 With `--report` and a project settings file in the working directory, it also serves `GET /report` (HTML) and `GET /report.json` (the public figures) from the store and the data files.
 
