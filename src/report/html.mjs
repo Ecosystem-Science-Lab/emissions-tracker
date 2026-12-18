@@ -136,6 +136,12 @@ th, td { padding: 6px 8px; border-bottom: 1px solid var(--rule); text-align: rig
 th[scope="row"], thead th:first-child { text-align: left; font-weight: 500; }
 td { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .scroll { overflow-x: auto; }
+.by-year th:first-child, .by-month th:first-child { position: sticky; left: 0; background: var(--bg); }
+.by-year tr > :nth-last-child(2), .by-month tr > :last-child { position: sticky; right: 0; background: var(--bg); }
+@media (max-width: 800px) {
+  .by-year th:first-child, .by-month th:first-child { box-shadow: inset -1px 0 var(--rule); }
+  .by-year tr > :nth-last-child(2), .by-month tr > :last-child { box-shadow: inset 1px 0 var(--rule); }
+}
 svg { width: 100%; height: auto; display: block; margin: 8px 0; }
 svg .axis { font: 13px system-ui, sans-serif; fill: var(--muted); }
 svg .zero { stroke: var(--muted); stroke-width: 1; }
@@ -157,7 +163,7 @@ ${pub.equivalents ? `<p>${esc(pub.equivalents)}</p>` : ""}
 <h2>Emissions by Year</h2>
 <div>${legend}</div>
 ${yearChart(pub, colors)}
-<div class="scroll"><table>
+<div class="scroll"><table class="by-year">
 <thead><tr><th scope="col">Year</th>${head}<th scope="col">Total</th><th scope="col">Range</th></tr></thead>
 <tbody>${yearRows}</tbody>
 </table></div>
@@ -168,7 +174,7 @@ ${yearChart(pub, colors)}
 </table></div>
 <h2>Emissions by Month</h2>
 <p class="muted">Months in which every source shows 0 are left out.</p>
-<div class="scroll"><table>
+<div class="scroll"><table class="by-month">
 <thead><tr><th scope="col">Month</th>${head}<th scope="col">Total</th></tr></thead>
 <tbody>${monthRows}</tbody>
 </table></div>
