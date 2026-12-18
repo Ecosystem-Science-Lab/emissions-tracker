@@ -513,8 +513,9 @@ test("report --live: with no ai-use source in the settings, the report reads onl
   await mkdir(store);
   await mkdir(join(root, "data", "ai-use", "requests"), { recursive: true });
   const row = { ts: "2026-12-01T10:00:00.000Z", conversation: "c0", model: "Gemini 3.1 Pro (High)", input: 50, cache_write: 0, cache_read: 0, output: 5 };
-  await writeFile(join(root, "data", "ai-use", "requests", "x.jsonl"), JSON.stringify(row) + "\n");
+  await writeFile(join(root, "data", "ai-use", "requests", "x.jsonl"), JSON.stringify({ ...row, id: "file-1" }) + "\n");
+  await writeFile(join(store, "events.jsonl"), JSON.stringify({ ...row, id: "store-1" }) + "\n");
   await writeFile(join(root, "emissions-tracker.json"), JSON.stringify({ sources: ["entries"] }));
   const { out } = await cli(["report", "--live", store, "--today", "2026-12-13", "--json", "-"], { env, cwd: root });
-  assert.equal(JSON.parse(out.join("\n")).info.ai_use.model_requests, 0, "data/ai-use is not in the settings, so it is not read");
+  assert.equal(JSON.parse(out.join("\n")).info.ai_use.model_requests, 1, "the store's request counts; data/ai-use is not in the settings, so it is not read");
 });

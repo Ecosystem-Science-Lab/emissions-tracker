@@ -49,8 +49,10 @@ Recording AI use on a machine
   hook        Record this cloud session's AI use; run by the Stop hook that tag --cloud adds.
                 Sends to the collector when one is set (--endpoint, EMISSIONS_TRACKER_ENDPOINT,
                 or "collector": { "endpoint" } in emissions-tracker.json), otherwise or on
-                failure writes <dir>/requests/cloud-<session>.jsonl. Does nothing outside
-                a cloud session unless given --always. Never fails the hook.
+                failure writes <dir>/requests/cloud-<session>.jsonl, where <dir> is the
+                folder of the first ai-use source. With no such folder it writes nothing
+                and prints why. Does nothing outside a cloud session unless given --always.
+                Never fails the hook.
                 --send-timeout <seconds>   stop a send that has no answer after this time
                                   and write the file instead (default 60, at most 80)
   statusline  Used by Antigravity as its status line command.
