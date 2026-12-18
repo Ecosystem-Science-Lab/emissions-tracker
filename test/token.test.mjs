@@ -147,7 +147,7 @@ test("setup refuses the token from the flag, the environment and the prompt, wit
     const h = await home();
     const r = await run(["setup", "--endpoint", c.base, "--match", "x", "--token", "--no-check"], h.env, "");
     assert.equal(r.code, 1, `${r.out}${r.err}`);
-    assert.equal(r.err, "--token needs a value. Give --token <token>, or set EMISSIONS_TRACKER_TOKEN. A token that starts with -- can be given only in EMISSIONS_TRACKER_TOKEN or at the prompt.\n");
+    assert.equal(r.err, "--token needs a value. Give --token <token>, or set EMISSIONS_TRACKER_TOKEN. Give a token that starts with -- as --token=<token>, in EMISSIONS_TRACKER_TOKEN or at the prompt.\n");
     assert.equal(await exists(h.config), false, "config.json written");
     assert.deepEqual(c.seen, [], "the collector got no request");
   } finally {

@@ -89,8 +89,10 @@ Collecting and reporting
                 --today <date>    count entries up to this date (YYYY-MM-DD)
 
   Commands other than estimate accept --config <file> (default: emissions-tracker.json in this directory).
-  An option shown with <...> needs a value. Without one the command stops,
-  except report --json, which then writes to standard output.
+  Give an option as --name value or --name=value. A command stops when it is given an
+  option that it does not take, or an option shown with <...> with no value or an empty
+  value. Exceptions: report --json with no value writes to standard output, and
+  --endpoint "" counts as not given. --help works with every command.
   Docs: https://github.com/Ecosystem-Science-Lab/emissions-tracker
 `;
 
@@ -103,18 +105,46 @@ const VALUES = {
   store: "<dir>", port: "<n>", host: "<addr>", html: "<file>", live: "<dir>", today: "<date>", config: "<file>",
 };
 
-/** Stop when an option that takes a value has none, for example `--tools` at the end of the line. */
-function needValues(opts) {
+/** The options that each command reads. statusline reads none and is not checked. */
+const ACCEPTS = {
+  estimate: ["days", "match", "tools"],
+  collect: ["label", "dir", "match", "tools", "recent", "quiet", "config"],
+  push: ["endpoint", "match", "tools", "recent", "quiet", "config"],
+  setup: ["endpoint", "token", "force", "no-check", "remove", "match", "project", "tools", "config"],
+  tag: ["project", "cloud", "hook-command", "remove-cloud", "dir", "config"],
+  hook: ["always", "endpoint", "send-timeout", "label", "dir", "match", "tools", "recent", "quiet", "config"],
+  serve: ["store", "project", "port", "host", "report", "tools", "config"],
+  report: ["html", "json", "live", "today", "config"],
+};
+
+/**
+ * Stop when the command does not take an option, when an option that takes a value has none or an empty one
+ * (`--tools` at the end of the line, `--tools ""`), or when an option that takes no value has one (`--remove=no`).
+ * An empty --endpoint is allowed: it means "no collector".
+ */
+function checkArgs(command, opts) {
+  const accepted = ACCEPTS[command];
   for (const [key, value] of Object.entries(opts)) {
-    if (value === true && Object.hasOwn(VALUES, key)) throw new Error(`--${key} needs a value. Give --${key} ${VALUES[key]}.`);
+    if (!accepted.includes(key)) {
+      const names = accepted.map((k) => `--${k}`);
+      throw new Error(`${command} does not accept --${key}. It accepts ${names.slice(0, -1).join(", ")} and ${names.at(-1)}.`);
+    }
+    if (FLAGS.has(key) && value !== true) throw new Error(`--${key} takes no value. Give --${key} alone.`);
+    const empty = value === true || (typeof value === "string" && value.trim() === "" && key !== "endpoint");
+    if (empty && Object.hasOwn(VALUES, key)) throw new Error(`--${key} needs a value. Give --${key} ${VALUES[key]}.`);
   }
 }
 
-/** --key value pairs; known flags take no value. Other words (such as the JSON that Codex's notify hook appends) are ignored. */
+/** --key value and --key=value pairs; known flags take no value. Other words (such as the JSON that Codex's notify hook appends) are ignored, and so is an argument that is exactly "--". */
 export function parseArgs(argv) {
   const o = {};
   for (let i = 0; i < argv.length; i++) {
-    if (!argv[i].startsWith("--")) continue;
+    if (!argv[i].startsWith("--") || argv[i] === "--") continue;
+    const eq = argv[i].indexOf("=");
+    if (eq > 2) {
+      o[argv[i].slice(2, eq)] = argv[i].slice(eq + 1);
+      continue;
+    }
     const key = argv[i].slice(2);
     const next = argv[i + 1];
     o[key] = FLAGS.has(key) || next === undefined || next.startsWith("--") ? true : argv[++i];
@@ -165,10 +195,6 @@ function printTotals(summary, say) {
 
 /** A one-time estimate. Never load settings or project modules from the current directory. */
 async function estimate(opts, say, io) {
-  for (const key of Object.keys(opts)) {
-    if (!["days", "match", "tools"].includes(key)) throw new Error(`estimate does not accept --${key}. Use --days, --match or --tools.`);
-  }
-  needValues(opts);
   const days = Number(opts.days ?? 7);
   if (opts.days === true || !Number.isSafeInteger(days) || days <= 0) throw new Error("Give --days a positive whole number.");
   const tools = toolsOf(opts);
@@ -361,7 +387,7 @@ const SEND_END_MS = 80_000;
 async function runHook(opts, say, io) {
   const { env } = io;
   if (!opts.always && !isCloudSession(env)) return;
-  needValues(opts);
+  checkArgs("hook", opts);
   const input = await hookInput(io.stdin);
   const dir = env.CLAUDE_PROJECT_DIR || input.cwd || io.cwd;
   const { machine, project } = await context(opts, { env, cwd: dir });
@@ -461,7 +487,7 @@ async function setup(opts, say, io) {
       endpoint ??= machine.endpoint ?? (await ask("Collector base URL (for example https://example.org/ai-use): "));
       if (!endpoint) throw new Error("Give --endpoint <url>.");
     }
-    if (opts.token === true) throw new Error("--token needs a value. Give --token <token>, or set EMISSIONS_TRACKER_TOKEN. A token that starts with -- can be given only in EMISSIONS_TRACKER_TOKEN or at the prompt.");
+    if (opts.token === true) throw new Error("--token needs a value. Give --token <token>, or set EMISSIONS_TRACKER_TOKEN. Give a token that starts with -- as --token=<token>, in EMISSIONS_TRACKER_TOKEN or at the prompt.");
     let token = opts.token ?? io.env.EMISSIONS_TRACKER_TOKEN ?? null;
     if (!opts.remove && !token) token = await ask("Collector token: ", { hide: true });
     // Close the reader before the collector check: in raw mode a key such as Ctrl-Y could show the token again.
@@ -593,10 +619,13 @@ export async function main(argv, io = {}) {
   const [command, ...rest] = argv;
   const opts = parseArgs(rest);
   const quiet = opts.quiet ? () => {} : say;
-  if (["collect", "push", "setup", "tag", "serve", "report"].includes(command)) needValues(opts);
+  if (Object.hasOwn(ACCEPTS, command)) {
+    if (opts.help) return say(HELP);
+    if (command !== "hook") checkArgs(command, opts);
+  }
   switch (command) {
     case "estimate":
-      return opts.help ? say(HELP) : estimate(opts, say, io);
+      return estimate(opts, say, io);
     case "collect":
       return collect(opts, quiet, io);
     case "push":
