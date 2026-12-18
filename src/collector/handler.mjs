@@ -9,7 +9,8 @@
 // The handler takes a standard Request and returns a standard Response, so it runs unchanged
 // in Node (see node-server.mjs), Next.js route handlers, Deno, Bun and similar runtimes.
 import { timingSafeEqual } from "node:crypto";
-import { KNOWN_TOOLS, cleanPushedCall } from "../ai/calls.mjs";
+import { KNOWN_TOOLS } from "../ai/agents.mjs";
+import { cleanPushedCall } from "../ai/calls.mjs";
 import { otlpToCalls } from "../ai/otlp.mjs";
 import { cleanToken } from "../config.mjs";
 import { trimSlashes } from "../util/text.mjs";

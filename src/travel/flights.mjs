@@ -7,11 +7,10 @@
 import { fileURLToPath } from "node:url";
 import { dayOf } from "../util/dates.mjs";
 import { readJson } from "../util/files.mjs";
+import { plus, zero } from "../util/range.mjs";
 
 const FACTORS_DIR = new URL("../../factors/", import.meta.url);
 const rad = (d) => (d * Math.PI) / 180;
-const zero = () => ({ low: 0, central: 0, high: 0 });
-const plus = (a, b) => ({ low: a.low + b.low, central: a.central + b.central, high: a.high + b.high });
 
 /** The flight factors and airport table, from the package or from the given files. */
 export async function loadFlightFactors({ flightFactors = null, airports = null } = {}) {

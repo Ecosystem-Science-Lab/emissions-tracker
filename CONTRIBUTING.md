@@ -18,7 +18,7 @@ Agents change their session files and telemetry often. When a version stops bein
 
 ## New Agent
 
-Add a reader in `src/ai/readers/` that converts the agent's records to calls. `src/ai/calls.mjs` gives the fields and the token convention. Add the reader to `gather` in `src/ai/collect.mjs` and to `KNOWN_TOOLS`. Document it in `docs/agents.md`. If the agent exports OpenTelemetry logs, add a handler to `OTEL_EVENTS` in `src/ai/otlp.mjs`.
+Add a reader in `src/ai/readers/` that converts the agent's records to calls. `src/ai/calls.mjs` gives the fields and the token convention. Add an entry for it to `BUILTIN_AGENTS` in `src/ai/agents.mjs`. The collector accepts the entry's `tool` name. If `setup` must change the agent's settings, add an entry to `AGENT_SETTINGS` in `src/ai/setup.mjs`. Document it in `docs/agents.md`. If the agent exports OpenTelemetry logs, add a handler to `OTEL_EVENTS` in `src/ai/otlp.mjs`.
 
 ## Factors
 
