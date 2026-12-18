@@ -5,6 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { Writable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { dedupeCalls } from "../src/ai/calls.mjs";
 import { summarize } from "../src/ai/energy.mjs";
@@ -371,15 +372,31 @@ async function runHook(opts, say, io) {
 }
 
 const CLOSED_INPUT = "No answer was read, because standard input is closed. Give --endpoint and --token, or set EMISSIONS_TRACKER_TOKEN.";
-/** One reader for the whole command: piped input can have the answers to several questions. */
+/**
+ * One reader for the whole command: piped input can have the answers to several questions.
+ * ask(question, { hide: true }) shows no typed characters when standard input is a terminal.
+ */
 function questioner(io) {
   let reader = null;
-  async function ask(question) {
+  async function ask(question, { hide = false } = {}) {
     if (io.stdin == null) throw new Error(CLOSED_INPUT);
     reader ??= (() => {
-      // In a terminal the reader edits the line (arrow keys, backspace); with piped input it only splits lines.
-      const rl = createInterface({ input: io.stdin, output: io.out, terminal: Boolean(io.stdin.isTTY && io.out.isTTY) });
-      return { rl, lines: rl[Symbol.asyncIterator]() };
+      // In a terminal the reader puts the terminal in raw mode and shows each typed character itself,
+      // so it can edit the line (arrow keys, backspace). With piped input it only splits lines.
+      // The prompt goes to standard error when standard output is not a terminal (for example `setup > log`).
+      const screen = io.out.isTTY ? io.out : io.err?.isTTY ? io.err : io.out;
+      const terminal = Boolean(io.stdin.isTTY && screen.isTTY);
+      const state = { muted: false };
+      const output = new Writable({
+        write(chunk, _encoding, done) {
+          if (!state.muted) screen.write(chunk);
+          done();
+        },
+      });
+      Object.defineProperty(output, "columns", { get: () => screen.columns });
+      // historySize 0: the reader keeps no earlier answers, so the arrow keys cannot show the token again.
+      const rl = createInterface({ input: io.stdin, output, terminal, historySize: 0 });
+      return { rl, lines: rl[Symbol.asyncIterator](), state, screen, terminal };
     })();
     try {
       reader.rl.setPrompt(question);
@@ -389,9 +406,18 @@ function questioner(io) {
       // an answer that was already buffered, or reports that input is closed.
       if (err.code !== "ERR_USE_AFTER_CLOSE") throw err;
     }
-    const { value, done } = await reader.lines.next();
-    if (done) throw new Error(CLOSED_INPUT);
-    return value.trim();
+    const muted = hide && reader.terminal;
+    reader.state.muted = muted;
+    try {
+      const { value, done } = await reader.lines.next();
+      if (done) throw new Error(CLOSED_INPUT);
+      return value.trim();
+    } finally {
+      if (muted) {
+        reader.state.muted = false;
+        reader.screen.write("\n"); // the reader's own line end was not shown
+      }
+    }
   }
   const close = () => {
     reader?.rl.close();
@@ -413,7 +439,7 @@ async function setup(opts, say, io) {
     }
     if (opts.token === true) throw new Error("--token needs a value. Give --token <token>, or set EMISSIONS_TRACKER_TOKEN. A token that starts with -- can be given only in EMISSIONS_TRACKER_TOKEN or at the prompt.");
     let token = opts.token ?? io.env.EMISSIONS_TRACKER_TOKEN ?? null;
-    if (!opts.remove && !token) token = await ask("Collector token: ");
+    if (!opts.remove && !token) token = await ask("Collector token (not shown): ", { hide: true });
     await setupMachine({
       endpoint: endpoint ?? undefined,
       token,

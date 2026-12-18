@@ -6,6 +6,8 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PassThrough, Writable } from "node:stream";
+import { main } from "../bin/emissions-tracker.mjs";
 import {
   antigravityCommand, codexNotify, geminiTelemetry, mergeAntigravity, mergeCodexToml, mergeGemini, mergeRepoClaude,
   mergeRepoGeminiEnv, mergeSettings, removeAntigravity, removeCodexToml, removeGemini, removeSettings, setupMachine,
@@ -193,6 +195,44 @@ test("setup reads both answers from piped input", async () => {
   const config = JSON.parse(await readFile(join(home, ".emissions-tracker", "config.json"), "utf8"));
   assert.deepEqual(config, { endpoint: "http://127.0.0.1:9/x", token: "secret-piped", match: "x" });
 });
+
+/** Standard input and output as a terminal gives them to the command: the bytes typed, and raw mode that the reader turns on and off. */
+function terminal(...lines) {
+  const stdin = new PassThrough();
+  const modes = [];
+  Object.assign(stdin, { isTTY: true, setRawMode: (on) => (modes.push(on), stdin) });
+  let shown = "";
+  const out = Object.assign(new Writable({ write: (chunk, _encoding, done) => ((shown += chunk), done()) }), { isTTY: true, columns: 80 });
+  // One answer at a time, after its question is shown, as a person types.
+  lines.forEach((keys, i) => setTimeout(() => stdin.write(keys), 50 * (i + 1)));
+  return { stdin, out, modes, shown: () => shown };
+}
+
+const runInTerminal = (home, t) =>
+  withEnv(homeEnv(home), () => main(["setup", "--match", "x", "--no-check", "--tools", "claude"], { env: homeEnv(home), cwd: home, stdin: t.stdin, out: t.out, err: t.out }));
+
+test("setup: in a terminal the token prompt shows no typed characters, and the terminal leaves raw mode", { timeout: 10000 }, async () => {
+  const home = await mkdtemp(join(tmpdir(), "el-tty-"));
+  const t = terminal("http://127.0.0.1:9/x\r", "SECRET-tok\x7fen\r");
+  await runInTerminal(home, t);
+  assert.match(t.shown(), /127\.0\.0\.1:9\/x/, "the address prompt still shows what is typed");
+  assert.doesNotMatch(t.shown(), /SECRET/);
+  assert.equal(t.modes.at(-1), false);
+  const config = JSON.parse(await readFile(join(home, ".emissions-tracker", "config.json"), "utf8"));
+  assert.equal(config.token, "SECRET-toen"); // backspace still edits the hidden line
+});
+
+// Ctrl-D closes the reader only on an empty line, so the second case erases what it typed first (Ctrl-A, Ctrl-K).
+for (const [name, key] of [["Ctrl-C", "SECRET-part\x03"], ["Ctrl-D", "SECRET-part\x01\x0b\x04"]]) {
+  test(`setup: ${name} at the hidden token prompt stops setup, shows nothing typed, writes no token, and the terminal leaves raw mode`, { timeout: 10000 }, async () => {
+    const home = await mkdtemp(join(tmpdir(), "el-tty-"));
+    const t = terminal("http://127.0.0.1:9/x\r", key);
+    await assert.rejects(runInTerminal(home, t), /standard input is closed/);
+    assert.doesNotMatch(t.shown(), /SECRET/);
+    assert.equal(t.modes.at(-1), false);
+    await assert.rejects(readFile(join(home, ".emissions-tracker", "config.json"), "utf8"), { code: "ENOENT" });
+  });
+}
 
 test("hook: a closed output pipe does not make the hook fail", async () => {
   const home = await mkdtemp(join(tmpdir(), "el-epipe-"));
