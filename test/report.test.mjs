@@ -1070,9 +1070,11 @@ test("command line: an ai-use path option that is not text stops report, report 
     const run = (argv) => cli([...argv, "--config", config], { env, cwd: project });
     await assert.rejects(run(["report"]), { message });
     await assert.rejects(run(["report", "--json", "-"]), { message });
-    await assert.rejects(run(["serve", "--store", store, "--project", "*", "--report"]), { message });
-    // --live replaces liveStore, so only the other cases stop it.
-    if (name !== "liveStore") await assert.rejects(run(["report", "--live", store]), { message });
+    // --live and serve --report replace liveStore, so only the other cases stop them.
+    if (name !== "liveStore") {
+      await assert.rejects(run(["serve", "--store", store, "--project", "*", "--report"]), { message });
+      await assert.rejects(run(["report", "--live", store]), { message });
+    }
   }
   await assert.rejects(buildReport({ sources: [{ module: "ai-use", dir: true }] }, { today: "2026-12-13" }), { message: 'An "ai-use" source has "dir": true. "dir" must be the path of a folder, as text.' });
 });
