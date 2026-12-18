@@ -429,10 +429,21 @@ test("options: --key=value, empty values, and options that a command does not ta
       [["report", "--tools", "codex"], "report does not accept --tools. It accepts --html, --json, --live, --today and --config."],
       [["report", "--jsn", "out.json"], "report does not accept --jsn. It accepts --html, --json, --live, --today and --config."],
       [["push", "--match", "x", "--endpoint", ""], "No collector address. Run `emissions-tracker setup`, or give --endpoint."],
+      [["setup", "--remove=no", "--remove"], "--remove takes no value. Give --remove alone."],
+      [["report", "--help=no"], "--help takes no value. Give --help alone."],
+      [["report", "--=secret"], "An option has no name before its =. Give --name=value."],
+      [["report", "--__proto__=x"], "report does not accept --__proto__. It accepts --html, --json, --live, --today and --config."],
+      [["--token=secret", "setup"], "Give the command before its options, for example `emissions-tracker setup --token <token>`. Run `emissions-tracker help`."],
     ];
     for (const [argv, message] of cases) await assert.rejects(cli(argv, { env, cwd }), { message }, argv.join(" "));
+    // An empty --endpoint means no collector, also when EMISSIONS_TRACKER_ENDPOINT names one.
+    await assert.rejects(cli(["push", "--match", "x", "--endpoint", ""], { env: { ...env, EMISSIONS_TRACKER_ENDPOINT: "http://127.0.0.1:9" }, cwd }), { message: "No collector address. Run `emissions-tracker setup`, or give --endpoint." });
+    const ended = await cli(["estimate", "--", "--days", "2", "--"], { env, cwd });
+    assert.equal(ended.out[0], "AI use on this computer in the last 2 days", "an argument that is exactly -- is skipped");
     const hook = await cli(["hook", "--always", "--match", "x", "--tools", ""], { env, cwd });
     assert.deepEqual(hook.out, ["emissions-tracker hook: --tools needs a value. Give --tools <list>."]);
+    const quiet = await cli(["hook", "--always", "--quiet=no", "--match", "x"], { env, cwd });
+    assert.deepEqual(quiet.out, ["emissions-tracker hook: --quiet takes no value. Give --quiet alone."]);
     assert.deepEqual(await readdir(cwd), [], "no file written");
   });
 });

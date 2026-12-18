@@ -149,6 +149,12 @@ test("setup refuses the token from the flag, the environment and the prompt, wit
     assert.equal(r.code, 1, `${r.out}${r.err}`);
     assert.equal(r.err, "--token needs a value. Give --token <token>, or set EMISSIONS_TRACKER_TOKEN. Give a token that starts with -- as --token=<token>, in EMISSIONS_TRACKER_TOKEN or at the prompt.\n");
     assert.equal(await exists(h.config), false, "config.json written");
+    // A token that starts with -- after a bare --token is not read as an option, so no message shows it.
+    const dashed = await run(["setup", "--endpoint", c.base, "--match", "x", "--token", "--Zq9-dashed-token", "--no-check"], h.env, "");
+    assert.equal(dashed.code, 1, `${dashed.out}${dashed.err}`);
+    assert.equal(dashed.err, r.err);
+    assert.ok(!`${dashed.out}${dashed.err}`.includes("Zq9"), "the token is not shown");
+    assert.equal(await exists(h.config), false, "config.json written");
     assert.deepEqual(c.seen, [], "the collector got no request");
   } finally {
     await c.close();

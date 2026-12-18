@@ -89,10 +89,11 @@ Collecting and reporting
                 --today <date>    count entries up to this date (YYYY-MM-DD)
 
   Commands other than estimate accept --config <file> (default: emissions-tracker.json in this directory).
-  Give an option as --name value or --name=value. A command stops when it is given an
-  option that it does not take, or an option shown with <...> with no value or an empty
-  value. Exceptions: report --json with no value writes to standard output, and
-  --endpoint "" counts as not given. --help works with every command.
+  Give each option as --name value or as --name=value. A command stops when it gets an
+  option that it does not take. It also stops when an option shown with <...> has no
+  value or an empty value. There are two exceptions: report --json with no value writes
+  to standard output, and push and hook send nothing with --endpoint "" (setup then
+  uses the saved address or asks). --help works with every command.
   Docs: https://github.com/Ecosystem-Science-Lab/emissions-tracker
 `;
 
@@ -117,37 +118,38 @@ const ACCEPTS = {
   report: ["html", "json", "live", "today", "config"],
 };
 
-/**
- * Stop when the command does not take an option, when an option that takes a value has none or an empty one
- * (`--tools` at the end of the line, `--tools ""`), or when an option that takes no value has one (`--remove=no`).
- * An empty --endpoint is allowed: it means "no collector".
- */
-function checkArgs(command, opts) {
-  const accepted = ACCEPTS[command];
-  for (const [key, value] of Object.entries(opts)) {
-    if (!accepted.includes(key)) {
-      const names = accepted.map((k) => `--${k}`);
-      throw new Error(`${command} does not accept --${key}. It accepts ${names.slice(0, -1).join(", ")} and ${names.at(-1)}.`);
-    }
-    if (FLAGS.has(key) && value !== true) throw new Error(`--${key} takes no value. Give --${key} alone.`);
-    const empty = value === true || (typeof value === "string" && value.trim() === "" && key !== "endpoint");
-    if (empty && Object.hasOwn(VALUES, key)) throw new Error(`--${key} needs a value. Give --${key} ${VALUES[key]}.`);
-  }
-}
+const BARE_TOKEN = "--token needs a value. Give --token <token>, or set EMISSIONS_TRACKER_TOKEN. Give a token that starts with -- as --token=<token>, in EMISSIONS_TRACKER_TOKEN or at the prompt.";
 
-/** --key value and --key=value pairs; known flags take no value. Other words (such as the JSON that Codex's notify hook appends) are ignored, and so is an argument that is exactly "--". */
-export function parseArgs(argv) {
+/**
+ * --key value and --key=value pairs; known flags take no value. Other words (such as the JSON that Codex's notify hook
+ * appends) are ignored, and so is an argument that is exactly "--". With a command, each option is checked in order and
+ * the first wrong one stops the command before a later word is read: after a bare --token the next word can be the token,
+ * and no message shows it. A command stops when it does not take an option, when an option that takes a value has none
+ * or an empty one (`--tools`, `--tools ""`), or when an option that takes no value has one (`--remove=no`). An empty
+ * --endpoint is allowed: it means "no collector". Every checked command takes --help.
+ */
+export function parseArgs(argv, command = null) {
+  const accepted = command ? [...ACCEPTS[command], "help"] : null;
   const o = {};
   for (let i = 0; i < argv.length; i++) {
-    if (!argv[i].startsWith("--") || argv[i] === "--") continue;
-    const eq = argv[i].indexOf("=");
-    if (eq > 2) {
-      o[argv[i].slice(2, eq)] = argv[i].slice(eq + 1);
-      continue;
+    const arg = argv[i];
+    if (!arg.startsWith("--") || arg === "--") continue;
+    const eq = arg.indexOf("=");
+    const key = eq < 0 ? arg.slice(2) : arg.slice(2, eq);
+    if (accepted && !accepted.includes(key)) {
+      if (!key) throw new Error("An option has no name before its =. Give --name=value.");
+      const names = ACCEPTS[command].map((k) => `--${k}`);
+      throw new Error(`${command} does not accept --${key}. It accepts ${names.slice(0, -1).join(", ")} and ${names.at(-1)}.`);
     }
-    const key = argv[i].slice(2);
     const next = argv[i + 1];
-    o[key] = FLAGS.has(key) || next === undefined || next.startsWith("--") ? true : argv[++i];
+    const value = eq >= 0 ? arg.slice(eq + 1) : FLAGS.has(key) || next === undefined || next.startsWith("--") ? true : argv[++i];
+    if (accepted) {
+      if (FLAGS.has(key) && value !== true) throw new Error(`--${key} takes no value. Give --${key} alone.`);
+      if (key === "token" && value === true) throw new Error(BARE_TOKEN);
+      const empty = value === true || (typeof value === "string" && value.trim() === "" && key !== "endpoint");
+      if (empty && Object.hasOwn(VALUES, key)) throw new Error(`--${key} needs a value. Give --${key} ${VALUES[key]}.`);
+    }
+    o[key] = value;
   }
   return o;
 }
@@ -373,9 +375,9 @@ async function hookInput(stdin) {
  * The `hook` command. A Stop hook must never fail the turn, so an error is printed and the
  * function returns.
  */
-async function hook(opts, say, io) {
+async function hook(opts, say, io, wrong) {
   try {
-    await runHook(opts, say, io);
+    await runHook(opts, say, io, wrong);
   } catch (err) {
     say(`emissions-tracker hook: ${err.message}`);
   }
@@ -384,10 +386,11 @@ async function hook(opts, say, io) {
 /** The send ends at most this long after the hook's process started, well inside Claude Code's 120-second hook timeout. */
 const SEND_END_MS = 80_000;
 
-async function runHook(opts, say, io) {
+/** `wrong` is the error of a wrong option, reported only in a cloud session or with --always. */
+async function runHook(opts, say, io, wrong) {
   const { env } = io;
   if (!opts.always && !isCloudSession(env)) return;
-  checkArgs("hook", opts);
+  if (wrong) throw wrong;
   const input = await hookInput(io.stdin);
   const dir = env.CLAUDE_PROJECT_DIR || input.cwd || io.cwd;
   const { machine, project } = await context(opts, { env, cwd: dir });
@@ -487,7 +490,6 @@ async function setup(opts, say, io) {
       endpoint ??= machine.endpoint ?? (await ask("Collector base URL (for example https://example.org/ai-use): "));
       if (!endpoint) throw new Error("Give --endpoint <url>.");
     }
-    if (opts.token === true) throw new Error("--token needs a value. Give --token <token>, or set EMISSIONS_TRACKER_TOKEN. Give a token that starts with -- as --token=<token>, in EMISSIONS_TRACKER_TOKEN or at the prompt.");
     let token = opts.token ?? io.env.EMISSIONS_TRACKER_TOKEN ?? null;
     if (!opts.remove && !token) token = await ask("Collector token: ", { hide: true });
     // Close the reader before the collector check: in raw mode a key such as Ctrl-Y could show the token again.
@@ -617,12 +619,19 @@ export async function main(argv, io = {}) {
   io = { env: {}, stdin: null, out: discard, err: discard, ...io };
   const say = (s) => io.out.write(`${s}\n`);
   const [command, ...rest] = argv;
-  const opts = parseArgs(rest);
-  const quiet = opts.quiet ? () => {} : say;
-  if (Object.hasOwn(ACCEPTS, command)) {
-    if (opts.help) return say(HELP);
-    if (command !== "hook") checkArgs(command, opts);
+  const checked = Object.hasOwn(ACCEPTS, command);
+  let opts;
+  let wrong = null;
+  try {
+    opts = parseArgs(rest, checked ? command : null);
+  } catch (err) {
+    // A Stop hook must never fail, and outside a cloud session it does nothing, so the hook reports the error itself.
+    if (command !== "hook") throw err;
+    wrong = err;
+    opts = parseArgs(rest);
   }
+  const quiet = opts.quiet === true ? () => {} : say;
+  if (checked && !wrong && opts.help) return say(HELP);
   switch (command) {
     case "estimate":
       return estimate(opts, say, io);
@@ -635,7 +644,7 @@ export async function main(argv, io = {}) {
     case "tag":
       return tag(opts, say, io);
     case "hook":
-      return hook(opts, quiet, io);
+      return hook(opts, quiet, io, wrong);
     case "statusline":
       // The status line reads file descriptor 0 itself, at once, so it does not use io.stdin.
       return runStatusline({ env: io.env, stdout: io.out });
@@ -649,6 +658,8 @@ export async function main(argv, io = {}) {
     case "-h":
       return say(HELP);
     default:
+      // An option given before the command can be a token, so the message does not show it.
+      if (command.startsWith("-")) throw new Error("Give the command before its options, for example `emissions-tracker setup --token <token>`. Run `emissions-tracker help`.");
       throw new Error(`Unknown command "${command}". Run \`emissions-tracker help\`.`);
   }
 }
