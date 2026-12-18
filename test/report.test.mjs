@@ -1030,3 +1030,21 @@ test("report: a sum that ends in 5 rounds up in spite of binary arithmetic error
   assert.equal(pub.totals.credit.shown, -100);
   assert.equal(pub.years[0].values.hotel, 100);
 });
+
+test("command line: an ai-use dir that is not text stops report, report --live and serve --report with one line that names the settings file", async () => {
+  const root = await mkdtemp(join(tmpdir(), "el-dirtype-"));
+  const env = { ...homeEnv(root), EMISSIONS_TRACKER_TOKEN: "t" };
+  const store = join(root, "store");
+  await mkdir(store);
+  for (const dir of [true, 5, ["a"]]) {
+    const project = await mkdtemp(join(root, "p-"));
+    const config = join(project, "emissions-tracker.json");
+    await writeFile(config, JSON.stringify({ sources: [{ module: "ai-use", dir }] }));
+    const line = `An "ai-use" source in ${config} has "dir": ${JSON.stringify(dir)}. "dir" must be the path of a folder, as text.`;
+    const run = (argv) => cli([...argv, "--config", config], { env, cwd: project });
+    await assert.rejects(run(["report"]), { message: line });
+    await assert.rejects(run(["report", "--json", "-"]), { message: line });
+    await assert.rejects(run(["report", "--live", store]), { message: line });
+    await assert.rejects(run(["serve", "--store", store, "--project", "*", "--report"]), { message: line });
+  }
+});

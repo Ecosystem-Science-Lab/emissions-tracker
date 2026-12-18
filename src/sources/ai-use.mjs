@@ -57,15 +57,22 @@ function aiNotes({ missing, undated, modelless, summary }) {
 /** A time is valid when it is text that starts with a real calendar day YYYY-MM-DD and that Date.parse reads. */
 const hasTime = (c) => dayOf(c.ts) !== null && !Number.isNaN(Date.parse(c.ts));
 
-/** The folder of AI use files that an ai-use source reads, or null when its dir is empty or false. */
-export const aiUseDir = (options, resolve) => resolve(options.dir ?? "data/ai-use");
+/**
+ * The folder of AI use files that an ai-use source reads, or null when its dir is false, 0 or empty.
+ * A dir of another type (true, a number, a list) stops with a line that starts with `source`.
+ */
+export function aiUseDir(options, resolve, source = 'An "ai-use" source') {
+  const dir = options.dir ?? "data/ai-use";
+  if (dir && typeof dir !== "string") throw new Error(`${source} has "dir": ${JSON.stringify(dir)}. "dir" must be the path of a folder, as text.`);
+  return resolve(dir);
+}
 
 export default {
   name: "ai-use",
   options: ["dir", "liveStore", "factors", "modelClasses", "region"],
-  async load({ options, resolve, today }) {
+  async load({ options, resolve, today, config }) {
+    const dir = aiUseDir(options, resolve, config?.file ? `An "ai-use" source in ${config.file}` : undefined);
     const factors = await loadAiFactors(resolve(options.factors), options.modelClasses, options.region);
-    const dir = aiUseDir(options, resolve);
     const { rows, live } = await readAiRows({ dir, liveStore: resolve(options.liveStore) });
     // Only a dir that the settings give can be a typing error. The default folder gives no note.
     const missing = options.dir && dir && !(await isFolder(join(dir, "requests"))) ? missingFolderNote(join(options.dir, "requests"), join(dir, "requests")) : null;
