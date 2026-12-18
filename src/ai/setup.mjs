@@ -12,7 +12,7 @@
 import { chmod, copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { endpoints, homeDir, machineConfigFile, sameAddress } from "../config.mjs";
+import { addressParts, endpoints, homeDir, machineConfigFile, sameAddress } from "../config.mjs";
 import { readJson, readTextIfExists } from "../util/files.mjs";
 import { trimSlashes } from "../util/text.mjs";
 
@@ -386,12 +386,13 @@ const AGENT_SETTINGS = {
     format: JSON_FILE,
     hideToken(copy) {
       if (copy.env && typeof copy.env === "object" && HEADERS in copy.env) copy.env[HEADERS] = "<removed>";
+      hideAddress(copy.env, "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT");
     },
     address: (s) => s.env?.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT,
     setUp(settings, file, { urls, token, force }) {
       const { settings: next, conflicts } = mergeSettings(settings, telemetryEnv(urls.logs, token));
       if (conflicts.length && !force) return skipConflict(file, conflicts);
-      const note = conflicts.includes(HEADERS) ? `the earlier value of ${HEADERS} is not in the backup copy` : undefined;
+      const note = [conflicts.includes(HEADERS) ? `the earlier value of ${HEADERS} is not in the backup copy` : "", hiddenNote(settings.env?.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT)].filter(Boolean).join("; ") || undefined;
       return { next, note, done: `telemetry set in ${file}` };
     },
     remove(settings, { urls, verbatim }) {
@@ -432,6 +433,7 @@ const AGENT_SETTINGS = {
     format: JSON_FILE,
     hideToken(copy) {
       if (copy.telemetry && typeof copy.telemetry === "object" && "otlpHeaders" in copy.telemetry) copy.telemetry.otlpHeaders = "<removed>";
+      hideAddress(copy.telemetry, "otlpEndpoint");
     },
     address: (s) => s.telemetry?.otlpEndpoint,
     // Gemini CLI saves the base. The command gives that base back when it is read as an address of an earlier version.
@@ -439,10 +441,8 @@ const AGENT_SETTINGS = {
     setUp(settings, file, { urls, token, force }) {
       const { settings: next, conflicts } = mergeGemini(settings, geminiTelemetry(urls.base, token));
       if (conflicts.length && !force) return skipConflict(file, conflicts);
-      const note =
-        settings.telemetry?.otlpHeaders && !sameAddress(settings.telemetry.otlpEndpoint, urls.base)
-          ? "the earlier value of telemetry.otlpHeaders is not in the backup copy"
-          : undefined;
+      const headerNote = settings.telemetry?.otlpHeaders && !sameAddress(settings.telemetry.otlpEndpoint, urls.base) ? "the earlier value of telemetry.otlpHeaders is not in the backup copy" : "";
+      const note = [headerNote, hiddenNote(settings.telemetry?.otlpEndpoint)].filter(Boolean).join("; ") || undefined;
       return { next, note, done: `telemetry set in ${file}` };
     },
     remove(settings, { urls, verbatim }) {
@@ -467,6 +467,24 @@ const AGENT_SETTINGS = {
     },
     removedText: (file, removed) => `removed ${removed.join(", ")} from ${file}`,
   },
+};
+
+/** In a copy of settings, replaces the address `holder[key]` (a key that this package writes) by its scheme, host, port and path when it has a user name, password, query or fragment. */
+function hideAddress(holder, key) {
+  if (!holder || typeof holder !== "object" || !(key in holder)) return;
+  // A value that is not text (an array, an object) can hold an address with credentials, so it is not copied.
+  if (typeof holder[key] !== "string") {
+    holder[key] = "<removed>";
+    return;
+  }
+  const parts = addressParts(holder[key]);
+  if (parts.userInfo || parts.cut) holder[key] = parts.text ?? "<removed>";
+}
+
+/** The note for the log when setup replaces an address that the backup copy shows in a shortened form, or "". */
+const hiddenNote = (value) => {
+  const parts = addressParts(value);
+  return parts.userInfo || parts.cut ? "the user name, password, query and fragment of the earlier address are not in the backup copy" : "";
 };
 
 /** The settings of an agent as a backup writes them: the token is replaced, whatever address the file names. */
@@ -513,9 +531,15 @@ async function takeDown(entry, file, ctx, log, tool) {
     // No collector address is saved, so the values cannot be matched to this package. Name what the file sends to.
     const found = entry.address(settings);
     if (!found) return nothing;
-    // The value can be of any JSON type. The command names the tool, so it removes only the setting that was found here.
-    const text = String(found);
-    return { message: `left alone: ${file} sends telemetry to ${text}, and no collector address is saved. Run setup --remove --endpoint ${shellQuote(entry.endpointFor?.(text) ?? text)} --tools ${tool} to remove it` };
+    // The value can be of any JSON type. It is shown without user info, query and fragment, which can be credentials of another service.
+    if (typeof found !== "string") return { message: `left alone: ${file} sends telemetry to a value that is not text, and no collector address is saved. To remove it, edit the telemetry settings in that file (docs/agents.md).` };
+    const shown = addressParts(found);
+    const head = `left alone: ${file} sends telemetry to ${shown.text ?? "an address that this message does not show"}, and no collector address is saved.`;
+    if (shown.cut) return { message: `${head} This message does not show the user name, password, query or fragment of that address. emissions-tracker never writes an address with a query or fragment.` };
+    // A command would put the password in the shell history, so no command is given.
+    if (shown.userInfo) return { message: `${head} The address has a user name or password, so it is not shown. To remove it, edit the telemetry settings in that file (docs/agents.md).` };
+    if (shown.text === null) return { message: `${head} To remove it, edit the telemetry settings in that file (docs/agents.md).` };
+    return { message: `${head} Run setup --remove --endpoint ${shellQuote(entry.endpointFor?.(shown.text) ?? shown.text)} --tools ${tool} to remove it` };
   }
   const r = entry.remove(settings, ctx);
   if (!r.removed.length) return nothing;
@@ -594,18 +618,28 @@ export async function setupMachine(opts) {
       log(`${configFile} was not changed, because removal failed for ${failed.join(", ")}.`);
     } else if (configExisted && o.tools) {
       log(`token kept in ${configFile}, because the other agents use it. Run setup --remove with no --tools to delete it.`);
+    } else if (configExisted && o.endpoint != null && (addressParts(config.endpoint).userInfo || addressParts(config.removed_endpoint).userInfo)) {
+      // A removal with --endpoint can miss the agents of the saved address, and the saved address is the only record of them. Only a removal with no --endpoint reads it as saved.
+      log(`${configFile} was not changed, because the saved address has a user name or password and --endpoint was given. Run setup --remove with no --endpoint to remove the settings for the saved address.`);
     } else if (configExisted) {
       // The address is kept as removed_endpoint, which only `setup --remove` reads, so a second removal can still find the settings.
+      // An address with a user name or password is never kept, and one that an earlier version kept is deleted.
+      const hasUserInfo = (v) => addressParts(v).userInfo;
       const hadToken = "token" in config;
-      if (config.endpoint) config.removed_endpoint = config.endpoint;
-      if (hadToken || "endpoint" in config) {
+      let changed = false;
+      if (hasUserInfo(config.removed_endpoint) || (config.endpoint && hasUserInfo(config.endpoint) && "removed_endpoint" in config)) {
+        delete config.removed_endpoint;
+        changed = true;
+      }
+      if (config.endpoint && !hasUserInfo(config.endpoint)) config.removed_endpoint = config.endpoint;
+      if (hadToken || "endpoint" in config || changed) {
         delete config.token;
         delete config.endpoint;
         await writeText(configFile, JSON_FILE.text(config), { secret: true, log });
       }
       if (hadToken) log(`token removed from ${configFile}`);
     }
-    log("Backup copies that an earlier version made of agent settings files (names ending in .bak-<time>) can contain the token. Delete them when you no longer need them.");
+    log("Backup copies that an earlier version made of agent settings files (names ending in .bak-<time>) can contain the token or a password in the collector address. Delete them when you no longer need them.");
     if (failed.length) throw new Error(`setup --remove could not change ${failed.join(", ")}. Correct each file, then run the same command again.`);
     return { tools };
   }

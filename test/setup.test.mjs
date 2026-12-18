@@ -1077,7 +1077,8 @@ test("setup --remove with no saved address: a settings value that is not text is
   const objectBefore = await snapshot(h);
   const r = await runSetupWith("unused", ["--remove", "--tools", "claude"], h.env);
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /claude: left alone: .* Run setup --remove --endpoint /);
+  assert.match(r.out, /claude: left alone: .* sends telemetry to a value that is not text, and no collector address is saved\. To remove it, edit the telemetry settings in that file \(docs\/agents\.md\)\./);
+  assert.ok(!r.out.includes("--endpoint"), r.out);
   assert.equal(await snapshot(h), objectBefore);
 });
 

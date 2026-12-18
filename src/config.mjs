@@ -22,6 +22,8 @@ export const machineConfigFile = (env = process.env) => join(machineHome(env), "
 
 export const loadMachineConfig = async (env = process.env) => readJson(machineConfigFile(env), { missing: {} });
 
+const USER_INFO = "Not a collector URL. A collector URL has no user name or password. Give the address without them, and give the collector token to setup with --token or in EMISSIONS_TRACKER_TOKEN.";
+
 const NOT_URL = "Not a collector URL. Give a valid HTTP or HTTPS base URL, for example https://example.org/ai-use.";
 
 /**
@@ -33,6 +35,8 @@ function parseCollector(url) {
   const text = String(url || "").trim();
   // The calls and logs paths are added to the end, so a query or fragment would swallow them.
   if (/[?#]/.test(text)) throw new Error("Not a collector URL. A collector URL has no query and no fragment.");
+  // A user name or password in the address would be written to settings files and backup copies, and Node's fetch refuses to send to it with an error that repeats it.
+  if (addressParts(text).userInfo) throw new Error(USER_INFO);
   const raw = trimSlashes(text).replace(/\/v1\/(logs|calls)$/, "");
   const base = trimSlashes(raw);
   // One suffix is removed. A second one would be a path of the collector, and reading the saved address again would remove it.
@@ -50,6 +54,31 @@ function parseCollector(url) {
 }
 
 const SLASH_BEFORE_SUFFIX = "Not a collector URL. Remove the slash before /v1/logs or /v1/calls, or give the base URL, for example https://example.org/ai-use.";
+
+/**
+ * One rule for the parts of an address that a message or a backup copy must not show, read the way the URL parser that `fetch` and the agents use reads it.
+ * Returns { text, userInfo, cut }. `userInfo` is true when the address has a user name or password, and `cut` when it has a query or fragment.
+ * `text` is the address as written when it has neither. Otherwise it is the scheme, host, port and path only, or null when those cannot be told
+ * (no scheme, or text that is not a URL). `text` is null for a value that is not text.
+ */
+export function addressParts(value) {
+  if (typeof value !== "string") return { text: null, userInfo: false, cut: false };
+  const t = value.trim();
+  const cut = /[?#]/.test(t);
+  let u = null;
+  try {
+    u = new URL(t);
+  } catch {
+    // Not an absolute URL: read it as text below.
+  }
+  if (u?.host) {
+    const userInfo = Boolean(u.username || u.password);
+    return { text: userInfo || cut ? `${u.protocol}//${u.host}${u.pathname}` : t, userInfo, cut };
+  }
+  // No host: the text has no scheme (user:pw@host/x, //user:pw@host/x), or a scheme that has no authority. Any @ in the text counts as user info, also one after a ? or #.
+  if (t.includes("@")) return { text: null, userInfo: true, cut };
+  return { text: t.replace(/[?#][\s\S]*$/, ""), userInfo: false, cut };
+}
 
 /**
  * The collector URLs for a base URL. The base is the address under which the collector answers
@@ -126,6 +155,8 @@ export function tokenFor(dest, machine, env = process.env) {
     if (target(saved) === target(dest)) return { token: machine.token, withheld: false, saved };
   } catch {
     // No usable saved endpoint, or a destination that is not an address: the token cannot be matched.
+    // The notice names the saved text, without any user name, password, query or fragment.
+    if (typeof machine.endpoint === "string" && machine.endpoint.trim()) saved = addressParts(machine.endpoint).text ?? "the saved address";
   }
   return { token: null, withheld: true, saved };
 }

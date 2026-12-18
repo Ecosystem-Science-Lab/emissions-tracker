@@ -119,7 +119,7 @@ export async function pushCalls(found, { url, token, stateFile, batchSize = 1000
       body: JSON.stringify({ calls: batch.map(([, , r]) => r) }),
     });
     if (res.status >= 300 && res.status < 400) {
-      throw new Error(`${url} answered with a redirect (${res.status}) to ${res.headers.get("location") ?? "another address"}. Nothing more was sent. Save the final address with emissions-tracker setup.`);
+      throw new Error(`${url} answered with a redirect (${res.status}) to another address. Nothing more was sent. Save the final address with emissions-tracker setup.`);
     }
     if (!res.ok) throw new Error(`${url} answered ${res.status}. ${pushed} records were sent before this.`);
     const reply = await res.json().catch(() => null);

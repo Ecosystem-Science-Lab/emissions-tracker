@@ -310,7 +310,7 @@ test("a redirect from the collector is an error, and the token is not sent again
     const row = { ...blankCall(), id: "x1", request_id: "r1", ts: "2026-03-01T00:00:00Z", model: "m1", tool: "claude-code", source: "claude-code", session: "s1", input: 1, output: 1 };
     await assert.rejects(
       pushCalls(new Map([["x1", row]]), { url: `http://127.0.0.1:${redirecting.address().port}/v1/calls`, token: "t", stateFile }),
-      /answered with a redirect \(307\) to http:\/\/127\.0\.0\.1:\d+\/ai-use\/v1\/calls\. Nothing more was sent/,
+      /answered with a redirect \(307\) to another address\. Nothing more was sent/,
     );
     assert.deepEqual(target.seen, []);
   } finally {
