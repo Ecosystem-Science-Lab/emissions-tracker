@@ -240,7 +240,8 @@ test("setup: U+2028 at the hidden token prompt never shows the token; setup save
   assert.equal(t.modes.at(-1), false);
   const config = await readFile(join(home, ".emissions-tracker", "config.json"), "utf8").catch(() => null);
   if (error) {
-    assert.match(error.message, /^Give a token that has no character above U\+00FF/);
+    // U+2028 is white space too, so the white-space rule can speak first.
+    assert.match(error.message, /^Give a token that has no (character above U\+00FF|spaces, line breaks or other control characters)/);
     assert.doesNotMatch(error.message, /SECRET/);
     assert.equal(config, null);
   } else {
