@@ -385,28 +385,27 @@ const GUARD = "was not changed, because the saved address has a user name or pas
 /** Removal with --endpoint while the saved address has user info: config.json stays, and a plain removal then clears everything. */
 async function guarded(h, endpoints) {
   const configBefore = await readFile(h.config, "utf8");
-  let guardedOut = "";
+  const runs = [];
   for (const endpoint of endpoints) {
     const r = await run(["setup", "--remove", "--endpoint", endpoint], h.env);
     assert.equal(r.code, 0, `${endpoint}: ${r.out}`);
     assert.ok(r.out.includes(GUARD), `${endpoint}: ${r.out}`);
     NO_SECRET(r.out, endpoint);
-    guardedOut += r.out;
+    runs.push(r.out);
     assert.equal(await readFile(h.config, "utf8"), configBefore, `${endpoint}: config.json changed`);
   }
   const plain = await run(["setup", "--remove"], h.env);
   assert.equal(plain.code, 0, plain.out);
   NO_SECRET(plain.out, "plain removal");
-  // An --endpoint that names the saved address as saved removes its settings in the first run. Later runs find nothing.
-  return guardedOut + plain.out;
+  return { runs, plain: plain.out };
 }
 
 test("a removal with --endpoint leaves config.json alone while the saved address has user info", async () => {
   const h = await home();
   await install(h, { saved: U, claude: `${U}/v1/logs`, gemini: U });
-  const out = await guarded(h, ["http://127.0.0.1:9/other", "http://127.0.0.1:9/another"]);
-  assert.match(out, /claude: removed/);
-  assert.match(out, /gemini: removed/);
+  const { runs, plain } = await guarded(h, ["http://127.0.0.1:9/other", "http://127.0.0.1:9/another"]);
+  assert.match(plain, /claude: removed/);
+  assert.match(plain, /gemini: removed/);
   const text = await everything(h.root);
   assert.ok(!text.includes("tok-old"), "the old token is left");
   NO_SECRET(JSON.stringify(JSON.parse(await readFile(h.config, "utf8"))), "config.json");
@@ -415,9 +414,10 @@ test("a removal with --endpoint leaves config.json alone while the saved address
 test("a saved address that ends in /v1/logs with user info is cleared by a plain removal after guarded ones", async () => {
   const h = await home();
   await install(h, { saved: `${U}/v1/logs`, claude: `${U}/v1/logs/v1/logs`, gemini: `${U}/v1/logs` });
-  const out = await guarded(h, [`${U}/v1/logs`, "http://127.0.0.1:9/other"]);
-  assert.match(out, /claude: removed/);
-  assert.match(out, /gemini: removed/);
+  const { runs, plain } = await guarded(h, [`${U}/v1/logs`, "http://127.0.0.1:9/other"]);
+  assert.match(runs[0], /claude: removed/);
+  assert.match(runs[0], /gemini: removed/);
+  assert.match(plain, /claude: nothing to remove/);
   assert.ok(!(await everything(h.root)).includes("tok-old"), "the old token is left");
   NO_SECRET(await readFile(h.config, "utf8"), "config.json");
 });
@@ -428,11 +428,23 @@ test("a removed_endpoint with user info alone also keeps config.json while --end
   await writeFile(h.config, JSON.stringify({ removed_endpoint: U, match: "x" }));
   await writeFile(h.claude, JSON.stringify({ env: { OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: `${U}/v1/logs`, OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Bearer tok-old" } }));
   await writeFile(h.gemini, JSON.stringify({ telemetry: { enabled: true, otlpEndpoint: U, otlpHeaders: { Authorization: "Bearer tok-old" } } }));
-  const out = await guarded(h, ["http://127.0.0.1:9/other", "http://127.0.0.1:9/another"]);
-  assert.match(out, /claude: removed/);
-  assert.match(out, /gemini: removed/);
+  const { runs, plain } = await guarded(h, ["http://127.0.0.1:9/other", "http://127.0.0.1:9/another"]);
+  assert.match(plain, /claude: removed/);
+  assert.match(plain, /gemini: removed/);
   assert.ok(!(await everything(h.root)).includes("tok-old"), "the old token is left");
   NO_SECRET(await readFile(h.config, "utf8"), "config.json");
+});
+
+test("a removed_endpoint list with an address that has user info keeps config.json while --endpoint is given", async () => {
+  const h = await home();
+  await mkdir(h.env.EMISSIONS_TRACKER_HOME, { recursive: true });
+  await writeFile(h.config, JSON.stringify({ endpoint: "http://127.0.0.1:9/a", token: "tok-old", match: "x", removed_endpoint: ["http://127.0.0.1:9/r", U] }));
+  const before = await readFile(h.config, "utf8");
+  const r = await run(["setup", "--remove", "--endpoint", "http://127.0.0.1:9/other"], h.env);
+  assert.equal(r.code, 0, r.out);
+  assert.ok(r.out.includes(GUARD), r.out);
+  NO_SECRET(r.out, "removal");
+  assert.equal(await readFile(h.config, "utf8"), before, "config.json changed");
 });
 
 test("a removed_endpoint with a query that no setup wrote is deleted by a full removal and never printed", async () => {
