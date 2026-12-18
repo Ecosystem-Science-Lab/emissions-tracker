@@ -85,6 +85,15 @@ test("hook: an unknown ai-use option is printed, and no file is written", async 
   await assert.rejects(readdir(join(dir, "data")));
 });
 
+test("hook: a factors option that is not text is printed after the AI use file is written", async () => {
+  const { dir, env } = await cloudProject();
+  await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use", factors: true }] }));
+  const lines = [];
+  await hook({ tools: "claude" }, (s) => lines.push(s), env, { session_id: "sess-0006-abcd" });
+  assert.ok(lines.join("\n").includes(`emissions-tracker hook: The first "ai-use" source in ${join(dir, "emissions-tracker.json")} has "factors": true. "factors" must be the path of a file, as text.`), lines.join("\n"));
+  assert.deepEqual(await readdir(join(dir, "data", "ai-use", "requests")), ["cloud-sess0006abcd.jsonl"]);
+});
+
 test("hook: an absolute dir is where the file is written", async () => {
   const { root, env } = await cloudProject();
   const elsewhere = join(root, "elsewhere", "ai");

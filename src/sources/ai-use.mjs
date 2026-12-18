@@ -20,6 +20,7 @@ import { digitsFor } from "../report/text.mjs";
 import { dayOf } from "../util/dates.mjs";
 import { isFolder, readJsonl, readJsonlDir } from "../util/files.mjs";
 import { missingFolderNote } from "./file-notes.mjs";
+import { checkPath, sourceIn } from "./path-options.mjs";
 
 /** Every AI use row: the AI use files, plus the collector's store when one is given. */
 export async function readAiRows({ dir, liveStore }) {
@@ -57,15 +58,6 @@ function aiNotes({ missing, undated, modelless, summary }) {
 /** A time is valid when it is text that starts with a real calendar day YYYY-MM-DD and that Date.parse reads. */
 const hasTime = (c) => dayOf(c.ts) !== null && !Number.isNaN(Date.parse(c.ts));
 
-/** A value as an error line shows it: true, 5, a list or an object. */
-const shown = (v) => (Array.isArray(v) ? "a list" : v !== null && typeof v === "object" ? "an object" : String(v));
-
-/** A path option that is true, a number, a list or an object stops with a line that names the option. False, 0, empty text and null pass. */
-function checkPath(options, name, what, source) {
-  const v = options[name];
-  if (v && typeof v !== "string") throw new Error(`${source} has "${name}": ${shown(v)}. "${name}" must be the path of a ${what}, as text.`);
-}
-
 /**
  * The folder of AI use files that an ai-use source reads, or null when its dir is false, 0 or empty.
  * A dir of another type stops with a line that starts with `source`.
@@ -79,7 +71,7 @@ export default {
   name: "ai-use",
   options: ["dir", "liveStore", "factors", "modelClasses", "region"],
   async load({ options, resolve, today, config }) {
-    const source = config?.file ? `An "ai-use" source in ${config.file}` : 'An "ai-use" source';
+    const source = sourceIn("ai-use", config);
     const dir = aiUseDir(options, resolve, source);
     checkPath(options, "factors", "file", source);
     checkPath(options, "liveStore", "folder", source);
