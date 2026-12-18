@@ -22,6 +22,7 @@ import { startServer } from "../src/collector/node-server.mjs";
 import { DEFAULT_SOURCES } from "../src/sources/defaults.mjs";
 import { BUILTIN_SOURCES, checkOptions, resolverFor } from "../src/sources/index.mjs";
 import { aiUseDir, unplacedModelsNote } from "../src/sources/ai-use.mjs";
+import { checkPath } from "../src/sources/path-options.mjs";
 import { dayOf } from "../src/util/dates.mjs";
 import { readJsonlDir, readTextIfExists } from "../src/util/files.mjs";
 
@@ -192,6 +193,7 @@ async function collect(opts, say, io) {
 function aiOptions(project) {
   const ai = sourceOptions(project, "ai-use") ?? {};
   checkOptions(BUILTIN_SOURCES["ai-use"], ai, "ai-use");
+  checkPath(ai, "factors", "file", project.file ? `The first "ai-use" source in ${project.file}` : 'The first "ai-use" source');
   return ai;
 }
 

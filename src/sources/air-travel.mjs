@@ -6,11 +6,14 @@ import { loadFlightFactors, summarizeTravel, travelByMonth } from "../travel/fli
 import { dayOf } from "../util/dates.mjs";
 import { readJson } from "../util/files.mjs";
 import { MISSING, missingFileNote, undatedNote } from "./file-notes.mjs";
+import { checkPath, sourceIn } from "./path-options.mjs";
 
 export default {
   name: "air-travel",
   options: ["file", "flightFactors", "airports"],
-  async load({ options, resolve, today }) {
+  async load({ options, resolve, today, config }) {
+    const source = sourceIn("air-travel", config);
+    for (const name of ["file", "flightFactors", "airports"]) checkPath(options, name, "file", source);
     const file = resolve(options.file ?? "data/travel.json");
     const read = await readJson(file, { missing: MISSING });
     const travel = read === MISSING || read === null ? { trips: [] } : read;

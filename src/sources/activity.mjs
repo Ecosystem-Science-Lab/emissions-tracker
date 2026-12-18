@@ -12,6 +12,7 @@
 import { dayOf, monthOf } from "../util/dates.mjs";
 import { readJson, readTextIfExists } from "../util/files.mjs";
 import { MISSING, missingFileNote, undatedNote } from "./file-notes.mjs";
+import { checkPath, sourceIn } from "./path-options.mjs";
 
 const range = (v) =>
   typeof v === "number" && Number.isFinite(v)
@@ -40,8 +41,9 @@ export async function readActivity(file) {
 export default {
   name: "activity",
   options: ["file", "unit", "kg_co2e_per_unit", "factor_name", "factor_version"],
-  async load({ options, resolve, today }) {
+  async load({ options, resolve, today, config }) {
     if (!options.key || !options.file) throw new Error('The "activity" source needs "key" and "file"');
+    checkPath(options, "file", "file", sourceIn("activity", config));
     const base = range(options.kg_co2e_per_unit);
     const months = {};
     const file = resolve(options.file);

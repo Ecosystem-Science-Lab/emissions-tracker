@@ -413,6 +413,10 @@ test("collect without --dir: stops before it writes when the first ai-use source
     await nothing(c.project);
   }
 
+  const bad = await setup([{ module: "ai-use", factors: true }]);
+  await assert.rejects(bad.collect(), { message: `The first "ai-use" source in ${bad.config} has "factors": true. "factors" must be the path of a file, as text.` });
+  await nothing(bad.project);
+
   const second = await setup([{ ...ai(false), key: "a" }, { ...ai("b"), key: "b" }]);
   await assert.rejects(second.collect(), /The first "ai-use" source in .* has "dir": false, so it reads no folder/);
   await nothing(second.project);
