@@ -30,8 +30,40 @@ test("collector: telemetry is stored once, with token, type and size checks", as
   assert.equal((await c.handle(post("/v1/logs", "x", { type: "application/x-protobuf" }))).status, 415);
   assert.equal((await c.handle(post("/v1/logs", "{not json"))).status, 400);
   assert.equal((await c.handle(post("/v1/metrics", {}))).status, 200);
+  assert.equal((await createCollector({ token: "", store, project: "x", log: quiet }).handle(post("/v1/metrics", {}))).status, 503);
   assert.equal((await c.handle(post("/v1/other", {}))).status, 404);
   assert.equal((await createCollector({ token: "", store, project: "x", log: quiet }).handle(post("/v1/logs", {}))).status, 503);
+});
+
+test("collector: /v1/metrics and /v1/traces need the token, answer as /v1/logs does, and keep nothing", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "el-discard-"));
+  const server = startServer({ port: 0, token: "secret", storeDir: dir, project: ["my-project"], log: quiet });
+  await new Promise((r) => server.once("listening", r));
+  const body = await readFile(fx("otlp-claude-code-2.1.339.json"), "utf8");
+  const send = (path, auth) =>
+    fetch(`http://127.0.0.1:${server.address().port}/ai-use${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(auth ? { authorization: auth } : {}) },
+      body,
+    });
+  try {
+    const refusedLogs = await send("/v1/logs", "Bearer wrong");
+    assert.equal(refusedLogs.status, 401);
+    const refusedText = await refusedLogs.text();
+    for (const path of ["/v1/metrics", "/v1/traces"]) {
+      for (const auth of [undefined, "Bearer wrong"]) {
+        const res = await send(path, auth);
+        assert.equal(res.status, 401, `${path} with ${auth ?? "no token"}`);
+        assert.equal(await res.text(), refusedText);
+      }
+      const ok = await send(path, "Bearer secret");
+      assert.equal(ok.status, 200);
+      assert.deepEqual(await ok.json(), { partialSuccess: {} });
+    }
+    assert.equal((await fileStore(dir).read()).length, 0, "nothing is stored from these paths");
+  } finally {
+    server.close();
+  }
 });
 
 test("collector: pushed rows are cleaned before they are stored", async () => {

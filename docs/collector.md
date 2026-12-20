@@ -109,8 +109,8 @@ Cloud coding sessions start from a fresh container without the settings `setup` 
 |---|---|---|
 | `POST <base>/v1/logs` | OTLP/HTTP JSON logs | `{"partialSuccess":{}}` |
 | `POST <base>/v1/calls` | `{"calls": [AI use rows]}`, at most 5,000 | `{"received", "accepted", "stored", "refused"}` |
-| `POST <base>/v1/metrics`, `/v1/traces` | anything | `{"partialSuccess":{}}`, nothing kept |
+| `POST <base>/v1/metrics`, `/v1/traces` | OTLP/HTTP metrics or traces | `{"partialSuccess":{}}`, nothing kept |
 
-`/v1/logs` and `/v1/calls` need `Authorization: Bearer <token>` and a JSON content type. `/v1/metrics` and `/v1/traces` answer 200 to every POST, without a token, and keep nothing. Status codes on `/v1/logs` and `/v1/calls`: 401 wrong token, 413 body over 4 MB, 415 not JSON (set the exporter protocol to `http/json`), 503 no token or store configured.
+Every route needs `Authorization: Bearer <token>`. `/v1/logs` and `/v1/calls` also need a JSON content type. `/v1/metrics` and `/v1/traces` keep nothing: with the correct token they answer `{"partialSuccess":{}}`. Every exporter signal must send the same token. Status codes on every route: 401 wrong or missing token, 503 no token or store configured. Status codes on `/v1/logs` and `/v1/calls`: 413 body over 4 MB, 415 not JSON (set the exporter protocol to `http/json`).
 
 On `/v1/calls`, `accepted` is lower than `received` when the collector refuses rows, for example rows of a tool that is not built in and was not named with `--tools`. `refused` lists the positions in `calls` of the refused rows. `push` records the accepted rows as sent, prints how many rows the collector refused, and sends the refused rows again on its next run. A reply with no `accepted` number (a login page, for example) is an error, and `push` records nothing from that batch. A reply with `accepted` but no `refused` list (an earlier collector version) leads `push` to record no row of that batch. A redirect is also an error: `push` and `setup` do not follow redirects, because that would send the token again. Give the final address.
