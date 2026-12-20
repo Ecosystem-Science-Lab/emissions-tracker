@@ -64,6 +64,9 @@ test("collector: /v1/metrics and /v1/traces need the token, answer as /v1/logs d
       assert.equal(ok.status, 200);
       assert.deepEqual(await ok.json(), { partialSuccess: {} });
     }
+    const get = await fetch(`http://127.0.0.1:${server.address().port}/ai-use/v1/metrics`, { headers: { authorization: "Bearer secret" } });
+    assert.equal(get.status, 405);
+    assert.equal(await get.text(), "");
     assert.equal((await fileStore(dir).read()).length, 0, "nothing is stored from these paths");
     assert.deepEqual(lines.filter((l) => l.includes("secret") || l.includes("wrong")), [], "no token in the log");
   } finally {
