@@ -82,7 +82,8 @@ export ANTIGRAVITY_OTEL_RESOURCE_ATTRIBUTES=project=my-project
 - The shared CLI server (`agy server`, "Shared Server" setting) keeps the environment of the session that started it, so a tag set in another terminal does not apply. Use standalone sessions.
 - `setup --remove` cannot remove these variables. Delete them yourself when you remove setup, and change the token in them when you change the token. A request with an old token gets the answer 401 on `/v1/logs`.
 - The collector keeps only the counts, model, response ID, conversation ID and time of each `antigravity.gen_ai.usage` record. It leaves out a record that lacks the response ID, model, conversation ID, a valid time or any of the five token counts (input, output, cache read, cache creation, thinking), so an incomplete record never hides a status line row. It ignores the other `agy` events.
-- The variable values in this section and the live behaviour of `agy` 1.6.1 have not yet been checked against a real client (see "Not yet verified").
+- `agy` also reads the tag from `OTEL_RESOURCE_ATTRIBUTES`, but that variable also tags other programs that read it from the shell. `emissions-tracker tag` does not tag agy: agy does not read `.gemini/.env`.
+- These values were checked with agy 1.6.1 on 2026-12-20 (see Tested Agent Versions).
 
 ## Counting Conventions
 
@@ -90,13 +91,13 @@ Every row uses one convention: `input` is fresh input (no cache reads or writes)
 
 - Gemini reports prompt tokens including cached ones, and output without thinking tokens. The readers convert.
 - Codex reports input including cached tokens, and output including reasoning tokens. The readers convert.
-- Antigravity telemetry reports input including cache reads and writes (the OpenTelemetry GenAI convention), and output including thinking tokens. The reader converts. Whether `agy` follows the convention is not yet checked with a real client.
+- Antigravity telemetry (agy 1.6.1) reports input without cache reads, and output including thinking tokens. This is the package convention, so the collector keeps the counts as sent. It is not the OpenTelemetry GenAI convention, which includes cache reads in input. Whether input includes cache writes is not checked, because no live run had a cache write.
 
 ## Removal of Duplicate Requests
 
 - A row's key is its request or response ID where the agent gives one (Claude Code `requestId`, Codex `response_id`). The same request from telemetry, a push and an AI use file merges into one row, with the largest count per field.
 - Claude Code logs one response as several lines that repeat the same usage; they merge by message ID.
-- Gemini telemetry has no request ID. Antigravity telemetry has one (the response ID), but its status line has none, so the two routes cannot be matched by key. Rows read from Gemini and Codex files and from the Antigravity status line are marked `keyless`. Antigravity telemetry rows merge by response ID, so a batch sent twice, or a collector restart, counts each request once. This needs the status line `conversation_id` to equal `gen_ai.conversation.id`, which is not yet checked with a real client. In a session that also has telemetry, keyless rows from the first telemetry event to the last (allowing one minute of difference at each end) are dropped. A session where telemetry was switched on or off halfway is counted once: rows before the first and after the last telemetry event are kept. A gap inside that time (telemetry off, then on again) is still dropped. Status line rows that were pushed before keyless marking existed have no flag, so they can count twice when the conversation started before the upgrade and telemetry was turned on by hand part way through.
+- Gemini telemetry has no request ID. Antigravity telemetry has one (the response ID), but its status line has none, so the two routes cannot be matched by key. Rows read from Gemini and Codex files and from the Antigravity status line are marked `keyless`. Antigravity telemetry rows merge by response ID, so a batch sent twice, or a collector restart, counts each request once. The status line `conversation_id` equals `gen_ai.conversation.id` (checked with agy 1.6.1), so the rule can match the two routes. In a session that also has telemetry, keyless rows from the first telemetry event to the last (allowing one minute of difference at each end) are dropped. A session where telemetry was switched on or off halfway is counted once: rows before the first and after the last telemetry event are kept. A gap inside that time (telemetry off, then on again) is still dropped. Status line rows that were pushed before keyless marking existed have no flag, so they can count twice when the conversation started before the upgrade and telemetry was turned on by hand part way through.
 - Claude Code shortfall rows (requests in Claude Code's session total but missing from its logs) are dropped when telemetry covers the whole session.
 
 ## Tested Agent Versions
@@ -106,11 +107,11 @@ Checked with real clients against a local collector and a stand-in model API, De
 - **Claude Code 2.1.339**: event and attribute names match the captured payload. The telemetry `request_id` equals the log `requestId`, with equal token counts. Telemetry includes requests the logs miss: in a session with one web search, telemetry and Claude Code's own total both gave 3 requests; the log gave 2.
 - **Gemini CLI 0.73.0**: it posted JSON to `/v1/logs` with the token and the tag from `.gemini/.env`. Its telemetry and its session recording give the same counts and merge to one record.
 - **Codex 0.175.0**: the notify line written by setup ran the push after a turn. Its telemetry, read separately, gave the same counts.
-- **Antigravity 1.6.1**: the usage record names come from a captured payload (`otlp-antigravity-1.6.1.json`), in which the IDs and the second usage record are made up and the prompt text is removed. The status line recorder was tested with sample input only.
+- **Antigravity 1.6.1** (2026-12-20, real client, local collector at a path prefix): one prompt with the variables above stored one row with the counts that agy's own JSON output gave. In a cached turn, input_tokens excluded the cache reads. With `--effort high`, output 195 included thinking 192. In an interactive session with the status line set by `--settings`, the status line conversation ID equaled the telemetry conversation ID, and the report counted 4 requests for 4 telemetry rows. `OTEL_RESOURCE_ATTRIBUTES` alone gave the tag; `.gemini/.env` did not. With `ANTIGRAVITY_OTEL_TRACES_EXPORTER=none`, agy sent nothing to `/v1/traces`. No prompt text or token reached the store or the log. The fixture `otlp-antigravity-1.6.1.json` comes from a captured payload; its IDs and its second usage record are made up.
 
 Not yet verified:
 
-- Antigravity telemetry with a live collector, including whether input counts include cache reads, whether thinking tokens are in the output count, whether the status line and telemetry give the same conversation ID, and which tag variables `agy` reads. Antigravity status line with a real client, including whether `current_usage.input_tokens` leaves out cache reads (the recorder assumes it does, as Claude Code's status line does).
+- Antigravity: whether telemetry input includes cache writes, and whether the status line `current_usage.input_tokens` leaves out cache reads (the recorder assumes it does).
 - Claude and Codex desktop apps. They read the same settings files, so they should report the same way.
 
 ## Known Gaps

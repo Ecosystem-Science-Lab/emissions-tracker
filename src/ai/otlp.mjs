@@ -120,9 +120,10 @@ export const OTEL_EVENTS = {
   },
   // Antigravity CLI (agy). Names from payloads captured from agy 1.6.1 (December 2026), not from
   // Google's documentation, so they can change. One record per model request, keyed by the
-  // response ID. Input includes cache reads and writes (OpenTelemetry GenAI convention) and
-  // output includes thinking tokens, so the output is the larger of the reported output count
-  // and the response output plus thinking.
+  // response ID. Checked with agy 1.6.1 (December 2026): input excludes cache reads, which is not
+  // the OpenTelemetry GenAI convention, and output includes thinking tokens. Cache writes were 0
+  // in every live run, so they are taken to be outside input, as cache reads are. The output is
+  // the larger of the reported output count and the response output plus thinking.
   "antigravity.gen_ai.usage": (a, rec) => {
     const id = a["gen_ai.response.id"] ? String(a["gen_ai.response.id"]) : "";
     const model = a["gen_ai.response.model"];
@@ -146,7 +147,7 @@ export const OTEL_EVENTS = {
       session,
       tool: "antigravity",
       source: "antigravity-otel",
-      input: Math.max(0, num(a["gen_ai.usage.input_tokens"]) - cached - written),
+      input: num(a["gen_ai.usage.input_tokens"]),
       cache_write: written,
       cache_read: cached,
       output: Math.max(num(a["gen_ai.usage.output_tokens"]), num(a["antigravity.usage.response_output_tokens"]) + thinking),
