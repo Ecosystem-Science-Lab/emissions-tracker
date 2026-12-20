@@ -3,7 +3,7 @@
 // Routes, relative to the collector's base URL:
 //   POST /v1/logs      OTLP/HTTP JSON logs from Claude Code, Gemini CLI, Codex and Antigravity telemetry
 //   POST /v1/calls     rows pushed by `emissions-tracker push` (Codex, Antigravity, cloud sessions)
-//   POST /v1/metrics   acknowledged and discarded (Gemini CLI sends them and cannot be told not to)
+//   POST /v1/metrics   acknowledged and discarded after the token check (Gemini CLI sends them and cannot be told not to)
 //   POST /v1/traces    acknowledged and discarded (same)
 //
 // The handler takes a standard Request and returns a standard Response, so it runs unchanged
@@ -41,11 +41,17 @@ export function createCollector({ token, store, project, attribute = "project", 
   if (key.hasControl) throw new Error("The collector token has a line break or another control character. Set a token without them (for example: openssl rand -hex 32).");
   if (key.hasWide) throw new Error("The collector token has a character above U+00FF (for example € or an emoji), and no client can send it in a request header. Set a token that has only Latin-1 characters (for example: openssl rand -hex 32).");
   const accepted = [...KNOWN_TOOLS, ...tools];
+  /** The Response that refuses `req` before its body is read, or null when it may go on. */
+  function refuse(req) {
+    if (!key.token || !store) return json({ error: "The collector has no token or store configured" }, 503);
+    if (req.method !== "POST") return empty(405);
+    if (!authorized(req, key.token)) return empty(401);
+    return null;
+  }
   /** The parsed body, or the Response to send when the request cannot be accepted. */
   async function readBody(req) {
-    if (!key.token || !store) return { error: json({ error: "The collector has no token or store configured" }, 503) };
-    if (req.method !== "POST") return { error: empty(405) };
-    if (!authorized(req, key.token)) return { error: empty(401) };
+    const refused = refuse(req);
+    if (refused) return { error: refused };
     if (!(req.headers.get("content-type") ?? "").includes("json")) {
       return { error: json({ error: "Send JSON. For OTLP, set the exporter protocol to http/json." }, 415) };
     }
@@ -82,9 +88,9 @@ export function createCollector({ token, store, project, attribute = "project", 
     return json({ received: list.length, accepted: clean.length, stored, refused: cleaned.flatMap((c, i) => (c === null ? [i] : [])) });
   }
 
+  /** Metrics and traces: the token is checked, and then the batch is acknowledged and discarded. */
   async function discard(req) {
-    if (req.method !== "POST") return empty(405);
-    return json({ partialSuccess: {} });
+    return refuse(req) ?? json({ partialSuccess: {} });
   }
 
   /** Route by the end of the path, so the collector can sit under any prefix. */
