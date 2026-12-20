@@ -98,3 +98,37 @@ test("collector: a path of very many slashes is answered with 404 at once, befor
   assert.equal(res.status, 404);
   assert.ok(Date.now() - started < 5000, `took ${Date.now() - started} ms`);
 });
+
+test("collector: Antigravity telemetry is stored once per response, with tokens in the package convention", async () => {
+  const body = JSON.parse(await readFile(fx("otlp-antigravity-1.6.1.json"), "utf8"));
+  const dir = await mkdtemp(join(tmpdir(), "el-agy-store-"));
+  const make = () => createCollector({ token: "secret", store: fileStore(dir), project: "my-project", log: quiet });
+  assert.equal((await make().handle(post("/v1/logs", body))).status, 200);
+  await make().handle(post("/v1/logs", body)); // the batch sent again, and the collector restarted
+  const rows = await fileStore(dir).read();
+  assert.equal(rows.length, 2, "one row for each response ID; the other agy events are ignored");
+  const [one, two] = rows;
+  assert.deepEqual([one.request_id, one.input, one.cache_read, one.cache_write, one.output, one.thinking], ["resp-fixture-0001", 15978, 0, 0, 2, 0]);
+  assert.deepEqual([two.request_id, two.input, two.cache_read, two.cache_write, two.output, two.thinking], ["resp-fixture-0002", 4000, 15000, 1000, 450, 300]);
+  assert.deepEqual([two.tool, two.session, two.model, two.ts], ["antigravity", "conv-fixture-0001", "gemini-4-carbon", "2026-12-20T17:03:36.989Z"]);
+  const text = JSON.stringify(rows);
+  assert.ok(!text.includes("traj-fixture") && !text.includes("MODEL_PLACEHOLDER"), "no other attribute is stored");
+
+  const attrs = (b) => b.resourceLogs[0].resource.attributes;
+  const usage = (b) => b.resourceLogs[0].scopeLogs[0].logRecords.filter((r) => r.body.stringValue === "antigravity.gen_ai.usage");
+  const stored = async (change) => {
+    const copy = JSON.parse(JSON.stringify(body));
+    change(copy);
+    const store = memoryStore();
+    await createCollector({ token: "secret", store, project: "my-project", log: quiet }).handle(post("/v1/logs", copy));
+    return (await store.read()).length;
+  };
+  assert.equal(await stored((b) => (b.resourceLogs[0].resource.attributes = attrs(b).filter((a) => a.key !== "project"))), 0, "no project tag");
+  assert.equal(await stored((b) => usage(b).forEach((r) => r.attributes.forEach((a) => (a.key = a.key.replace("gen_ai.usage.", "gen_ai.tokens."))))), 0, "renamed counts store nothing");
+  assert.equal(await stored((b) => usage(b).forEach((r) => r.attributes.forEach((a) => a.key === "gen_ai.response.id" && (a.value.stringValue = "")))), 0, "no response ID");
+  assert.equal(await stored((b) => usage(b)[1].attributes.forEach((a) => {
+    if (a.key === "gen_ai.response.id") a.value.stringValue = "resp-fixture-0003";
+    if (a.key.startsWith("gen_ai.usage.") && a.key.endsWith("input_tokens") && !a.key.includes("cache")) a.value.intValue = "15978";
+    if (a.key === "gen_ai.usage.output_tokens") a.value.intValue = "2";
+  })), 2, "two response IDs with the same counts are two requests");
+});

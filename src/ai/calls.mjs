@@ -63,7 +63,7 @@ const COVER_SLACK_MS = 60_000;
  *    when telemetry covers the whole session, that is, when the session's first telemetry
  *    event is no later than its first logged call.
  *  - Records from the files of tools whose telemetry has no request ID (`keyless`: Gemini CLI,
- *    Codex) are dropped from the session's first telemetry event onward, because telemetry
+ *    Codex, Antigravity) are dropped from the session's first telemetry event onward, because telemetry
  *    reports the same requests from then on. Earlier ones are kept, so a session that
  *    telemetry joined part way through is counted once throughout.
  * @param {Iterable<any>} calls

@@ -1,5 +1,5 @@
 // Model requests from OpenTelemetry logs (OTLP over HTTP, JSON encoding), as sent by
-// Claude Code, Gemini CLI and Codex.
+// Claude Code, Gemini CLI, Codex and Antigravity.
 import { num } from "./calls.mjs";
 
 function otlpValue(v) {
@@ -116,6 +116,37 @@ export const OTEL_EVENTS = {
       cache_read: cached,
       output: num(a.output_token_count),
       thinking: num(a.reasoning_token_count),
+    };
+  },
+  // Antigravity CLI (agy). Names from payloads captured from agy 1.6.1 (December 2026), not from
+  // Google's documentation, so they can change. One record per model request, keyed by the
+  // response ID. Input includes cache reads and writes (OpenTelemetry GenAI convention) and
+  // output includes thinking tokens, so the output is the larger of the reported output count
+  // and the response output plus thinking.
+  "antigravity.gen_ai.usage": (a, rec) => {
+    const id = a["gen_ai.response.id"] ? String(a["gen_ai.response.id"]) : "";
+    const model = a["gen_ai.response.model"];
+    const session = a["gen_ai.conversation.id"] ? String(a["gen_ai.conversation.id"]) : null;
+    if (!id || typeof model !== "string" || !model || !session) return null;
+    // A renamed count must not make an empty row, because it would hide the status line rows.
+    if (a["gen_ai.usage.input_tokens"] === undefined && a["gen_ai.usage.output_tokens"] === undefined) return null;
+    const cached = num(a["gen_ai.usage.cache_read.input_tokens"]);
+    const written = num(a["gen_ai.usage.cache_creation.input_tokens"]);
+    const thinking = num(a["antigravity.usage.thinking_output_tokens"]);
+    return {
+      ...blank(),
+      id,
+      request_id: id,
+      ts: eventTime(a, rec),
+      model,
+      session,
+      tool: "antigravity",
+      source: "antigravity-otel",
+      input: Math.max(0, num(a["gen_ai.usage.input_tokens"]) - cached - written),
+      cache_write: written,
+      cache_read: cached,
+      output: Math.max(num(a["gen_ai.usage.output_tokens"]), num(a["antigravity.usage.response_output_tokens"]) + thinking),
+      thinking,
     };
   },
 };

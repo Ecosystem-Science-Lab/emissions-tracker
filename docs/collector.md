@@ -72,7 +72,7 @@ import { otlpToCalls } from "emissions-tracker";
 const { calls } = otlpToCalls(JSON.parse(line), { project: "my-project" });
 ```
 
-Write the calls as JSONL to the `requests` folder of the AI use directory, and the report reads them with the other AI use files. Keep the agents on `http/json`: the parser does not read protobuf. Codex and Antigravity records cannot reach the OpenTelemetry Collector: Antigravity has no telemetry export, Codex telemetry cannot take the project tag from a repository ([agents.md](agents.md)), and `emissions-tracker push` sends to `/v1/calls`, which only the emissions-tracker collector has. Each person who uses them runs `emissions-tracker collect --tools codex,antigravity` and commits the AI use file, as in setup A. Leave `codex` out of `--tools` when you run `setup` against the OpenTelemetry Collector, because its hook runs `push`.
+Write the calls as JSONL to the `requests` folder of the AI use directory, and the report reads them with the other AI use files. Keep the agents on `http/json`: the parser does not read protobuf. Codex and Antigravity records cannot reach the OpenTelemetry Collector: Antigravity telemetry is not tagged by repository and setup does not turn it on, Codex telemetry cannot take the project tag from a repository ([agents.md](agents.md)), and `emissions-tracker push` sends to `/v1/calls`, which only the emissions-tracker collector has. Each person who uses them runs `emissions-tracker collect --tools codex,antigravity` and commits the AI use file, as in setup A. Leave `codex` out of `--tools` when you run `setup` against the OpenTelemetry Collector, because its hook runs `push`.
 
 ## Connecting Machines
 

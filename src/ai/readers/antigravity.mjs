@@ -1,7 +1,10 @@
 // Antigravity CLI (agy).
 //
-// Antigravity has no telemetry export, and its local files hold no token counts. Its status
-// line command receives the conversation's state as JSON on every change, including the token
+// agy 1.6.1 can export OpenTelemetry logs when the user sets ANTIGRAVITY_OTEL_* variables
+// (docs/agents.md), and the collector reads them. Setup does not set them. Its local files hold
+// no token counts. The status line stays as the route that needs no manual step: its rows are
+// keyless, so telemetry replaces them from its first event in a conversation (see dedupeCalls).
+// The status line command receives the conversation's state as JSON on every change, including the token
 // use of the latest model response (context_window.current_usage). Format from
 // https://antigravity.google/docs/cli/statusline (December 2026).
 //
@@ -53,7 +56,8 @@ export async function collectAntigravity(file, match, since = 0) {
     if (calls.has(id)) continue;
     calls.set(id, {
       id, request_id: null, ts: r.ts ?? null, model: r.model, session: r.conversation, agent: null,
-      tool: "antigravity", input: r.input || 0, cache_write: r.cache_write || 0, cache_write_1h: 0,
+      tool: "antigravity", keyless: true, // no response ID in common with telemetry: see dedupeCalls
+      input: r.input || 0, cache_write: r.cache_write || 0, cache_write_1h: 0,
       cache_read: r.cache_read || 0, output: r.output || 0, thinking: 0, web_search: 0, web_fetch: 0, geo: null,
     });
   }
