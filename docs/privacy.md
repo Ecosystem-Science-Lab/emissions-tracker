@@ -10,6 +10,7 @@
 
 - **Claude Code telemetry** includes the account email and account IDs, the session ID, and the model, token counts and request ID. Prompt text is sent as `<REDACTED>` unless `OTEL_LOG_USER_PROMPTS` is set.
 - **Gemini CLI telemetry** includes the session ID, model, token counts and an install ID. Gemini also sends a `gen_ai.client.inference.operation.details` event that can include the system prompt, with local paths, even with prompt logging off.
+- **Antigravity telemetry** (only when you turn it on by hand) includes the conversation ID, response ID, model, token counts and time of each model request. The collector keeps only these. It ignores the other `agy` events.
 - **Pushed rows** (Codex, Antigravity, and anything sent with `push`) include only the fields that the AI use files store. The collector drops any other field.
 
 The collector reads every event in memory, keeps the model-request events that include the project tag, and discards everything else without writing it. Send telemetry only to a collector you control, over HTTPS.
