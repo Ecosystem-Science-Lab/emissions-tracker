@@ -63,14 +63,16 @@ const COVER_SLACK_MS = 60_000;
  *    when telemetry covers the whole session, that is, when the session's first telemetry
  *    event is no later than its first logged call.
  *  - Records from the files of tools whose telemetry has no request ID (`keyless`: Gemini CLI,
- *    Codex, Antigravity) are dropped from the session's first telemetry event onward, because telemetry
- *    reports the same requests from then on. Earlier ones are kept, so a session that
- *    telemetry joined part way through is counted once throughout.
+ *    Codex, Antigravity) are dropped from the session's first telemetry event to its last, with one minute
+ *    of slack on each side, because telemetry reports the same requests in that time. Rows before
+ *    or after are kept, so a session that telemetry joined or left part way through is counted
+ *    once throughout. A gap inside that time (telemetry off, then on again) is still dropped.
  * @param {Iterable<any>} calls
  */
 export function dedupeCalls(calls) {
   const byKey = new Map();
   const firstLive = new Map();
+  const lastLive = new Map();
   const firstLogged = new Map();
   const earliest = (m, k, ts) => {
     const t = Date.parse(ts ?? "");
@@ -78,7 +80,11 @@ export function dedupeCalls(calls) {
   };
   for (const c of calls) {
     if (!c || !c.model) continue;
-    if (isLive(c)) earliest(firstLive, c.session, c.ts);
+    if (isLive(c)) {
+      earliest(firstLive, c.session, c.ts);
+      const t = Date.parse(c.ts ?? "");
+      if (c.session && Number.isFinite(t) && !(lastLive.get(c.session) >= t)) lastLive.set(c.session, t);
+    }
     else if (!c.unlogged) earliest(firstLogged, c.session, c.ts);
     const k = callKey(c);
     const prev = byKey.get(k);
@@ -87,7 +93,7 @@ export function dedupeCalls(calls) {
   const covered = (s) => firstLive.has(s) && firstLogged.has(s) && firstLive.get(s) <= firstLogged.get(s) + COVER_SLACK_MS;
   const afterLive = (c) => {
     const t = Date.parse(c.ts ?? "");
-    return firstLive.has(c.session) && (!Number.isFinite(t) || t >= firstLive.get(c.session) - COVER_SLACK_MS);
+    return firstLive.has(c.session) && (!Number.isFinite(t) || (t >= firstLive.get(c.session) - COVER_SLACK_MS && t <= (lastLive.get(c.session) ?? Infinity) + COVER_SLACK_MS));
   };
   return [...byKey.values()].filter((c) => {
     if (!c.session || isLive(c)) return true;

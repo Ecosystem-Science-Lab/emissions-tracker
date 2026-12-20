@@ -127,9 +127,13 @@ export const OTEL_EVENTS = {
     const id = a["gen_ai.response.id"] ? String(a["gen_ai.response.id"]) : "";
     const model = a["gen_ai.response.model"];
     const session = a["gen_ai.conversation.id"] ? String(a["gen_ai.conversation.id"]) : null;
-    if (!id || typeof model !== "string" || !model || !session) return null;
-    // A renamed count must not make an empty row, because it would hide the status line rows.
-    if (a["gen_ai.usage.input_tokens"] === undefined && a["gen_ai.usage.output_tokens"] === undefined) return null;
+    const ts = eventTime(a, rec);
+    if (!id || typeof model !== "string" || !model || !session || !ts) return null;
+    // All five counts must be present. A record with a renamed or missing count would store a wrong
+    // row, and it would hide the status line rows for the same request.
+    const counts = ["gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.usage.cache_read.input_tokens",
+      "gen_ai.usage.cache_creation.input_tokens", "antigravity.usage.thinking_output_tokens"];
+    if (!counts.every((k) => typeof a[k] === "number" && Number.isFinite(a[k]) && a[k] >= 0)) return null;
     const cached = num(a["gen_ai.usage.cache_read.input_tokens"]);
     const written = num(a["gen_ai.usage.cache_creation.input_tokens"]);
     const thinking = num(a["antigravity.usage.thinking_output_tokens"]);
@@ -137,7 +141,7 @@ export const OTEL_EVENTS = {
       ...blank(),
       id,
       request_id: id,
-      ts: eventTime(a, rec),
+      ts,
       model,
       session,
       tool: "antigravity",
