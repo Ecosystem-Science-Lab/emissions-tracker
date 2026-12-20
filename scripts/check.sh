@@ -2,10 +2,17 @@
 # Run from the package root. Keep the tests and each report in a timed process group.
 set -eu
 
-timer=$(command -v timeout || command -v gtimeout) || {
-  echo "Install timeout or gtimeout to run the checks." >&2
+timer=
+for candidate in timeout gtimeout; do
+  if env -i PATH="$PATH" "$candidate" -s KILL 1 true 2>/dev/null; then
+    timer=$candidate
+    break
+  fi
+done
+if [[ -z "$timer" ]]; then
+  echo "The checks need timeout or gtimeout with -s KILL support." >&2
   exit 1
-}
+fi
 work=$(mktemp -d /tmp/emissions-check.XXXXXXXX)
 trap 'rm -r "$work"' EXIT
 mkdir "$work/home" "$work/tmp"

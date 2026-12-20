@@ -5,8 +5,8 @@ with `git status --short --branch`. Include pending changes in the run. Review
 changes to the commands and expected results before you run them.
 
 Use Bash 3.2 or later, Node.js 20 or later, npm, and `timeout` or `gtimeout`
-with `-s KILL` support. The tests need a local loopback socket. No install,
-display, login, personal skill or running service is necessary. Use only the
+with `-s KILL` support. The tests need a local loopback socket. No package
+dependencies, display, login, personal skill or service are necessary. Use only the
 sample data and test fixtures. Do not collect real agent records, send data
 to a live service, or publish the package.
 
@@ -43,7 +43,17 @@ Compare the values and the files with the results above.
 ```bash
 (
   set -eu
-  timer=$(command -v timeout || command -v gtimeout)
+  timer=
+  for candidate in timeout gtimeout; do
+    if env -i PATH="$PATH" "$candidate" -s KILL 1 true 2>/dev/null; then
+      timer=$candidate
+      break
+    fi
+  done
+  if [[ -z "$timer" ]]; then
+    echo "The checks need timeout or gtimeout with -s KILL support." >&2
+    exit 1
+  fi
   tmp=$(mktemp -d /tmp/emissions-manual.XXXXXXXX)
   trap 'rm -r "$tmp"' EXIT
   report() {
