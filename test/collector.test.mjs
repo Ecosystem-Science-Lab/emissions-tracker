@@ -131,6 +131,62 @@ test("node server: receives telemetry and serves the public report", async () =>
   }
 });
 
+// Sends the bodies to a new server in the given order and returns the report's AI use summary.
+async function aiUseAfter(bodies) {
+  const store = await mkdtemp(join(tmpdir(), "el-merge-"));
+  const server = startServer({ port: 0, token: "secret", storeDir: store, project: ["my-project"], report: { sources: [{ module: "ai-use", dir: null, liveStore: store }], baseDir: store }, log: quiet });
+  await new Promise((r) => server.once("listening", r));
+  const base = `http://127.0.0.1:${server.address().port}/ai-use`;
+  try {
+    for (const body of bodies) {
+      const res = await fetch(`${base}/v1/logs`, { method: "POST", headers: { authorization: "Bearer secret", "content-type": "application/json" }, body: JSON.stringify(body) });
+      assert.equal(res.status, 200);
+    }
+    return (await (await fetch(`${base}/report.json`)).json()).info.ai_use;
+  } finally {
+    server.close();
+  }
+}
+
+// A copy of a fixture with one attribute removed or set in every log record.
+function withAttr(body, key, value) {
+  const copy = JSON.parse(JSON.stringify(body));
+  for (const rl of copy.resourceLogs) for (const sl of rl.scopeLogs) for (const rec of sl.logRecords) {
+    rec.attributes = rec.attributes.filter((a) => a.key !== key);
+    if (value !== undefined) rec.attributes.push({ key, value: { intValue: value } });
+  }
+  return copy;
+}
+
+test("collector: Gemini CLI and Codex telemetry sent first without the cache count and then complete counts the request once", async () => {
+  const gemini = JSON.parse(await readFile(fx("otlp-gemini-cli-0.73.0.json"), "utf8"));
+  const codex = JSON.parse(await readFile(fx("otlp-codex-0.175.0.json"), "utf8"));
+  const cases = [
+    [gemini, "cached_content_token_count", 2001 + 3000 + 100],
+    [codex, "cached_token_count", 3003 + 6000 + 300],
+  ];
+  for (const [full, key, tokens] of cases) {
+    const partial = withAttr(full, key);
+    for (const order of [[partial, full], [full, partial]]) {
+      const use = await aiUseAfter(order);
+      assert.equal(use.model_requests, 1);
+      assert.equal(use.tokens, tokens, `${key}: the prompt is counted once`);
+    }
+  }
+});
+
+test("collector: a version with more output and no cache count and a complete version with less output give the larger output and the complete prompt", async () => {
+  const full = JSON.parse(await readFile(fx("otlp-gemini-cli-0.73.0.json"), "utf8"));
+  // The total stays 5101, so both versions have one key. Output is 390 + 60 thinking = 450 here and 440 + 60 = 500 there.
+  const complete = withAttr(full, "output_token_count", 390);
+  const partial = withAttr(withAttr(full, "output_token_count", 440), "cached_content_token_count");
+  for (const order of [[partial, complete], [complete, partial]]) {
+    const use = await aiUseAfter(order);
+    assert.equal(use.model_requests, 1);
+    assert.equal(use.tokens, 2001 + 3000 + 500);
+  }
+});
+
 test("collector: a path of very many slashes is answered with 404 at once, before any token check", async () => {
   const c = createCollector({ token: "secret", store: memoryStore(), project: "my-project", log: quiet });
   const started = Date.now();

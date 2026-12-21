@@ -26,15 +26,34 @@ export const blankCall = () => ({
   input: 0, cache_write: 0, cache_write_1h: 0, cache_read: 0, output: 0, thinking: 0, web_search: 0, web_fetch: 0,
 });
 
+/** Input, cache writes and cache reads together make up the prompt; cache_write_1h is part of cache_write. */
+const PROMPT = ["input", "cache_write", "cache_write_1h", "cache_read"];
+
 /**
- * Merge two records of the same call: the largest count per field and the earliest time.
+ * The record whose prompt counts to keep: the larger prompt, then more tokens counted as cache
+ * (a record without the cache count has those tokens in input), then more 1-hour cache writes.
+ */
+function promptOf(a, b) {
+  const rank = (c) => [num(c.input) + num(c.cache_write) + num(c.cache_read), num(c.cache_write) + num(c.cache_read), num(c.cache_write_1h)];
+  const [ra, rb] = [rank(a), rank(b)];
+  for (let i = 0; i < ra.length; i++) if (ra[i] !== rb[i]) return ra[i] > rb[i] ? a : b;
+  return a;
+}
+
+/**
+ * Merge two records of the same call and keep the earliest time.
+ * The prompt counts (input, cache writes, cache reads) all come from one record, chosen by
+ * `promptOf`, because two records can split the same prompt tokens differently between them.
+ * Output, thinking, web searches and web fetches take the larger value: a record written while
+ * the response was still streaming has fewer, and some sources do not report them.
  * A shortfall row (`unlogged`) is recomputed on each collector run, so the most recently
  * collected one replaces the other.
  */
 export function mergeCall(a, b) {
   if (a.unlogged && b.unlogged) return String(b.collected_at ?? "") > String(a.collected_at ?? "") ? b : a;
   const out = { ...b, ...a };
-  for (const k of COUNTS) out[k] = Math.max(num(a[k]), num(b[k]));
+  const p = promptOf(a, b);
+  for (const k of COUNTS) out[k] = PROMPT.includes(k) ? num(p[k]) : Math.max(num(a[k]), num(b[k]));
   if (b.ts && (!a.ts || b.ts < a.ts)) out.ts = b.ts;
   return out;
 }
