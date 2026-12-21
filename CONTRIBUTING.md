@@ -2,6 +2,8 @@
 
 Run `npm test` before you send a change. The package has no dependencies. Add one only when there is a strong reason.
 
+CI runs the tests on Node 20, 22 and 24, and your computer may have only one of them. Node's readline and URL parsing differ between these versions (for example, readline ended a line at U+2028 on Node 26 and kept the character on Node 20, 22 and 24 in CI). A test of such input must accept the result of each version, and still check that nothing is shown or saved that should not be.
+
 Report a security problem in private, as [SECURITY.md](SECURITY.md) describes.
 
 ## New Export
