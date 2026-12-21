@@ -234,6 +234,30 @@ test("Gemini CLI: telemetry (captured from 0.73.0) and the session file give the
   assert.equal((await collectGemini(fx("gemini"), /other-project/i)).calls.size, 0);
 });
 
+test("Gemini CLI: a record updated between two collect runs counts its prompt once", async () => {
+  const root = await mkdtemp(join(tmpdir(), "el-gemini-update-"));
+  const env = homeEnv(root);
+  const chats = join(root, ".gemini", "tmp", "my-project", "chats");
+  await mkdir(chats, { recursive: true });
+  await writeFile(join(root, ".gemini", "projects.json"), JSON.stringify({ projects: { "/home/dev/code/my-project": "my-project" } }));
+  const file = join(chats, "session-2026-12-09T16-23-aaaa.jsonl");
+  // Gemini CLI appends a record again with the same id when it updates it. The first copy has no cached count.
+  const record = (tokens) => JSON.stringify({ id: "m1", timestamp: "2026-12-09T16:23:20.754Z", type: "gemini", content: "ok", tokens, model: "gemini-2.5-flash" }) + "\n";
+  await writeFile(file, JSON.stringify({ sessionId: "s-aaaa", startTime: "2026-12-09T16:23:20.684Z", kind: "main" }) + "\n" + record({ input: 20000, output: 450, total: 20450 }));
+  const config = join(root, "emissions-tracker.json");
+  await writeFile(config, JSON.stringify({ sources: [{ module: "ai-use", dir: "use" }] }));
+  const collect = () => cli(["collect", "--config", config, "--match", "my-project", "--tools", "gemini", "--dir", join(root, "use")], { env, cwd: root });
+  await collect();
+  await appendFile(file, record({ input: 20000, cached: 15000, output: 450, total: 20450 }));
+  await collect();
+  const { out } = await cli(["report", "--config", config, "--today", "2026-12-20", "--json", "-"], { env, cwd: root });
+  const info = JSON.parse(out.join("\n")).info.ai_use;
+  assert.deepEqual([info.model_requests, info.tokens], [1, 20450]);
+  const [label] = await readdir(join(root, "use", "requests"));
+  const rows = (await readFile(join(root, "use", "requests", label), "utf8")).trim().split("\n").map((l) => JSON.parse(l));
+  assert.deepEqual(rows.map((r) => [r.input, r.cache_read, r.output]), [[5000, 15000, 450]]);
+});
+
 test("Codex: telemetry (captured from 0.175.0) and the session file give the same request once", async () => {
   // 9,003 input tokens of which 6,000 cached, 300 output tokens of which 120 reasoning.
   const body = JSON.parse(await readFile(fx("otlp-codex-0.175.0.json"), "utf8"));

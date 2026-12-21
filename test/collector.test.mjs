@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCollector, fileStore, memoryStore, startServer } from "../src/collector/index.mjs";
+import { dedupeCalls } from "../src/index.mjs";
 
 const fx = (name) => fileURLToPath(new URL(join("fixtures", "ai", name), import.meta.url));
 const quiet = () => {};
@@ -131,18 +132,19 @@ test("node server: receives telemetry and serves the public report", async () =>
   }
 });
 
-// Sends the bodies to a new server in the given order and returns the report's AI use summary.
-async function aiUseAfter(bodies) {
+// Sends the bodies to a new server in the given order. Returns the report's AI use summary and the stored rows merged as the report merges them.
+async function aiUseAfter(bodies, path = "/v1/logs") {
   const store = await mkdtemp(join(tmpdir(), "el-merge-"));
   const server = startServer({ port: 0, token: "secret", storeDir: store, project: ["my-project"], report: { sources: [{ module: "ai-use", dir: null, liveStore: store }], baseDir: store }, log: quiet });
   await new Promise((r) => server.once("listening", r));
   const base = `http://127.0.0.1:${server.address().port}/ai-use`;
   try {
     for (const body of bodies) {
-      const res = await fetch(`${base}/v1/logs`, { method: "POST", headers: { authorization: "Bearer secret", "content-type": "application/json" }, body: JSON.stringify(body) });
+      const res = await fetch(`${base}${path}`, { method: "POST", headers: { authorization: "Bearer secret", "content-type": "application/json" }, body: JSON.stringify(body) });
       assert.equal(res.status, 200);
     }
-    return (await (await fetch(`${base}/report.json`)).json()).info.ai_use;
+    const use = (await (await fetch(`${base}/report.json`)).json()).info.ai_use;
+    return { ...use, rows: dedupeCalls(await fileStore(store).read()) };
   } finally {
     server.close();
   }
@@ -162,15 +164,16 @@ test("collector: Gemini CLI and Codex telemetry sent first without the cache cou
   const gemini = JSON.parse(await readFile(fx("otlp-gemini-cli-0.73.0.json"), "utf8"));
   const codex = JSON.parse(await readFile(fx("otlp-codex-0.175.0.json"), "utf8"));
   const cases = [
-    [gemini, "cached_content_token_count", 2001 + 3000 + 100],
-    [codex, "cached_token_count", 3003 + 6000 + 300],
+    [gemini, "cached_content_token_count", 2001 + 3000 + 100, [2001, 3000]],
+    [codex, "cached_token_count", 3003 + 6000 + 300, [3003, 6000]],
   ];
-  for (const [full, key, tokens] of cases) {
+  for (const [full, key, tokens, split] of cases) {
     const partial = withAttr(full, key);
     for (const order of [[partial, full], [full, partial]]) {
       const use = await aiUseAfter(order);
       assert.equal(use.model_requests, 1);
       assert.equal(use.tokens, tokens, `${key}: the prompt is counted once`);
+      assert.deepEqual([use.rows.length, use.rows[0].input, use.rows[0].cache_read], [1, ...split], `${key}: the cached tokens are cache reads`);
     }
   }
 });
@@ -184,6 +187,51 @@ test("collector: a version with more output and no cache count and a complete ve
     const use = await aiUseAfter(order);
     assert.equal(use.model_requests, 1);
     assert.equal(use.tokens, 2001 + 3000 + 500);
+  }
+});
+
+test("collector: two Claude Code copies of one request, each without a different cache count, give the whole prompt", async () => {
+  const full = JSON.parse(await readFile(fx("otlp-claude-code-2.1.339.json"), "utf8"));
+  const noReads = withAttr(full, "cache_read_tokens");
+  const noWrites = ["cache_creation_tokens", "cache_creation_5m_tokens", "cache_creation_1h_tokens"].reduce((b, k) => withAttr(b, k), full);
+  for (const order of [[noReads, noWrites], [noWrites, noReads]]) {
+    const use = await aiUseAfter(order);
+    assert.equal(use.tokens, 2 + 17995 + 13958 + 158);
+    const r = use.rows[0];
+    assert.deepEqual([use.rows.length, r.input, r.cache_write, r.cache_write_1h, r.cache_read], [1, 2, 17995, 17995, 13958]);
+  }
+});
+
+test("collector: two Codex copies of one request, each without a different cache count, give one split in either order", async () => {
+  const fixture = JSON.parse(await readFile(fx("otlp-codex-0.175.0.json"), "utf8"));
+  // 9003 prompt tokens: 3003 fresh, 3000 cache writes, 3000 cache reads. The total stays 9303, so both copies have one key.
+  const full = withAttr(withAttr(fixture, "cached_token_count", 3000), "cache_write_token_count", 3000);
+  const noReads = withAttr(full, "cached_token_count");
+  const noWrites = withAttr(full, "cache_write_token_count");
+  const kwh = (await aiUseAfter([full])).kwh;
+  for (const order of [[noReads, noWrites], [noWrites, noReads]]) {
+    const use = await aiUseAfter(order);
+    assert.equal(use.tokens, 9303);
+    const r = use.rows[0];
+    assert.deepEqual([use.rows.length, r.input, r.cache_write, r.cache_read], [1, 3003, 3000, 3000]);
+    assert.deepEqual(use.kwh, kwh, "the energy of the complete record");
+  }
+});
+
+test("collector: two pushed versions of one request count its prompt once and keep the 1-hour cache writes", async () => {
+  const base = { id: "codex-resp:r1", model: "gpt-5.4", tool: "codex", ts: "2026-12-09T10:00:00.000Z", session: "s1" };
+  // Without the cache-read count, input still has the 15000 cached tokens. Output 100 was written while streaming.
+  const partial = { ...base, input: 20000, cache_read: 0, output: 100 };
+  const complete = { ...base, input: 5000, cache_read: 15000, output: 450 };
+  const claude = { id: "req_1", request_id: "req_1", model: "claude-opus-5-5", tool: "claude-code", ts: base.ts, session: "s2", input: 2, cache_write: 17995, cache_read: 13958, output: 158 };
+  const no1h = { ...claude, cache_write_1h: 0 };
+  const with1h = { ...claude, cache_write_1h: 17995 };
+  for (const order of [[partial, complete, no1h, with1h], [with1h, no1h, complete, partial]]) {
+    const use = await aiUseAfter(order.map((r) => ({ calls: [r] })), "/v1/calls");
+    assert.equal(use.tokens, 20450 + 2 + 17995 + 13958 + 158);
+    const [c, k] = ["codex-resp:r1", "req_1"].map((id) => use.rows.find((r) => r.id === id));
+    assert.deepEqual([use.rows.length, c.input, c.cache_read, c.output], [2, 5000, 15000, 450]);
+    assert.equal(k.cache_write_1h, 17995);
   }
 });
 
