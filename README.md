@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node.js 20 or later](https://img.shields.io/badge/node-20%20or%20later-brightgreen.svg)](package.json)
 
-emissions-tracker records an organization's AI use, flights and other activities, converts them to greenhouse gas emissions, and publishes the totals.
+Estimate the emissions from a week of AI coding on your computer. A climate tech startup, research lab or other team can report AI use, flights, office electricity and other activities together in a shared report.
 
 It reads token counts from four coding agents (Claude Code, Codex, Gemini CLI and the Antigravity CLI), flights from a travel file, and any other activity from a file of quantities and factors. It reports kg CO₂e by source, year and month, each with a low to high range. The output is a terminal summary, JSON, or one HTML page that you can host anywhere.
 
@@ -15,18 +15,22 @@ Gemini CLI now works only with a paid Gemini API key: since June 18, 2026 it no 
 With Node.js 20 or later, run this command in any folder.
 
 ```bash
-npx github:Ecosystem-Science-Lab/emissions-tracker estimate
+npx emissions-tracker estimate
 ```
 
-The command estimates emissions and electricity use for the past seven days. It shows the range, the number of model requests and the total for each coding agent. It reads local records for all projects on this computer. It ignores project settings, writes no usage files and sends no data. `npx` downloads and caches the package.
+If the project already has `emissions-tracker` installed, `npx` uses that version. Otherwise it downloads the package into the npm cache. To try the latest release, run `npx emissions-tracker@latest estimate`.
+
+The command estimates emissions and electricity use for the past seven days. It shows the range, the number of model requests and the total for each coding agent. It reads local records for all projects on this computer. It ignores project settings, writes no usage files and sends no data.
 
 Use `--days 30` for the past 30 days, `--match my-project` to select project folders, or `--tools claude,codex` to select agents. Only requests with a time in the period count. Deleted records and usage known only from a session total are missing. Antigravity needs prior [status line setup](docs/agents.md). The [method](docs/method-ai.md) uses token counts and estimates for each model class.
 
+To report on a team, [collect records from each computer](#manual-setup). See the [SelvaFlux emissions page](https://selvaflux.com/emissions) for a working example.
+
 ## Sample Page
 
-![Report page with totals by source and by year](.github/readme/report.png)
+![Report page with totals by source and by year](https://raw.githubusercontent.com/Ecosystem-Science-Lab/emissions-tracker/main/.github/readme/report.png)
 
-*Report page built from the sample data in [examples/data](examples/data/): 3 trips, 48 model requests and 4 other activities. The package was written for the [SelvaFlux emissions page](https://selvaflux.com/emissions), which reports figures from real records.*
+*This report uses the [sample data](examples/data/) for 3 trips, 48 model requests and 4 other activities.*
 
 ## Features
 
@@ -43,11 +47,11 @@ Use `--days 30` for the past 30 days, `--match my-project` to select project fol
 ## Install
 
 ```bash
-npm install -g github:Ecosystem-Science-Lab/emissions-tracker
+npm install -g emissions-tracker
 emissions-tracker help
 ```
 
-This command installs the `main` branch from GitHub. To install a release, add its tag, for example `npm install -g github:Ecosystem-Science-Lab/emissions-tracker#v0.1.0`. The [releases page](https://github.com/Ecosystem-Science-Lab/emissions-tracker/releases) lists the changes in each release.
+This installs the latest [npm release](https://www.npmjs.com/package/emissions-tracker). To try the current `main` branch without a global install, run `npx github:Ecosystem-Science-Lab/emissions-tracker estimate`.
 
 You can also clone the repository and run `node bin/emissions-tracker.mjs`. Codex and Antigravity run the command after every turn, so they need a global install or a clone. An `npx` copy does not stay at a fixed path.
 
