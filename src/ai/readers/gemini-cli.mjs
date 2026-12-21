@@ -10,6 +10,7 @@
 //    appended again when it is updated, so the last copy wins.
 //  - Recordings leave out Gemini CLI's own helper requests (routing, loop checks, compression),
 //    so they count less than telemetry does. Recordings are deleted after 30 days by default.
+import { sourceCounts } from "../source-counts.mjs";
 import { readdir, stat } from "node:fs/promises";
 import { basename, join, relative, sep } from "node:path";
 import { readJson, readText, walkFiles } from "../../util/files.mjs";
@@ -29,8 +30,6 @@ async function projectRoots(geminiDir) {
 /** Turn one recorded model reply into a call. */
 export function geminiMessageToCall(m, session) {
   if (!m || m.type !== "gemini" || !m.tokens || typeof m.model !== "string" || !m.id) return null;
-  const n = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
-  const t = m.tokens;
   return {
     id: `gemini-file:${session}:${m.id}`,
     request_id: null,
@@ -40,12 +39,8 @@ export function geminiMessageToCall(m, session) {
     agent: null,
     tool: "gemini-cli",
     keyless: true, // no request ID in common with telemetry: see dedupeCalls
-    input: Math.max(0, n(t.input) - n(t.cached)) + n(t.tool),
-    cache_write: 0,
+    ...sourceCounts("gemini-cli", m.tokens),
     cache_write_1h: 0,
-    cache_read: n(t.cached),
-    output: n(t.output) + n(t.thoughts),
-    thinking: n(t.thoughts),
     web_search: 0,
     web_fetch: 0,
     geo: null,

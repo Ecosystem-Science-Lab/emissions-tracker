@@ -131,6 +131,102 @@ test("node server: receives telemetry and serves the public report", async () =>
   }
 });
 
+async function aiUseAfter(bodies, path = "/v1/logs") {
+  const store = await mkdtemp(join(tmpdir(), "el-merge-"));
+  const server = startServer({ port: 0, token: "secret", storeDir: store, project: ["my-project"], report: { sources: [{ module: "ai-use", dir: null, liveStore: store }], baseDir: store }, log: quiet });
+  await new Promise((r) => server.once("listening", r));
+  const base = `http://127.0.0.1:${server.address().port}/ai-use`;
+  try {
+    for (const body of bodies) {
+      const res = await fetch(`${base}${path}`, { method: "POST", headers: { authorization: "Bearer secret", "content-type": "application/json" }, body: JSON.stringify(body) });
+      assert.equal(res.status, 200);
+      if (path === "/v1/calls") assert.equal((await res.json()).accepted, body.calls.length);
+    }
+    const report = await fetch(`${base}/report.json`);
+    assert.equal(report.status, 200);
+    return (await report.json()).info.ai_use;
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+}
+
+// A copy of a fixture with one attribute removed or set in every log record.
+function withAttr(body, key, value) {
+  const copy = JSON.parse(JSON.stringify(body));
+  for (const rl of copy.resourceLogs) for (const sl of rl.scopeLogs) for (const rec of sl.logRecords) {
+    rec.attributes = rec.attributes.filter((a) => a.key !== key);
+    if (value !== undefined) rec.attributes.push({ key, value: { intValue: value } });
+  }
+  return copy;
+}
+
+test("collector: Gemini CLI and Codex telemetry sent first without the cache count and then complete counts the request once", async () => {
+  const gemini = JSON.parse(await readFile(fx("otlp-gemini-cli-0.73.0.json"), "utf8"));
+  const codex = JSON.parse(await readFile(fx("otlp-codex-0.175.0.json"), "utf8"));
+  const cases = [
+    [gemini, "cached_content_token_count", 2001 + 3000 + 100],
+    [codex, "cached_token_count", 3003 + 6000 + 300],
+  ];
+  for (const [full, key, tokens] of cases) {
+    const partial = withAttr(full, key);
+    const expected = await aiUseAfter([full]);
+    for (const order of [[partial, full], [full, partial]]) {
+      const use = await aiUseAfter(order);
+      assert.equal(use.model_requests, 1);
+      assert.equal(use.tokens, tokens, `${key}: the prompt is counted once`);
+      assert.deepEqual(use, expected, "same public report as the complete request alone");
+    }
+  }
+});
+
+test("collector: a version with more output and no cache count and a complete version with less output give the larger output and the complete prompt", async () => {
+  const full = JSON.parse(await readFile(fx("otlp-gemini-cli-0.73.0.json"), "utf8"));
+  // The total stays 5101, so both versions have one key. Output is 390 + 60 thinking = 450 here and 440 + 60 = 500 there.
+  const complete = withAttr(full, "output_token_count", 390);
+  const partial = withAttr(withAttr(full, "output_token_count", 440), "cached_content_token_count");
+  for (const order of [[partial, complete], [complete, partial]]) {
+    const use = await aiUseAfter(order);
+    assert.equal(use.model_requests, 1);
+    assert.equal(use.tokens, 2001 + 3000 + 500);
+  }
+});
+
+test("collector: two Claude Code copies of one request, each without a different cache count, give the whole prompt", async () => {
+  const full = JSON.parse(await readFile(fx("otlp-claude-code-2.1.339.json"), "utf8"));
+  const noReads = withAttr(full, "cache_read_tokens");
+  const noWrites = ["cache_creation_tokens", "cache_creation_5m_tokens", "cache_creation_1h_tokens"].reduce((b, k) => withAttr(b, k), full);
+  for (const order of [[noReads, noWrites], [noWrites, noReads]]) {
+    const use = await aiUseAfter(order);
+    assert.equal(use.tokens, 2 + 17995 + 13958 + 158);
+  }
+});
+
+test("collector: two Codex copies of one request, each without a different cache count, give one split in either order", async () => {
+  const fixture = JSON.parse(await readFile(fx("otlp-codex-0.175.0.json"), "utf8"));
+  // 9003 prompt tokens: 3003 fresh, 3000 cache writes, 3000 cache reads. The total stays 9303, so both copies have one key.
+  const full = withAttr(withAttr(fixture, "cached_token_count", 3000), "cache_write_token_count", 3000);
+  const noReads = withAttr(full, "cached_token_count");
+  const noWrites = withAttr(full, "cache_write_token_count");
+  const kwh = (await aiUseAfter([full])).kwh;
+  for (const order of [[noReads, noWrites], [noWrites, noReads]]) {
+    const use = await aiUseAfter(order);
+    assert.equal(use.tokens, 9303);
+    assert.deepEqual(use.kwh, kwh, "the energy of the complete record");
+  }
+});
+
+test("collector: three Gemini CLI versions of one request, without the cache and tool counts, without the tool count, and complete, count it once in every order", async () => {
+  const full = withAttr(JSON.parse(await readFile(fx("otlp-gemini-cli-0.73.0.json"), "utf8")), "tool_token_count", 100);
+  // 5001 input tokens of which 3000 cached, 100 tool tokens, 100 output tokens with thinking. The total stays 5101, so all three have one key.
+  const noTool = withAttr(full, "tool_token_count");
+  const neither = withAttr(noTool, "cached_content_token_count");
+  const v = [neither, noTool, full];
+  for (const order of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
+    const use = await aiUseAfter(order.map((i) => v[i]));
+    assert.equal(use.tokens, 2001 + 100 + 3000 + 100, `order ${order}`);
+  }
+});
+
 test("collector: a path of very many slashes is answered with 404 at once, before any token check", async () => {
   const c = createCollector({ token: "secret", store: memoryStore(), project: "my-project", log: quiet });
   const started = Date.now();
@@ -193,4 +289,44 @@ test("collector: Antigravity telemetry is stored once per response, with tokens 
     for (const key of counts) set(b, 1, key, usage(b)[0].attributes.find((a) => a.key === key).value);
     set(b, 1, "gen_ai.response.id", { stringValue: "resp-fixture-0003" });
   }), 2, "two response IDs with the same counts are two requests");
+});
+
+test("collector: partial pushes without raw counts still combine fresh input and cache reads", async () => {
+  const row = { id: "r1", model: "gpt-5.4", tool: "codex", ts: "2026-12-09T10:00:00.000Z", output: 300 };
+  const fresh = { ...row, input: 3003 };
+  const cached = { ...row, cache_read: 6000 };
+  for (const calls of [[fresh, cached], [cached, fresh]]) {
+    const report = await aiUseAfter([{ calls }], "/v1/calls");
+    assert.deepEqual([report.model_requests, report.tokens], [1, 9303]);
+  }
+});
+
+test("collector: refuse invalid raw counts without storing them or extra text", async () => {
+  const store = await mkdtemp(join(tmpdir(), "el-raw-"));
+  const server = startServer({ port: 0, token: "secret", storeDir: store, project: "my-project", log: quiet });
+  await new Promise((r) => server.once("listening", r));
+  try {
+    const invalid = [null, [], {}, { input: -1 }, { input: "5" }, { input: 5.1 }, { input: 6 },
+      { input: 5, written: 0 }, { input: 5, cached: 1e10 }, { input: 5, prompt: "extra text" }];
+    const calls = invalid.map((raw, i) => ({ id: String(i), model: "gemini-2.5-flash", tool: "gemini-cli", input: 5, raw }));
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/v1/calls`, {
+      method: "POST", headers: { authorization: "Bearer secret", "content-type": "application/json" }, body: JSON.stringify({ calls }),
+    });
+    assert.equal(res.status, 200);
+    assert.deepEqual((await res.json()).refused, calls.map((_, i) => i));
+    await assert.rejects(readFile(join(store, "events.jsonl")), { code: "ENOENT" });
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test("collector: old and new clients can push the same cache breakdown in any order", async () => {
+  const base = { id: "g1", ts: "2026-12-09T10:00:00.000Z", model: "gemini-2.5-flash", tool: "gemini-cli", output: 100 };
+  const old = { ...base, input: 2001, cache_read: 3000 };
+  const partial = { ...base, input: 5001, raw: { input: 5001, output: 100 } };
+  const full = { ...old, raw: { input: 5001, cached: 3000, output: 100 } };
+  for (const calls of [[old, partial, full], [partial, old, full], [full, partial, old]]) {
+    const report = await aiUseAfter([{ calls }], "/v1/calls");
+    assert.deepEqual([report.model_requests, report.tokens], [1, 5101]);
+  }
 });

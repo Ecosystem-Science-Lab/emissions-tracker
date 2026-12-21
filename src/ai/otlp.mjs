@@ -1,5 +1,6 @@
 // Model requests from OpenTelemetry logs (OTLP over HTTP, JSON encoding), as sent by
 // Claude Code, Gemini CLI, Codex and Antigravity.
+import { sourceCounts } from "./source-counts.mjs";
 import { num } from "./calls.mjs";
 
 function otlpValue(v) {
@@ -69,8 +70,6 @@ export const OTEL_EVENTS = {
     const session = a["session.id"] ? String(a["session.id"]) : null;
     const ts = eventTime(a, rec);
     if (!session || !ts) return null;
-    const cached = num(a.cached_content_token_count);
-    const thoughts = num(a.thoughts_token_count);
     const total = num(a.total_token_count);
     return {
       ...blank(),
@@ -82,11 +81,10 @@ export const OTEL_EVENTS = {
       agent: typeof a.role === "string" && a.role !== "main" ? a.role : null,
       tool: "gemini-cli",
       source: "gemini-cli-otel",
-      input: Math.max(0, num(a.input_token_count) - cached) + num(a.tool_token_count),
-      cache_write: 0,
-      cache_read: cached,
-      output: num(a.output_token_count) + thoughts,
-      thinking: thoughts,
+      ...sourceCounts("gemini-cli", {
+        input: a.input_token_count, cached: a.cached_content_token_count, tool: a.tool_token_count,
+        output: a.output_token_count, thoughts: a.thoughts_token_count,
+      }),
     };
   },
   // Codex. Names from openai/codex (otel/src/events/session_telemetry.rs, December 2026). Each
@@ -99,8 +97,6 @@ export const OTEL_EVENTS = {
     const session = a["conversation.id"] ? String(a["conversation.id"]) : null;
     const ts = eventTime(a, rec);
     if (!session || !ts) return null;
-    const cached = num(a.cached_token_count);
-    const written = num(a.cache_write_token_count);
     const total = num(a.tool_token_count); // holds total_tokens despite its name
     return {
       ...blank(),
@@ -111,11 +107,10 @@ export const OTEL_EVENTS = {
       session,
       tool: "codex",
       source: "codex-otel",
-      input: Math.max(0, num(a.input_token_count) - cached - written),
-      cache_write: written,
-      cache_read: cached,
-      output: num(a.output_token_count),
-      thinking: num(a.reasoning_token_count),
+      ...sourceCounts("codex", {
+        input: a.input_token_count, cached: a.cached_token_count, written: a.cache_write_token_count,
+        output: a.output_token_count, reasoning: a.reasoning_token_count,
+      }),
     };
   },
   // Antigravity CLI (agy). Names from payloads captured from agy 1.6.1 (December 2026), not from

@@ -3,12 +3,13 @@
 // A "call" is one model request:
 //   { id, request_id, ts, model, session, agent, tool, source,
 //     input, cache_write, cache_write_1h, cache_read, output, thinking, web_search, web_fetch,
-//     geo, unlogged?, keyless?, collected_at? }
+//     geo, raw?, unlogged?, keyless?, collected_at? }
 //
 // Token fields follow the Claude API convention for every tool: `input` is fresh input and
 // excludes cache reads and cache writes; `output` includes thinking or reasoning tokens.
 // Readers for tools that count differently convert to this convention.
 
+import { checkedSourceCounts, mergeSourceCounts } from "./source-counts.mjs";
 import { KNOWN_TOOLS } from "./agents.mjs";
 
 /** Token and request counts carried by a call. */
@@ -27,7 +28,8 @@ export const blankCall = () => ({
 });
 
 /**
- * Merge two records of the same call: the largest count per field and the earliest time.
+ * Merge two records of the same call. Take maxima before subtracting cached input
+ * when both copies report the original counters. Keep the earliest time.
  * A shortfall row (`unlogged`) is recomputed on each collector run, so the most recently
  * collected one replaces the other.
  */
@@ -35,6 +37,13 @@ export function mergeCall(a, b) {
   if (a.unlogged && b.unlogged) return String(b.collected_at ?? "") > String(a.collected_at ?? "") ? b : a;
   const out = { ...b, ...a };
   for (const k of COUNTS) out[k] = Math.max(num(a[k]), num(b[k]));
+  const tool = toolOf(a);
+  if (a.raw && b.raw && tool === toolOf(b) && (tool === "gemini-cli" || tool === "codex")) {
+    Object.assign(out, mergeSourceCounts(tool, a.raw, b.raw));
+  } else {
+    // A legacy row has no original breakdown. Its maxima cannot be converted back.
+    delete out.raw;
+  }
   if (b.ts && (!a.ts || b.ts < a.ts)) out.ts = b.ts;
   return out;
 }
@@ -71,6 +80,9 @@ const COVER_SLACK_MS = 60_000;
  */
 export function dedupeCalls(calls) {
   const byKey = new Map();
+  // Combine copies with original counts before comparing them with older clients.
+  // Keep the first row's metadata and request order even when the first row is old.
+  const otherFormat = new Map();
   const firstLive = new Map();
   const lastLive = new Map();
   const firstLogged = new Map();
@@ -87,9 +99,12 @@ export function dedupeCalls(calls) {
     }
     else if (!c.unlogged) earliest(firstLogged, c.session, c.ts);
     const k = callKey(c);
-    const prev = byKey.get(k);
-    byKey.set(k, prev ? mergeCall(prev, c) : c);
+    const first = byKey.get(k);
+    const group = first && Boolean(first.raw) !== Boolean(c.raw) ? otherFormat : byKey;
+    const prev = group.get(k);
+    group.set(k, prev ? mergeCall(prev, c) : c);
   }
+  for (const [k, c] of otherFormat) byKey.set(k, mergeCall(byKey.get(k), c));
   const covered = (s) => firstLive.has(s) && firstLogged.has(s) && firstLive.get(s) <= firstLogged.get(s) + COVER_SLACK_MS;
   const afterLive = (c) => {
     const t = Date.parse(c.ts ?? "");
@@ -134,6 +149,10 @@ export function cleanPushedCall(r, { tools = KNOWN_TOOLS } = {}) {
     const v = r[k] ?? 0;
     if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > MAX_TOKENS) return null;
     out[k] = Math.round(v);
+  }
+  if (r.raw !== undefined && (tool === "codex" || tool === "gemini-cli")) {
+    out.raw = checkedSourceCounts(out, r.raw, MAX_TOKENS);
+    if (!out.raw) return null;
   }
   if (r.unlogged === true) {
     out.unlogged = true;
