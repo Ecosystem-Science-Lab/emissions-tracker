@@ -30,8 +30,48 @@ test("collector: telemetry is stored once, with token, type and size checks", as
   assert.equal((await c.handle(post("/v1/logs", "x", { type: "application/x-protobuf" }))).status, 415);
   assert.equal((await c.handle(post("/v1/logs", "{not json"))).status, 400);
   assert.equal((await c.handle(post("/v1/metrics", {}))).status, 200);
+  assert.equal((await createCollector({ token: "", store, project: "x", log: quiet }).handle(post("/v1/metrics", {}))).status, 503);
+  assert.equal((await createCollector({ token: "secret", store: null, project: "x", log: quiet }).handle(post("/v1/traces", {}))).status, 503);
   assert.equal((await c.handle(post("/v1/other", {}))).status, 404);
   assert.equal((await createCollector({ token: "", store, project: "x", log: quiet }).handle(post("/v1/logs", {}))).status, 503);
+});
+
+test("collector: /v1/metrics and /v1/traces need the token, answer as /v1/logs does, and keep nothing", async () => {
+  const lines = [];
+  const dir = await mkdtemp(join(tmpdir(), "el-discard-"));
+  const server = startServer({ port: 0, token: "secret", storeDir: dir, project: ["my-project"], log: (l) => lines.push(l) });
+  await new Promise((r) => server.once("listening", r));
+  const body = await readFile(fx("otlp-claude-code-2.1.339.json"), "utf8");
+  const send = (path, auth) =>
+    fetch(`http://127.0.0.1:${server.address().port}/ai-use${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(auth ? { authorization: auth } : {}) },
+      body,
+    });
+  try {
+    const refusedLogs = await send("/v1/logs", "Bearer wrong");
+    assert.equal(refusedLogs.status, 401);
+    const refusedText = await refusedLogs.text();
+    assert.equal(refusedText, "");
+    for (const path of ["/v1/metrics", "/v1/traces"]) {
+      for (const auth of [undefined, "Bearer wrong"]) {
+        const res = await send(path, auth);
+        assert.equal(res.status, 401, `${path} with ${auth ?? "no token"}`);
+        assert.equal(res.headers.get("content-type"), null);
+        assert.equal(await res.text(), refusedText);
+      }
+      const ok = await send(path, "Bearer secret");
+      assert.equal(ok.status, 200);
+      assert.deepEqual(await ok.json(), { partialSuccess: {} });
+    }
+    const get = await fetch(`http://127.0.0.1:${server.address().port}/ai-use/v1/metrics`, { headers: { authorization: "Bearer secret" } });
+    assert.equal(get.status, 405);
+    assert.equal(await get.text(), "");
+    assert.equal((await fileStore(dir).read()).length, 0, "nothing is stored from these paths");
+    assert.deepEqual(lines.filter((l) => l.includes("secret") || l.includes("wrong")), [], "no token in the log");
+  } finally {
+    server.close();
+  }
 });
 
 test("collector: pushed rows are cleaned before they are stored", async () => {
@@ -97,4 +137,60 @@ test("collector: a path of very many slashes is answered with 404 at once, befor
   const res = await c.handle(new Request(`http://x/${"/".repeat(200_000)}x`));
   assert.equal(res.status, 404);
   assert.ok(Date.now() - started < 5000, `took ${Date.now() - started} ms`);
+});
+
+test("collector: Antigravity telemetry is stored once per response, with tokens in the package convention", async () => {
+  const body = JSON.parse(await readFile(fx("otlp-antigravity-1.6.1.json"), "utf8"));
+  const dir = await mkdtemp(join(tmpdir(), "el-agy-store-"));
+  const make = () => createCollector({ token: "secret", store: fileStore(dir), project: "my-project", log: quiet });
+  assert.equal((await make().handle(post("/v1/logs", body))).status, 200);
+  await make().handle(post("/v1/logs", body)); // the batch sent again, and the collector restarted
+  const rows = await fileStore(dir).read();
+  assert.equal(rows.length, 2, "one row for each response ID; the other agy events are ignored");
+  const [one, two] = rows;
+  assert.deepEqual([one.request_id, one.input, one.cache_read, one.cache_write, one.output, one.thinking], ["resp-fixture-0001", 15978, 0, 0, 2, 0]);
+  assert.deepEqual([two.request_id, two.input, two.cache_read, two.cache_write, two.output, two.thinking], ["resp-fixture-0002", 4000, 15000, 1000, 450, 300]);
+  assert.deepEqual([two.tool, two.session, two.model, two.ts], ["antigravity", "conv-fixture-0001", "gemini-4-carbon", "2026-12-20T17:03:36.989Z"]);
+  const text = JSON.stringify(rows);
+  assert.ok(!text.includes("traj-fixture") && !text.includes("MODEL_PLACEHOLDER"), "no other attribute is stored");
+
+  const attrs = (b) => b.resourceLogs[0].resource.attributes;
+  const usage = (b) => b.resourceLogs[0].scopeLogs[0].logRecords.filter((r) => r.body.stringValue === "antigravity.gen_ai.usage");
+  const stored = async (change) => {
+    const copy = JSON.parse(JSON.stringify(body));
+    change(copy);
+    const store = memoryStore();
+    await createCollector({ token: "secret", store, project: "my-project", log: quiet }).handle(post("/v1/logs", copy));
+    return (await store.read()).length;
+  };
+  assert.equal(await stored((b) => (b.resourceLogs[0].resource.attributes = attrs(b).filter((a) => a.key !== "project"))), 0, "no project tag");
+  assert.equal(await stored((b) => usage(b).forEach((r) => r.attributes.forEach((a) => (a.key = a.key.replace("gen_ai.usage.", "gen_ai.tokens."))))), 0, "renamed counts store nothing");
+  assert.equal(await stored((b) => usage(b).forEach((r) => r.attributes.forEach((a) => a.key === "gen_ai.response.id" && (a.value.stringValue = "")))), 0, "no response ID");
+  const set = (b, n, key, value) => usage(b)[n].attributes.forEach((a) => a.key === key && (a.value = value));
+  const counts = ["gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_creation.input_tokens", "antigravity.usage.thinking_output_tokens", "antigravity.usage.response_output_tokens"];
+  for (const key of counts.slice(0, 5)) {
+    assert.equal(await stored((b) => usage(b).forEach((r) => (r.attributes = r.attributes.filter((a) => a.key !== key)))), 0, `no ${key}: the record is left out`);
+    assert.equal(await stored((b) => usage(b).forEach((r) => set(b, usage(b).indexOf(r), key, { intValue: "-1" }))), 0, `negative ${key}`);
+  }
+  assert.equal(await stored((b) => usage(b).forEach((r) => ((r.timeUnixNano = "0"), (r.observedTimeUnixNano = "0")))), 0, "no valid time");
+  assert.equal(await stored((b) => usage(b).forEach((r) => (r.attributes = r.attributes.filter((a) => a.key !== "gen_ai.usage.response_output_tokens" && a.key !== "antigravity.usage.response_output_tokens")))), 2, "the response output count is optional");
+
+  // A record without its cache read count is left out, then the complete record arrives (an agy
+  // retry or a collector restart): the row has the right counts, with no count doubled.
+  const incomplete = JSON.parse(JSON.stringify(body));
+  usage(incomplete)[1].attributes = usage(incomplete)[1].attributes.filter((a) => a.key !== "gen_ai.usage.cache_read.input_tokens");
+  const seq = fileStore(await mkdtemp(join(tmpdir(), "el-agy-seq-")));
+  const feed = async (b) => createCollector({ token: "secret", store: seq, project: "my-project", log: quiet }).handle(post("/v1/logs", b));
+  await feed(incomplete);
+  assert.deepEqual((await seq.read()).map((r) => r.request_id), ["resp-fixture-0001"], "the incomplete record is not stored");
+  await feed(body);
+  const after = await seq.read();
+  assert.equal(after.length, 2);
+  assert.deepEqual([after[1].input, after[1].cache_read, after[1].cache_write, after[1].output], [4000, 15000, 1000, 450]);
+
+  // Two response IDs with equal values in every raw count are two requests.
+  assert.equal(await stored((b) => {
+    for (const key of counts) set(b, 1, key, usage(b)[0].attributes.find((a) => a.key === key).value);
+    set(b, 1, "gen_ai.response.id", { stringValue: "resp-fixture-0003" });
+  }), 2, "two response IDs with the same counts are two requests");
 });

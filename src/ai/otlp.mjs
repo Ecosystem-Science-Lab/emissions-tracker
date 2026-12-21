@@ -1,5 +1,5 @@
 // Model requests from OpenTelemetry logs (OTLP over HTTP, JSON encoding), as sent by
-// Claude Code, Gemini CLI and Codex.
+// Claude Code, Gemini CLI, Codex and Antigravity.
 import { num } from "./calls.mjs";
 
 function otlpValue(v) {
@@ -116,6 +116,42 @@ export const OTEL_EVENTS = {
       cache_read: cached,
       output: num(a.output_token_count),
       thinking: num(a.reasoning_token_count),
+    };
+  },
+  // Antigravity CLI (agy). Names from payloads captured from agy 1.6.1 (December 2026), not from
+  // Google's documentation, so they can change. One record per model request, keyed by the
+  // response ID. Checked with agy 1.6.1 (December 2026): input excludes cache reads, which is not
+  // the OpenTelemetry GenAI convention, and output includes thinking tokens. Cache writes were 0
+  // in every live run, so they are taken to be outside input, as cache reads are. The output is
+  // the larger of the reported output count and the response output plus thinking.
+  "antigravity.gen_ai.usage": (a, rec) => {
+    const id = a["gen_ai.response.id"] ? String(a["gen_ai.response.id"]) : "";
+    const model = a["gen_ai.response.model"];
+    const session = a["gen_ai.conversation.id"] ? String(a["gen_ai.conversation.id"]) : null;
+    const ts = eventTime(a, rec);
+    if (!id || typeof model !== "string" || !model || !session || !ts) return null;
+    // All five counts must be present. A record with a renamed or missing count would store a wrong
+    // row, and it would hide the status line rows for the same request.
+    const counts = ["gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.usage.cache_read.input_tokens",
+      "gen_ai.usage.cache_creation.input_tokens", "antigravity.usage.thinking_output_tokens"];
+    if (!counts.every((k) => typeof a[k] === "number" && Number.isFinite(a[k]) && a[k] >= 0)) return null;
+    const cached = num(a["gen_ai.usage.cache_read.input_tokens"]);
+    const written = num(a["gen_ai.usage.cache_creation.input_tokens"]);
+    const thinking = num(a["antigravity.usage.thinking_output_tokens"]);
+    return {
+      ...blank(),
+      id,
+      request_id: id,
+      ts,
+      model,
+      session,
+      tool: "antigravity",
+      source: "antigravity-otel",
+      input: num(a["gen_ai.usage.input_tokens"]),
+      cache_write: written,
+      cache_read: cached,
+      output: Math.max(num(a["gen_ai.usage.output_tokens"]), num(a["antigravity.usage.response_output_tokens"]) + thinking),
+      thinking,
     };
   },
 };

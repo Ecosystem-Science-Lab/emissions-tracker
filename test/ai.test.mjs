@@ -284,6 +284,87 @@ test("Antigravity: the status line records each new response once, for matching 
   assert.deepEqual([...calls.values()].map((c) => [c.tool, c.input, c.cache_read, c.output]), [["antigravity", 63382, 20857, 346]]);
 });
 
+test("Antigravity: telemetry and the status line count each request once", async () => {
+  const body = await readFile(fx("otlp-antigravity-1.6.1.json"), "utf8");
+  const model = "gemini-4-carbon";
+  const line = (ts, conversation, input, output) => ({ ts, conversation, model, folder: "/home/dev/code/my-project", input, cache_write: 0, cache_read: 0, output });
+  const early = line("2026-12-20T17:00:00.000Z", "conv-fixture-0001", 100, 5); // before the first telemetry event
+  const same = [line("2026-12-20T17:03:35.900Z", "conv-fixture-0001", 7777, 8), line("2026-12-20T17:03:36.900Z", "conv-fixture-0001", 8888, 9)];
+  const lonely = line("2026-12-20T17:03:36.000Z", "conv-status-only", 40, 3); // a conversation with no telemetry
+  const telemetry = 15978 + 2 + (4000 + 1000 + 15000 + 450);
+  for (const telemetryFirst of [false, true]) {
+    const root = await mkdtemp(join(tmpdir(), "el-agy-once-"));
+    const env = homeEnv(root);
+    const machine = join(root, ".emissions-tracker");
+    const store = join(root, "store");
+    await mkdir(machine, { recursive: true });
+    await mkdir(store);
+    const send = async () => {
+      const server = startServer({ port: 0, token: "t", storeDir: store, project: "my-project", log: () => {} });
+      await new Promise((r) => server.once("listening", r));
+      try {
+        const res = await fetch(`http://127.0.0.1:${server.address().port}/v1/logs`, { method: "POST", headers: { authorization: "Bearer t", "content-type": "application/json" }, body });
+        assert.equal(res.status, 200);
+      } finally {
+        await new Promise((r) => server.close(r));
+      }
+    };
+    const record = async (rows) => writeFile(join(machine, "antigravity.jsonl"), rows.map((r) => JSON.stringify(r) + "\n").join(""));
+    if (telemetryFirst) await send();
+    await record([early, ...same, lonely]);
+    const config = join(root, "emissions-tracker.json");
+    await writeFile(config, JSON.stringify({ sources: [{ module: "ai-use", dir: "use", liveStore: store }] }));
+    await cli(["collect", "--config", config, "--match", "my-project", "--tools", "antigravity", "--dir", join(root, "use")], { env, cwd: root });
+    if (!telemetryFirst) await send();
+    const { out } = await cli(["report", "--live", store, "--config", config, "--today", "2026-12-20", "--json", "-"], { env, cwd: root });
+    const info = JSON.parse(out.join("\n")).info.ai_use;
+    assert.equal(info.model_requests, 4, `2 telemetry rows, the early status line row and the status-only row (telemetryFirst ${telemetryFirst})`);
+    assert.equal(info.tokens, telemetry + 105 + 43, `the two later status line rows are dropped (telemetryFirst ${telemetryFirst})`);
+  }
+});
+
+test("Antigravity: status line rows before and after the telemetry are kept, by collect and by push", async () => {
+  const full = JSON.parse(await readFile(fx("otlp-antigravity-1.6.1.json"), "utf8"));
+  const logs = full.resourceLogs[0].scopeLogs[0].logRecords;
+  full.resourceLogs[0].scopeLogs[0].logRecords = logs.filter((r) => r.body.stringValue !== "antigravity.gen_ai.usage" || r.attributes.some((a) => a.value.stringValue === "resp-fixture-0001"));
+  const body = JSON.stringify(full); // one telemetry request, at 17:03:35.989Z
+  const model = "gemini-4-carbon";
+  const line = (ts, input) => ({ ts, conversation: "conv-fixture-0001", model, folder: "/home/dev/code/my-project", input, cache_write: 0, cache_read: 0, output: 1 });
+  const rows = [line("2026-12-20T17:00:00.000Z", 100), line("2026-12-20T17:03:36.000Z", 7777), line("2026-12-20T17:10:00.000Z", 200)]; // before, inside, after
+  const expected = 15978 + 2 + (100 + 1) + (200 + 1);
+  for (const route of ["collect", "push"]) {
+    const root = await mkdtemp(join(tmpdir(), "el-agy-gap-"));
+    const env = homeEnv(root);
+    const machine = join(root, ".emissions-tracker");
+    const store = join(root, "store");
+    await mkdir(machine, { recursive: true });
+    await mkdir(store);
+    await writeFile(join(machine, "antigravity.jsonl"), rows.map((r) => JSON.stringify(r) + "\n").join(""));
+    const config = join(root, "emissions-tracker.json");
+    await writeFile(config, JSON.stringify({ sources: route === "collect" ? [{ module: "ai-use", dir: "use", liveStore: store }] : ["entries"] }));
+    const server = startServer({ port: 0, token: "t", storeDir: store, project: "my-project", log: () => {} });
+    await new Promise((r) => server.once("listening", r));
+    try {
+      const url = `http://127.0.0.1:${server.address().port}`;
+      const res = await fetch(`${url}/v1/logs`, { method: "POST", headers: { authorization: "Bearer t", "content-type": "application/json" }, body });
+      assert.equal(res.status, 200);
+      if (route === "collect") {
+        await cli(["collect", "--config", config, "--match", "my-project", "--tools", "antigravity", "--dir", join(root, "use")], { env, cwd: root });
+      } else {
+        const { found } = await gather({ match, tools: ["antigravity"], paths: { antigravityFile: join(machine, "antigravity.jsonl") } });
+        assert.equal(found.size, 3, "gather finds the three status line rows");
+        assert.deepEqual(await pushCalls(found, { url: `${url}/v1/calls`, token: "t", stateFile: join(root, "pushed.json") }), { pushed: 3, rejected: 0 });
+      }
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+    const { out } = await cli(["report", "--live", store, "--config", config, "--today", "2026-12-20", "--json", "-"], { env, cwd: root });
+    const info = JSON.parse(out.join("\n")).info.ai_use;
+    assert.equal(info.model_requests, 3, `${route}: the telemetry request and the status line rows outside its time`);
+    assert.equal(info.tokens, expected, route);
+  }
+});
+
 test("Antigravity: collect applies --match to the recorded folder and still counts lines without one", async () => {
   const root = await mkdtemp(join(tmpdir(), "el-agy-match-"));
   const env = homeEnv(root);
@@ -315,7 +396,7 @@ test("Antigravity: collect applies --match to the recorded folder and still coun
   assert.deepEqual(rows.map((r) => r.session).sort(), ["c0", "c1"], "beta is left out; the old line without a folder still counts");
   assert.deepEqual((await sessions("code/beta", "out-beta")).map((r) => r.session).sort(), ["c0", "c2"], "alpha is left out; the recorder did record beta");
   const c1 = rows.find((r) => r.session === "c1");
-  assert.deepEqual(Object.keys(c1).sort(), ["agent", "cache_read", "cache_write", "cache_write_1h", "geo", "id", "input", "model", "output", "request_id", "session", "source", "thinking", "tool", "ts", "web_fetch", "web_search"].sort());
+  assert.deepEqual(Object.keys(c1).sort(), ["agent", "cache_read", "cache_write", "cache_write_1h", "geo", "id", "input", "keyless", "model", "output", "request_id", "session", "source", "thinking", "tool", "ts", "web_fetch", "web_search"].sort());
   assert.ok(!JSON.stringify(rows).includes("/home/dev"), "the folder is not written to the AI use file");
 });
 

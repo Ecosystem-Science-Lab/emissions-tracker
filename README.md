@@ -8,6 +8,8 @@ emissions-tracker records an organization's AI use, flights and other activities
 
 It reads token counts from four coding agents (Claude Code, Codex, Gemini CLI and the Antigravity CLI), flights from a travel file, and any other activity from a file of quantities and factors. It reports kg CO₂e by source, year and month, each with a low to high range. The output is a terminal summary, JSON, or one HTML page that you can host anywhere.
 
+Gemini CLI now works only with a paid Gemini API key: since June 18, 2026 it no longer serves Google AI Pro, Ultra and free accounts. Google offers the Antigravity CLI for those accounts.
+
 ## Estimate Your AI Emissions
 
 With Node.js 20 or later, run this command in any folder.
