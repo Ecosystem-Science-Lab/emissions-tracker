@@ -115,7 +115,9 @@ export async function pushCalls(found, { url, token, stateFile, batchSize = 1000
     const row = toStoredRow(c);
     // Counts only: a shortfall row gets a new collected_at on every run, and resending it
     // with the same counts would change nothing.
-    const sig = JSON.stringify([row.input, row.cache_write, row.cache_read, row.output]);
+    const counts = [row.input, row.cache_write, row.cache_read, row.output];
+    if (row.raw) counts.push(row.raw);
+    const sig = JSON.stringify(counts);
     if (sent[id] !== sig) pending.push([id, sig, row]);
   }
   let pushed = 0;

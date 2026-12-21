@@ -85,7 +85,15 @@ const collector = createCollector({ token: process.env.EMISSIONS_TRACKER_TOKEN, 
 export default { fetch: (req) => collector.handle(req) };
 ```
 
-A call's key is its `request_id`, or its `id` when it has no request ID (see `callKey`). Store the latest content per key.
+A call's key is its `request_id`, or its `id` when it has no request ID (see `callKey`). Keep changed copies so `dedupeCalls` can use the counts in each one.
+
+**Original token counts.** Gemini CLI and Codex per-request records can include a `raw` object. It holds only the counts the agent supplied. A missing count differs from a reported zero.
+
+- Both tools use `input` (including cached tokens), `cached` and `output`.
+- Gemini CLI can also send `tool` and `thoughts`. The reader adds tool tokens to fresh input and thoughts to output.
+- Codex can also send `written` and `reasoning`. The reader subtracts cache writes from input. Output already includes reasoning.
+
+When you send `raw` to `/v1/calls`, use a nonempty object with only the fields for that tool. Each count must be an integer from 0 to 1,000,000,000. The converted counts must agree with the row. The collector refuses a row that fails these checks. Clients that already provide fresh input separately can omit `raw`. See [counting rules](agents.md).
 
 ## Factor Files
 

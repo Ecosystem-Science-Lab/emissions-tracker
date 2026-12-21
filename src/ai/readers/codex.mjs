@@ -13,6 +13,8 @@
 //    context window fills.
 //  - Input counts include cached tokens; output counts include reasoning tokens.
 //  - Files compressed to .jsonl.zst (an experimental option) are not read.
+import { mergeCall } from "../calls.mjs";
+import { sourceCounts } from "../source-counts.mjs";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { walkFiles } from "../../util/files.mjs";
@@ -21,15 +23,12 @@ const n = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
 
 /** Convert a Codex TokenUsage object to the stored token fields. */
 export function codexUsage(u) {
-  const cached = n(u?.cached_input_tokens);
-  const written = n(u?.cache_write_input_tokens);
   return {
-    input: Math.max(0, n(u?.input_tokens) - cached - written),
-    cache_write: written,
+    ...sourceCounts("codex", {
+      input: u?.input_tokens, cached: u?.cached_input_tokens, written: u?.cache_write_input_tokens,
+      output: u?.output_tokens, reasoning: u?.reasoning_output_tokens,
+    }),
     cache_write_1h: 0,
-    cache_read: cached,
-    output: n(u?.output_tokens),
-    thinking: n(u?.reasoning_output_tokens),
     web_search: 0,
     web_fetch: 0,
   };
@@ -110,7 +109,8 @@ export function parseRollout(text, match) {
         ts: typeof d.timestamp === "string" ? d.timestamp : null,
         model,
         session: thread,
-        ...codexUsage({}),
+        // A running total is not the source count of an individual request.
+        cache_write_1h: 0, web_search: 0, web_fetch: 0,
         ...delta,
       }),
     );
@@ -130,7 +130,10 @@ export async function collectCodex(codexHome, match, since = 0) {
       if (since && (await stat(file)).mtimeMs < since) continue;
       const found = parseRollout(await readFile(file, "utf8"), match);
       if (found.length) files++;
-      for (const c of found) if (!calls.has(c.id)) calls.set(c.id, c);
+      for (const c of found) {
+        const prev = calls.get(c.id);
+        calls.set(c.id, prev ? mergeCall(prev, c) : c);
+      }
     }
   }
   return { calls, files };

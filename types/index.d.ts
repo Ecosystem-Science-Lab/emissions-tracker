@@ -13,6 +13,11 @@ export interface Call {
   agent: string | null;
   tool?: string;
   source?: string;
+  /** Original token counts for Gemini CLI and Codex per-request records. */
+  raw?: {
+    input?: number; cached?: number; output?: number;
+    tool?: number; thoughts?: number; written?: number; reasoning?: number;
+  };
   input: number;
   cache_write: number;
   cache_write_1h: number;

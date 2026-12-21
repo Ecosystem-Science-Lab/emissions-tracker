@@ -234,6 +234,53 @@ test("Gemini CLI: telemetry (captured from 0.73.0) and the session file give the
   assert.equal((await collectGemini(fx("gemini"), /other-project/i)).calls.size, 0);
 });
 
+test("Gemini CLI: a record updated between two collect runs counts its prompt once", async () => {
+  const root = await mkdtemp(join(tmpdir(), "el-gemini-update-"));
+  const env = homeEnv(root);
+  const chats = join(root, ".gemini", "tmp", "my-project", "chats");
+  await mkdir(chats, { recursive: true });
+  await writeFile(join(root, ".gemini", "projects.json"), JSON.stringify({ projects: { "/home/dev/code/my-project": "my-project" } }));
+  const file = join(chats, "session-2026-12-09T16-23-aaaa.jsonl");
+  // Gemini CLI appends a record again with the same id when it updates it. The first copy has no cached count.
+  const record = (tokens) => JSON.stringify({ id: "m1", timestamp: "2026-12-09T16:23:20.754Z", type: "gemini", content: "ok", tokens, model: "gemini-2.5-flash" }) + "\n";
+  await writeFile(file, JSON.stringify({ sessionId: "s-aaaa", startTime: "2026-12-09T16:23:20.684Z", kind: "main" }) + "\n" + record({ input: 20000, output: 450, total: 20450 }));
+  const config = join(root, "emissions-tracker.json");
+  await writeFile(config, JSON.stringify({ sources: [{ module: "ai-use", dir: "use" }] }));
+  const collect = () => cli(["collect", "--config", config, "--match", "my-project", "--tools", "gemini", "--dir", join(root, "use")], { env, cwd: root });
+  await collect();
+  await appendFile(file, record({ input: 20000, cached: 15000, output: 450, total: 20450 }));
+  await collect();
+  const { out } = await cli(["report", "--config", config, "--today", "2026-12-20", "--json", "-"], { env, cwd: root });
+  const info = JSON.parse(out.join("\n")).info.ai_use;
+  assert.deepEqual([info.model_requests, info.tokens], [1, 20450]);
+  const [label] = await readdir(join(root, "use", "requests"));
+  const rows = (await readFile(join(root, "use", "requests", label), "utf8")).trim().split("\n").map((l) => JSON.parse(l));
+  assert.deepEqual(rows.map((r) => [r.input, r.cache_read, r.output]), [[5000, 15000, 450]]);
+});
+
+test("Codex: a rollout with a copy of a response without its cache count, then the complete copy, counts the response once", async () => {
+  const root = await mkdtemp(join(tmpdir(), "el-codex-copy-"));
+  const env = homeEnv(root);
+  const day = join("sessions", "2026", "12", "09");
+  const [name] = await readdir(fx("codex", day));
+  const lines = (await readFile(fx("codex", day, name), "utf8")).split("\n");
+  const i = lines.findIndex((l) => l.includes('"token_usage_record"'));
+  const partial = JSON.parse(lines[i]);
+  delete partial.payload.usage.cached_input_tokens;
+  lines.splice(i, 0, JSON.stringify(partial));
+  await mkdir(join(root, ".codex", day), { recursive: true });
+  await writeFile(join(root, ".codex", day, name), lines.join("\n"));
+  const config = join(root, "emissions-tracker.json");
+  await writeFile(config, JSON.stringify({ sources: [{ module: "ai-use", dir: "use" }] }));
+  await cli(["collect", "--config", config, "--match", "my-project", "--tools", "codex", "--dir", join(root, "use")], { env, cwd: root });
+  const { out } = await cli(["report", "--config", config, "--today", "2026-12-20", "--json", "-"], { env, cwd: root });
+  const info = JSON.parse(out.join("\n")).info.ai_use;
+  assert.deepEqual([info.model_requests, info.tokens], [1, 9303]);
+  const [label] = await readdir(join(root, "use", "requests"));
+  const rows = (await readFile(join(root, "use", "requests", label), "utf8")).trim().split("\n").map((l) => JSON.parse(l));
+  assert.deepEqual(rows.map((r) => [r.input, r.cache_read, r.output]), [[3003, 6000, 300]]);
+});
+
 test("Codex: telemetry (captured from 0.175.0) and the session file give the same request once", async () => {
   // 9,003 input tokens of which 6,000 cached, 300 output tokens of which 120 reasoning.
   const body = JSON.parse(await readFile(fx("otlp-codex-0.175.0.json"), "utf8"));
@@ -725,4 +772,42 @@ test("report --live: with two ai-use sources, only the first reads the collector
   const info2 = JSON.parse(again.out.join("\n")).info;
   assert.equal(info2.ai_a.model_requests, 2);
   assert.equal(info2.ai_b.model_requests, 1, "the same store is read once");
+});
+
+test("push: a new reasoning count reaches the collector even when total output is unchanged", async () => {
+  const root = await mkdtemp(join(tmpdir(), "el-raw-push-"));
+  const env = { ...homeEnv(root), EMISSIONS_TRACKER_TOKEN: "secret" };
+  const sessions = join(root, ".codex", "sessions");
+  await mkdir(sessions, { recursive: true });
+  const file = join(sessions, "rollout-sample.jsonl");
+  const dir = join(root, "collector");
+  const report = { sources: [{ module: "ai-use", dir: null, liveStore: dir }], baseDir: root };
+  const server = startServer({ port: 0, token: "secret", storeDir: dir, project: "my-project", report, log: () => {} });
+  await new Promise((r) => server.once("listening", r));
+  const endpoint = `http://127.0.0.1:${server.address().port}/ai-use`;
+  const send = async (extra, expected) => {
+    const usage = { input_tokens: 9003, output_tokens: 300, ...extra };
+    const meta = { type: "session_meta", payload: { cwd: "/code/my-project" } };
+    const row = { timestamp: "2026-12-09T16:00:00.000Z", type: "token_usage_record",
+      payload: { thread_id: "s1", model: "gpt-5.4", response_id: "resp_sample", usage } };
+    await writeFile(file, JSON.stringify(meta) + "\n" + JSON.stringify(row) + "\n");
+    const { out } = await cli(["push", "--endpoint", endpoint, "--match", "my-project", "--tools", "codex"], { env, cwd: root });
+    assert.ok(out.some((line) => line.startsWith(`Sent ${expected} new or changed`)), out.join("\n"));
+  };
+  try {
+    await send({}, 1);
+    await send({ cached_input_tokens: 6000 }, 1);
+    await send({ cached_input_tokens: 6000, reasoning_output_tokens: 120 }, 1);
+    await send({ cached_input_tokens: 6000, reasoning_output_tokens: 120 }, 0);
+    const rows = await fileStore(dir).read();
+    assert.deepEqual(rows.map((r) => r.raw), [
+      { input: 9003, output: 300 }, { input: 9003, cached: 6000, output: 300 },
+      { input: 9003, cached: 6000, output: 300, reasoning: 120 },
+    ]);
+    const data = await (await fetch(endpoint + "/report.json")).json();
+    assert.deepEqual([data.info.ai_use.model_requests, data.info.ai_use.tokens], [1, 9303]);
+    assert.ok(!JSON.stringify(data).includes('"raw"'));
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
 });
