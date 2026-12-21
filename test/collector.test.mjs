@@ -235,6 +235,40 @@ test("collector: two pushed versions of one request count its prompt once and ke
   }
 });
 
+test("collector: pushed Claude Code copies with equal prompt totals keep fresh input, and Codex copies that disagree on the cache type count the prompt once", async () => {
+  const ts = "2026-12-09T10:00:00.000Z";
+  // Claude Code reports fresh input apart from the cache counts: 5000 fresh, 3000 cache writes, 3000 cache reads.
+  const claude = { id: "req_2", request_id: "req_2", model: "claude-opus-5-5", tool: "claude-code", ts, session: "s2", input: 5000, output: 158 };
+  const noReads = { ...claude, cache_write: 3000 };
+  const noWrites = { ...claude, cache_read: 3000 };
+  // A Codex prompt of 9003 tokens. The same 6000 cached tokens are writes in one copy and reads in the other.
+  const codex = { id: "codex-resp:r2", model: "gpt-5.4", tool: "codex", ts, session: "s1", input: 3003, output: 300 };
+  const asWrites = { ...codex, cache_write: 6000 };
+  const asReads = { ...codex, cache_read: 6000 };
+  const results = [];
+  for (const order of [[noReads, noWrites, asWrites, asReads], [asReads, asWrites, noWrites, noReads]]) {
+    const use = await aiUseAfter(order.map((r) => ({ calls: [r] })), "/v1/calls");
+    assert.equal(use.tokens, 11158 + 9303);
+    const k = use.rows.find((r) => r.id === "req_2");
+    assert.deepEqual([use.rows.length, k.input, k.cache_write, k.cache_read], [2, 5000, 3000, 3000]);
+    results.push(use.rows.find((r) => r.id === "codex-resp:r2"));
+  }
+  assert.deepEqual(results[0], results[1], "the Codex row is the same in both orders");
+});
+
+test("collector: three Gemini CLI versions of one request, without the cache and tool counts, without the tool count, and complete, count it once in every order", async () => {
+  const full = withAttr(JSON.parse(await readFile(fx("otlp-gemini-cli-0.73.0.json"), "utf8")), "tool_token_count", 100);
+  // 5001 input tokens of which 3000 cached, 100 tool tokens, 100 output tokens with thinking. The total stays 5101, so all three have one key.
+  const noTool = withAttr(full, "tool_token_count");
+  const neither = withAttr(noTool, "cached_content_token_count");
+  const v = [neither, noTool, full];
+  for (const order of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
+    const use = await aiUseAfter(order.map((i) => v[i]));
+    assert.equal(use.tokens, 2001 + 100 + 3000 + 100, `order ${order}`);
+    assert.deepEqual([use.rows.length, use.rows[0].input, use.rows[0].cache_read], [1, 2101, 3000], `order ${order}`);
+  }
+});
+
 test("collector: a path of very many slashes is answered with 404 at once, before any token check", async () => {
   const c = createCollector({ token: "secret", store: memoryStore(), project: "my-project", log: quiet });
   const started = Date.now();

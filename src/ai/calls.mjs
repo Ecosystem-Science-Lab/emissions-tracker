@@ -30,14 +30,22 @@ export const blankCall = () => ({
 const promptOf = (c) => num(c.input) + num(c.cache_write) + num(c.cache_read);
 
 /**
+ * Tools whose readers compute fresh input as an input count that includes the cache counts,
+ * less those counts (src/ai/otlp.mjs, readers/gemini-cli.mjs, readers/codex.mjs). In their
+ * records, a cache count that is missing is in input.
+ */
+const INPUT_LESS_CACHE = new Set(["gemini-cli", "codex"]);
+
+/**
  * Merge two records of the same call: the largest count per field and the earliest time.
- * A record can lack a count that another record of the same call has: a cache count that a
- * source did not send, or output written while the response was still streaming.
- * Two records with the same prompt total describe one prompt split two ways. Gemini CLI and
- * Codex give input with the cache counts in it, so a record without a cache count has those
- * tokens in input. For such records input is the prompt total less the merged cache counts,
- * so no token is counted twice. Records with different prompt totals report the parts apart
- * (Claude Code, Antigravity), so the largest count per field applies to input too.
+ * A record can lack a count that another record of the same call has: a count that a source
+ * did not send, or output written while the response was still streaming.
+ * For Gemini CLI and Codex, a record without a cache count has those tokens in input, so the
+ * largest input would count them twice. For these tools the prompt is the largest prompt total
+ * of the two records, and input is that total less the merged cache counts. Cache writes are
+ * reduced, when needed, so that the cache counts are not more than the prompt.
+ * Other tools (Claude Code, Antigravity) report input apart from the cache counts, so the
+ * largest count per field applies to input too.
  * A shortfall row (`unlogged`) is recomputed on each collector run, so the most recently
  * collected one replaces the other.
  */
@@ -45,7 +53,12 @@ export function mergeCall(a, b) {
   if (a.unlogged && b.unlogged) return String(b.collected_at ?? "") > String(a.collected_at ?? "") ? b : a;
   const out = { ...b, ...a };
   for (const k of COUNTS) out[k] = Math.max(num(a[k]), num(b[k]));
-  if (promptOf(a) === promptOf(b)) out.input = Math.max(0, promptOf(a) - out.cache_write - out.cache_read);
+  if (INPUT_LESS_CACHE.has(toolOf(a)) || INPUT_LESS_CACHE.has(toolOf(b))) {
+    const prompt = Math.max(promptOf(a), promptOf(b));
+    out.cache_write = Math.min(out.cache_write, prompt - out.cache_read);
+    out.cache_write_1h = Math.min(out.cache_write_1h, out.cache_write);
+    out.input = prompt - out.cache_write - out.cache_read;
+  }
   if (b.ts && (!a.ts || b.ts < a.ts)) out.ts = b.ts;
   return out;
 }

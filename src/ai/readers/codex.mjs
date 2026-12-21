@@ -7,7 +7,7 @@
 //    directory; turn_context carries the model.
 //  - Since rust-v0.153.0 each model response is written as a token_usage_record with a
 //    response_id, which is used here. A forked session copies its parent's records, so records
-//    are counted once per response_id.
+//    are counted once per response_id. Copies of one response merge with mergeCall.
 //  - Older files only have token_count events with a running total. Those are counted from the
 //    increase in the total, skipping repeats and the synthetic totals Codex writes when the
 //    context window fills.
@@ -16,6 +16,7 @@
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { walkFiles } from "../../util/files.mjs";
+import { mergeCall } from "../calls.mjs";
 
 const n = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
 
@@ -130,7 +131,7 @@ export async function collectCodex(codexHome, match, since = 0) {
       if (since && (await stat(file)).mtimeMs < since) continue;
       const found = parseRollout(await readFile(file, "utf8"), match);
       if (found.length) files++;
-      for (const c of found) if (!calls.has(c.id)) calls.set(c.id, c);
+      for (const c of found) calls.set(c.id, calls.has(c.id) ? mergeCall(calls.get(c.id), c) : c);
     }
   }
   return { calls, files };

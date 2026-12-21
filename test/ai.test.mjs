@@ -258,6 +258,29 @@ test("Gemini CLI: a record updated between two collect runs counts its prompt on
   assert.deepEqual(rows.map((r) => [r.input, r.cache_read, r.output]), [[5000, 15000, 450]]);
 });
 
+test("Codex: a rollout with a copy of a response without its cache count, then the complete copy, counts the response once", async () => {
+  const root = await mkdtemp(join(tmpdir(), "el-codex-copy-"));
+  const env = homeEnv(root);
+  const day = join("sessions", "2026", "12", "09");
+  const [name] = await readdir(fx("codex", day));
+  const lines = (await readFile(fx("codex", day, name), "utf8")).split("\n");
+  const i = lines.findIndex((l) => l.includes('"token_usage_record"'));
+  const partial = JSON.parse(lines[i]);
+  delete partial.payload.usage.cached_input_tokens;
+  lines.splice(i, 0, JSON.stringify(partial));
+  await mkdir(join(root, ".codex", day), { recursive: true });
+  await writeFile(join(root, ".codex", day, name), lines.join("\n"));
+  const config = join(root, "emissions-tracker.json");
+  await writeFile(config, JSON.stringify({ sources: [{ module: "ai-use", dir: "use" }] }));
+  await cli(["collect", "--config", config, "--match", "my-project", "--tools", "codex", "--dir", join(root, "use")], { env, cwd: root });
+  const { out } = await cli(["report", "--config", config, "--today", "2026-12-20", "--json", "-"], { env, cwd: root });
+  const info = JSON.parse(out.join("\n")).info.ai_use;
+  assert.deepEqual([info.model_requests, info.tokens], [1, 9303]);
+  const [label] = await readdir(join(root, "use", "requests"));
+  const rows = (await readFile(join(root, "use", "requests", label), "utf8")).trim().split("\n").map((l) => JSON.parse(l));
+  assert.deepEqual(rows.map((r) => [r.input, r.cache_read, r.output]), [[3003, 6000, 300]]);
+});
+
 test("Codex: telemetry (captured from 0.175.0) and the session file give the same request once", async () => {
   // 9,003 input tokens of which 6,000 cached, 300 output tokens of which 120 reasoning.
   const body = JSON.parse(await readFile(fx("otlp-codex-0.175.0.json"), "utf8"));
