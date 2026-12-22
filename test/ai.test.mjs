@@ -811,3 +811,35 @@ test("push: a new reasoning count reaches the collector even when total output i
     await new Promise((r) => server.close(r));
   }
 });
+
+test("push: a change in only the 1-hour cache writes, thinking or web counts reaches the collector", async () => {
+  const root = await mkdtemp(join(tmpdir(), "el-push-counts-"));
+  const env = { ...homeEnv(root), EMISSIONS_TRACKER_TOKEN: "secret" };
+  const logs = join(root, ".claude", "projects", "my-project");
+  await mkdir(logs, { recursive: true });
+  const dir = join(root, "collector");
+  const server = startServer({ port: 0, token: "secret", storeDir: dir, project: "my-project", log: () => {} });
+  await new Promise((r) => server.once("listening", r));
+  const endpoint = `http://127.0.0.1:${server.address().port}/ai-use`;
+  const send = async (extra, expected) => {
+    const usage = { input_tokens: 10, cache_creation_input_tokens: 2000, output_tokens: 300, ...extra };
+    await writeFile(join(logs, "s1.jsonl"), JSON.stringify({ type: "assistant", timestamp: "2026-12-09T16:00:00.000Z", sessionId: "s1", requestId: "req_sample",
+      cwd: "/code/my-project", message: { id: "msg_sample", model: "claude-opus-4-8", usage } }) + "\n");
+    const { out } = await cli(["push", "--endpoint", endpoint, "--match", "my-project", "--tools", "claude"], { env, cwd: root });
+    assert.ok(out.some((line) => line.startsWith(`Sent ${expected} new or changed`)), out.join("\n"));
+  };
+  try {
+    const steps = [{}, { cache_creation: { ephemeral_1h_input_tokens: 1200 } }, { output_tokens_details: { thinking_tokens: 120 } },
+      { server_tool_use: { web_search_requests: 1 } }, { server_tool_use: { web_search_requests: 1, web_fetch_requests: 2 } }];
+    let usage = {};
+    for (const step of steps) {
+      usage = { ...usage, ...step };
+      await send(usage, 1);
+      await send(usage, 0);
+    }
+    const last = (await fileStore(dir).read()).at(-1);
+    assert.deepEqual([last.cache_write, last.cache_write_1h, last.thinking, last.web_search, last.web_fetch], [2000, 1200, 120, 1, 2]);
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});

@@ -117,6 +117,9 @@ export async function pushCalls(found, { url, token, stateFile, batchSize = 1000
     // with the same counts would change nothing.
     const counts = [row.input, row.cache_write, row.cache_read, row.output];
     if (row.raw) counts.push(row.raw);
+    // Added only when one is above 0, so a row without them keeps the signature that earlier versions saved.
+    const others = [row.cache_write_1h, row.thinking, row.web_search, row.web_fetch].map((v) => v ?? 0);
+    if (others.some((v) => v > 0)) counts.push(others);
     const sig = JSON.stringify(counts);
     if (sent[id] !== sig) pending.push([id, sig, row]);
   }
