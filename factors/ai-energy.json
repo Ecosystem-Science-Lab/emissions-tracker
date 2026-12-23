@@ -13,7 +13,7 @@
     "session_total_reply_tokens": 256,
     "divisor": 1.339,
     "basis": "token_basis_constants.csv: W_in 0.30 (energy of an uncached input token relative to an output token), D = 1 + W_in x 1.13 = 1.339. The dataset has no value for a cache write. This package gives a cache write the weight of an uncached input token, because the model processes each of those tokens in full.",
-    "cache_read_basis": "Weight of a cache-read token = cache_read + cache_read_per_output_token x output tokens of the request, counted up to 2,000, the longest reply in the measurements of Krupp and others (2026). Central: Sreenivasa (2026), 8-bit cache, 4 to 16 sessions on the same GPUs. High: the same source, 16-bit cache, one session. Low: Cho and others (2026), lowest fitted value. The measured joules are divided by the energy of an output token of the same or a similar model in dataset v3.2.0. A session total has no reply length, so it takes that of the measurements, 256 tokens. docs/method-ai.md gives the arithmetic."
+    "cache_read_basis": "Weight of a cache-read token = cache_read + cache_read_per_output_token x output tokens of the request, counted up to 2,000, the longest reply in the measurements of Krupp and others (2026). Central: Sreenivasa (2026), 8-bit cache, 4 to 16 sessions on the same GPUs. High: the same source, 16-bit cache, one session. Low: Cho and others (2026), lowest fitted value. The measured joules are divided by the energy of an output token of the same or a similar model in dataset v3.2.0. A session total has no reply length, so it takes that of the measurements, 256 tokens. The frontier class has its own two values, because the energy of a cache read does not increase in proportion to the energy of a model. Central: Krupp and others (2026), fit for Mistral-Small-2603. High: the central values of the other classes, which assume an increase in proportion. docs/method-ai.md gives the arithmetic."
   },
   "classes": {
     "small": {
@@ -41,7 +41,9 @@
       "construction_kg_co2e_per_million_effective_tokens": { "low": 0.00185859, "central": 0.00560246, "high": 0.0076601 },
       "training_kg_co2e_per_million_billed_tokens": 0.0128445,
       "measured_models": 3,
-      "low_model": "meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8"
+      "low_model": "meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8",
+      "cache_read": { "low": 0.0004, "central": 0.0023, "high": 0.011 },
+      "cache_read_per_output_token": { "low": 0, "central": 0.000026, "high": 0.000125 }
     },
     "basis": "Central: term_constants.csv, the mean of the measured open models of the class on H100 accelerators. High: the conservative high case in the same file (more host power, more idle capacity, PUE 1.45, lower utilisation). Low: the measured model of the class with the lowest footprint, from model_factors.csv. Facility electricity includes the host, idle capacity and data center overhead (PUE 1.20). Training is the same in all three cases."
   },

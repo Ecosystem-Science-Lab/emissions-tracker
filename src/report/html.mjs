@@ -178,7 +178,7 @@ ${yearChart(pub, colors)}
 </table></div>
 ${ais.length ? `<h2>AI Use</h2>
 ${ais.map(aiParagraph).join("\n")}
-<p class="muted">No AI company publishes the measured energy of its models. This report gives each model the published factors of a class of measured open models (<a href="https://doi.org/10.1016/j.spc.2026.11.003">Llopis-Garcia 2026</a>). In the package's own factors, the energy of cached input is based on measurements of one open model (<a href="https://arxiv.org/abs/2612.20495">Sreenivasa 2026</a>).</p>` : ""}
+<p class="muted">No AI company publishes the measured energy of its models. This report gives each model the published factors of a class of measured open models (<a href="https://doi.org/10.1016/j.spc.2026.11.003">Llopis-Garcia 2026</a>). In the package's own factors, the energy of cached input is based on measurements of two open models (<a href="https://arxiv.org/abs/2612.20495">Sreenivasa 2026</a>, <a href="https://arxiv.org/abs/2610.39621">Krupp and others 2026</a>).</p>` : ""}
 ${factorText ? `<p class="muted">Factor versions: ${factorText}.</p>` : ""}
 <p class="muted">Each range comes from the low and high factor of its source. Year and month figures are rounded so that they add up to the totals shown.</p>
 <p class="muted">This page was made with <a href="https://github.com/Ecosystem-Science-Lab/emissions-tracker" rel="noreferrer">emissions-tracker</a>.</p>

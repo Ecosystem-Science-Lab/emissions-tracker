@@ -15,6 +15,7 @@ const SUMMED = ["input", "cache_write", "cache_read", "output", "web_search", "w
  * W is the weight of a cache-read token. It increases with the length of the reply, because the
  * model reads the whole cached history again for each token that it writes:
  *   W = cache_read + cache_read_per_output_token x output, with output counted up to max_reply_tokens
+ * A class can have its own two values.
  * Electricity, server manufacture and data center construction are charged on effective tokens;
  * model training is charged on all tokens. `parts` splits the central kg CO2e.
  */
@@ -27,10 +28,11 @@ export function callEstimate(call, factors) {
   const fixed = num(call.output) * w.output + num(call.input) * w.input + num(call.cache_write) * w.cache_write;
   // A session total covers many replies, so its output is not the length of one reply.
   const reply = call.unlogged ? (w.session_total_reply_tokens ?? 0) : Math.min(num(call.output), w.max_reply_tokens ?? 0);
+  const weights = c.cache_read ? c : w;
   const training = (billed / 1e6) * c.training_kg_co2e_per_million_billed_tokens;
   const out = { class: placed.class, placed: placed.placed, effective_tokens: {}, kwh: {}, kg_co2e: {}, parts: {} };
   for (const s of SCENARIOS) {
-    const cacheRead = w.cache_read[s] + (w.cache_read_per_output_token?.[s] ?? 0) * reply;
+    const cacheRead = weights.cache_read[s] + (weights.cache_read_per_output_token?.[s] ?? 0) * reply;
     const eff = (fixed + num(call.cache_read) * cacheRead) / w.divisor;
     const kwh = (eff / 1e6) * c.kwh_per_million_effective_tokens[s];
     const hardware = (eff / 1e6) * c.embodied_kg_co2e_per_million_effective_tokens[s];

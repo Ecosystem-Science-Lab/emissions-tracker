@@ -15,21 +15,24 @@ The measurements behind the factors give energy per output token. The method fir
 ```
 effective tokens = (output + 0.30 × (fresh input + cache write) + W × cache read) / 1.339
 
-W = 0.011 + 0.000125 × output tokens of the request, counted up to 2,000
+small and mid:  W = 0.011  + 0.000125 × output tokens of the request
+frontier:       W = 0.0023 + 0.000026 × output tokens of the request
+
+The output in W is counted up to 2,000 tokens.
 ```
 
 | Value | Meaning | Basis |
 |---|---|---|
 | 0.30 | Energy of a fresh input token relative to an output token | Measured (ML.ENERGY); the dataset gives a band of 0.10 to 0.40 |
 | 0.30 | Energy of a cache-write token relative to an output token | Assumption of this package. The dataset has no value for a cache write. The model processes these tokens in full, so they take the weight of fresh input. |
-| W | Energy of a cache-read token relative to an output token: 0.024 for a reply of 100 tokens, 0.061 for 400, 0.261 for 2,000 or more | Measured on one model (Sreenivasa, 2026). See [Cached Input](#cached-input). |
+| W | Energy of a cache-read token relative to an output token. With a reply of 400 tokens: 0.061 (small and mid), 0.013 (frontier) | Measured on two models (Sreenivasa, 2026; Krupp and others, 2026). See [Cached Input](#cached-input). |
 | 1.339 | Divisor | The measured energy per output token already includes the energy of the benchmark's own input (1.13 input tokens per output token). The divisor, 1 + 0.30 × 1.13, removes that energy so that it is counted once. |
 
 ### Cached Input
 
 A coding agent sends its whole history with each request, and the provider keeps most of it in a cache. Reading the cache takes little energy. Most of the cost comes later: the model reads the whole history again for each token that it writes. The energy of a cache-read token therefore increases with the length of the reply.
 
-Sreenivasa (2026) measured this cost for Qwen3-30B-A3B on two H100 accelerators, with 16,000 to 240,000 cached tokens and a reply of 256 tokens. The dataset of Llopis-Garcia has the same model on the same hardware: 0.1197 J per output token, which is 0.0894 J after division by 1.339. The weights are the measured joules divided by 0.0894 J.
+**Small and mid classes.** Sreenivasa (2026) measured this cost for Qwen3-30B-A3B on two H100 accelerators, with 16,000 to 240,000 cached tokens and a reply of 256 tokens. The dataset of Llopis-Garcia has the same model on the same hardware: 0.1197 J per output token, which is 0.0894 J after division by 1.339. The weights are the measured joules divided by 0.0894 J.
 
 | Case | Joules per 1,000 cache-read tokens, reply of 256 tokens | Part that does not depend on the reply | Weight |
 |---|---|---|---|
@@ -39,9 +42,33 @@ Sreenivasa (2026) measured this cost for Qwen3-30B-A3B on two H100 accelerators,
 
 - **Central case.** A provider serves many sessions on the same accelerators, so the package uses the measurements with shared accelerators. The source gives no split between the two parts for shared accelerators. The package uses the split of one session with the same 8-bit cache at 240,000 tokens (1.13 of 4.39 J, 26%).
 - **Low case.** Cho and others (2026) fitted the energy of each token type to the runs of coding agents. Their lowest value for a cached token is 0.54 mJ (Qwen3.6-35B-A3B on a B200). The dataset has a similar model on a B200, Qwen3-30B-A3B, at 0.0739 J per output token after the division. Their fit has no term for output times history, so it can count part of the cost of cached input as output. The low case is therefore a lower bound.
-- **Length of the reply.** Sreenivasa measured replies of 256 tokens only. Krupp and others (2026) measured replies of 500 to 2,000 tokens with 10,000 to 200,000 input tokens and batches of 1 to 16 requests. Their fit has a term for output times input that is linear in both, and it explains 99% of the variation. The package takes the linear form from that result, and it takes no value from it. A longer reply counts as 2,000 tokens, the longest that they measured. This makes the estimate of a request with a longer reply too low if the increase continues.
+
+**Frontier class.** The energy of a cache read depends on the size of the cache that a model keeps for each token. This size does not increase in proportion to the energy of the model, so the weight relative to an output token is lower for a large model. The class takes its values from Krupp and others (2026), who measured Mistral-Small-2603 on two H200. The mean of the class is 1.19 J per output token (0.87767 kWh per million, without the factors 1.50, 1.10 and 1.20, divided by 1.339).
+
+| Case | Weight | Basis |
+|---|---|---|
+| Low | 0.0004 | 0.54 mJ of Cho and others, divided by 1.19 J |
+| Central | 0.0023 + 0.000026 × output | The fit of Krupp and others adds 8.59 × 10⁻⁹ Wh (0.0000309 J) for each pair of an input token and an output token. Divided by 1.19 J, this is 0.000026. That is 2.8 times the 0.0000111 J of Sreenivasa. They measured no cache hits, so the first part is 1.0 J per 1,000 tokens of Sreenivasa times 2.8, divided by 1.19 J |
+| High | 0.011 + 0.000125 × output | Central weight of the other classes. It assumes that the energy of a cache read increases in proportion to the energy of the model |
+
+**Checks against other measurements.** The package takes no value from these two sources.
+
+- Manktelow (2026) measured eight models with cached context. A fit to the published data gives the energy that 1,000 cached tokens add to a request with a reply of 200 tokens (experiment c4, 1,024 to 16,384 cached tokens). The licence of the data is CC BY-NC 4.0, so the package does not include it.
+
+| Model | Class | Measured, J | Central weight of this package, J |
+|---|---|---|---|
+| Qwen3-30B-A3B, H100 | small | 3.2 to 4.8 | 3.2 |
+| Llama-3.3-70B, H100 | mid | 9.8 to 21 | 14 |
+| Qwen3-235B-A22B, B200 | frontier | 3.7 to 9.4 | 9.0 (class mean) |
+| Llama-3.1-405B, H200 | frontier | 25 to 34 | 9.0 (class mean; high case 43) |
+
+- Wu and others (2026) fitted the energy of requests to three models with a term for output times context. The term is 0.00001 to 0.000025 J with batches of 1 to 128 requests on a 9B model, against 0.0000111 J in the central case above. It does not decrease when more requests share the accelerator. They measured replies of up to 4,096 tokens.
+
+**Rules for all classes**
+
+- **Length of the reply.** Sreenivasa measured replies of 256 tokens only. Krupp and others (2026) measured replies of 500 to 2,000 tokens with 10,000 to 200,000 input tokens and batches of 1 to 16 requests. Their fit has a term for output times input that is linear in both, and it explains 99% of the variation. The package takes the linear form from that result, and it takes the value of the frontier class from it. A longer reply counts as 2,000 tokens, the longest that they measured. This makes the estimate of a request with a longer reply too low if the increase continues.
 - **Session totals.** Some rows cover the rest of a whole session (`unlogged`). They have no reply length, so the package uses 256 tokens.
-- **Transfer to other models.** The weight comes from one small model with 3 billion active parameters. The package uses it for all three classes, because no such measurement of a larger model was found. In the fit of Krupp and others for Mistral-Small-2603, one request at a time on two H200, 1,000 input tokens add 7.9 J to a reply of 256 tokens. This larger model has more energy per output token too, so the value agrees in order of magnitude only.
+- **Transfer to other models.** Each weight comes from one open model. The two frontier models in the checks differ by a factor of 3 to 9, so the value for a closed model is uncertain. The range includes both.
 
 ### Four Terms
 
@@ -71,11 +98,11 @@ The table gives the result of the calculation for one million tokens of one type
 |---|---|---|---|
 | small | 0.0276 kg CO₂e (53.8 Wh) | 0.0087 kg (16.1 Wh) | 0.0022 kg (3.3 Wh) |
 | mid | 0.0916 kg (176 Wh) | 0.0295 kg (52.8 Wh) | 0.0083 kg (10.7 Wh) |
-| frontier | 0.3433 kg (656 Wh) | 0.1120 kg (197 Wh) | 0.0330 kg (40.0 Wh) |
+| frontier | 0.3433 kg (656 Wh) | 0.1120 kg (197 Wh) | 0.0170 kg (8.3 Wh) |
 
-Example: 100 output tokens of Claude Opus 5.5, a frontier model, are 0.034 g CO₂e. 100 fresh input tokens are 0.011 g, and 100 cache-read tokens are 0.003 g with a reply of 400 tokens. A statement such as "100 tokens of Opus" has a value only when it gives the token type.
+Example: 100 output tokens of Claude Opus 5.5, a frontier model, are 0.034 g CO₂e. 100 fresh input tokens are 0.011 g, and 100 cache-read tokens are 0.002 g with a reply of 400 tokens. A statement such as "100 tokens of Opus" has a value only when it gives the token type.
 
-Training is charged on all tokens, so it is a large part of the figure for a coding agent, which reads most of its input from the cache. For a typical coding request in the paper (7,614 fresh input tokens, 76,986 cache-read tokens and 400 output tokens, frontier class), electricity is 66% of the emissions, training is 31%, and server manufacture and construction are 3%.
+Training is charged on all tokens, so it is a large part of the figure for a coding agent, which reads most of its input from the cache. For a typical coding request in the paper (7,614 fresh input tokens, 76,986 cache-read tokens and 400 output tokens, frontier class), electricity is 50% of the emissions, training is 47%, and server manufacture and construction are 2%.
 
 ## Model Classes
 
@@ -107,7 +134,7 @@ AI companies do not say which data center serves a request. The method gives an 
 
 Set `region` on the `ai-use` source only when your provider guarantees a region, for example when you use models through Amazon Bedrock, Google Vertex AI or Azure in one region. Give a grid ID (`EU27`, `USA`, `DEU`, `SRVC`) or a cloud region as `provider:region` (`aws:us-east-1`, `azure:swedencentral`, `gcp:europe-north1`). The dataset maps 143 cloud regions to their grids ([configuration.md](configuration.md)).
 
-For the coding request above, the United States average (0.3929 kg CO₂e per kWh) gives a result 12% below the result at the world average.
+For the coding request above, the United States average (0.3929 kg CO₂e per kWh) gives a result 9% below the result at the world average.
 
 The time of each request is stored, but the estimate does not use the time of day.
 
@@ -117,11 +144,11 @@ The low and high values come from the dataset and from the measurements of [cach
 
 | | Class energy and hardware | Cache-read weight |
 |---|---|---|
-| Low | Measured model of the class with the lowest footprint | 0.007 |
-| Central | Mean of the measured models of the class | 0.011 + 0.000125 × output |
-| High | Conservative high case of the dataset: more host power (1.88), more idle capacity (1.20), PUE 1.45 and lower utilisation | 0.017 + 0.0002 × output |
+| Low | Measured model of the class with the lowest footprint | 0.007 (frontier 0.0004) |
+| Central | Mean of the measured models of the class | 0.011 + 0.000125 × output (frontier 0.0023 + 0.000026 × output) |
+| High | Conservative high case of the dataset: more host power (1.88), more idle capacity (1.20), PUE 1.45 and lower utilisation | 0.017 + 0.0002 × output (frontier 0.011 + 0.000125 × output) |
 
-For the coding request above, the low value is 0.41 times the central value and the high value is 1.9 times it. With a reply of 1,500 tokens, the two values are 0.21 and 2.2 times it.
+For the coding request above, the low value is 0.60 times the central value and the high value is 2.2 times it. With a reply of 1,500 tokens, the two values are 0.45 and 3.3 times it.
 
 The range combines the low ends, and the high ends, of two inputs. It is a pair of scenarios. It is not a statistical confidence interval.
 
@@ -132,7 +159,6 @@ These uncertainties are outside the range:
 - **Model development.** The training term includes the final training runs only. With all model development in place of the training term, the paper gives 1.5 to 2.9 times the mid-class factor, as a different boundary.
 - **Comparison with measurement.** The paper states that its accuracy against the metered energy of a real service is untested. Published estimates per query for frontier models are 0.7 to 1.6 times the frontier-class energy. Those for mid-class models are 2.4 to 7.2 times the mid-class energy.
 - **Long context.** Energy per output token increases with the length of the context. The factors include this effect for cached history. They do not include it for a long fresh input or for the reply itself, so they understate such a request by an unknown amount.
-- **Cached input of large models.** The weight is measured on one small model ([Cached Input](#cached-input)).
 - **Grid year and hour.** The grid factors are annual averages for 2023.
 
 ## Boundary
@@ -154,11 +180,11 @@ In a greenhouse gas inventory under the GHG Protocol, these emissions are in Sco
 
 State the figure as an estimate and name the method. Example:
 
-> Our AI use caused an estimated 12 kg CO₂e in 2026. We calculated the figure from the token counts of each request with the published factors of Llopis-Garcia (2026) for classes of models, and the measurements of cached input of Sreenivasa (2026). No AI company publishes measured figures for its models.
+> Our AI use caused an estimated 12 kg CO₂e in 2026. We calculated the figure from the token counts of each request with the published factors of Llopis-Garcia (2026) for classes of models, and measurements of cached input (Sreenivasa, 2026; Krupp and others, 2026). No AI company publishes measured figures for its models.
 
 ## Differences From Version 0.3
 
-Version 0.3 of the factor file gave each cache-read token a fixed weight of 0.05 (0.02 to 0.10), an assumption of the paper. Version 0.4 uses the measurements in [Cached Input](#cached-input). At a reply of 312 tokens the two central weights are equal. The estimate is lower for a shorter reply and higher for a longer one. For the coding request above, version 0.3 gives 4.28 Wh and 3.25 g CO₂e, and version 0.4 gives 4.84 Wh and 3.53 g. With a reply of 1,500 tokens, version 0.4 gives 12.5 Wh and 7.41 g.
+Version 0.3 of the factor file gave each cache-read token a fixed weight of 0.05 (0.02 to 0.10), an assumption of the paper. Version 0.4 uses the measurements in [Cached Input](#cached-input). The two central weights are equal at a reply of 312 tokens for the small and mid classes. The estimate is lower for a shorter reply and higher for a longer one. For the frontier class, version 0.4 gives a lower estimate at a reply of up to 1,834 tokens. For the coding request above, version 0.3 gives 4.28 Wh and 3.25 g CO₂e, and version 0.4 gives 2.40 Wh and 2.30 g.
 
 A change to the factors changes past figures too. A copy of an earlier factor file continues to work, with its fixed weight.
 
@@ -184,7 +210,7 @@ The package uses version 3.2.0 of the dataset (23 November 2026), except for its
 - **Corrections to version 3.0.0.** Version 3.1.0 gives two cloud regions in Quebec (`azure:canadaeast`, `gcp:northamerica-northeast1`) the Quebec grid, and it gives the Central African Republic a grid factor of 0.0238 in place of 0. Version 3.2.0 adds model names.
 - **Check against the dataset's calculator.** For the first example in the dataset's README (`gpt-4o`, Azure Sweden Central, 10 million input tokens, 2 million output tokens), the dataset's calculator gives 0.0871 kg CO₂e and a high case of 0.114. The package gives the same two values, and a test checks them. The README of version 3.0.0 printed 0.0849 for this example, which was an error in the README that version 3.1.0 corrects.
 - **Licence of later versions.** Each version from 3.3.0 has a non-commercial licence for six months after its publication, and the licence CC BY 4.0 after that time. This package has the MIT licence, so it includes a version only when that version has the licence CC BY 4.0. `scripts/update-ai-factors.mjs` stops on a version with another licence.
-- **Cache-read weight in version 3.8.0.** Version 3.8.0 (5 December 2026) replaces the cache-read weight of 0.05. The new weight is 0.30 × O / (512 + O), where O is the number of output tokens of the request, and its lowest value is 0.03. For a request with 400 output tokens the weight is 0.13. The dataset's author states that the rule is derived and not yet measured, and that the figures for a coding agent's request increase by up to 69%. With the values of version 3.8.2, the coding request above is 5.09 g CO₂e, which is 1.44 times the central value of this package and below its high value of 6.58 g. This package does not use version 3.8.
+- **Cache-read weight in version 3.8.0.** Version 3.8.0 (5 December 2026) replaces the cache-read weight of 0.05. The new weight is 0.30 × O / (512 + O), where O is the number of output tokens of the request, and its lowest value is 0.03. For a request with 400 output tokens the weight is 0.13. The dataset's author states that the rule is derived and not yet measured, and that the figures for a coding agent's request increase by up to 69%. With the values of version 3.8.2, the coding request above is 5.09 g CO₂e, which is 2.2 times the central value of this package and equal to its high value (5.08 g). This package does not use version 3.8.
 
 ## Changing a Factor
 
@@ -202,6 +228,8 @@ To use your own values in one project, copy `factors/ai-energy.json`, change the
 - Sreenivasa, M. H. (2026). What It Costs to Remember: The Energy of Cached Context in LLM Agents. Preprint. [arXiv:2612.20495](https://arxiv.org/abs/2612.20495). [Data](https://github.com/MEKHALA/cached-context-energy): CC BY 4.0.
 - Cho, S., and others (2026). Long Live the Librarian! A Persistent Search Sub-Agent for Energy-Efficient Multi-Agent Software Engineering Systems. EMNLP 2026. [arXiv:2605.27787](https://arxiv.org/abs/2605.27787).
 - Krupp, L., and others (2026). The Real Cost of Context: Predicting Compute Time and Energy Consumption in LLM Prefill and Decode Phases. Preprint. [arXiv:2610.39621](https://arxiv.org/abs/2610.39621).
+- Manktelow, J. (2026). Measured Energy per Token for Six Open Language Models on NVIDIA H100, H200 and B200, version 1.1. InferenceCarbon Ltd. Preprint and data. [doi:10.5281/zenodo.24324178](https://doi.org/10.5281/zenodo.24324178). Data: CC BY-NC 4.0. Used as a check only.
+- Wu, V., Han, J., Ruf, B., Grari, V., Detyniecki, M., and Ermon, S. (2026). Prefill, Decode, and Context: A Measured Energy Law for Agentic LLM Serving. NeurIPS 2026 Workshop on Resource-Aware Agentic AI. [OpenReview](https://openreview.net/forum?id=IvZ8KlwQfb). Used as a check only.
 - Google. [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing), read 13 December 2026.
 
 [sources.md](sources.md) lists the sources of the whole package and the values taken from each.
