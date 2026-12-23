@@ -26,7 +26,7 @@ export function callEstimate(call, factors) {
   const billed = num(call.input) + num(call.cache_write) + num(call.cache_read) + num(call.output);
   const fixed = num(call.output) * w.output + num(call.input) * w.input + num(call.cache_write) * w.cache_write;
   // A session total covers many replies, so its output is not the length of one reply.
-  const reply = call.unlogged ? Math.min(num(call.output), w.session_total_reply_tokens ?? 0) : Math.min(num(call.output), w.max_reply_tokens ?? 0);
+  const reply = call.unlogged ? (w.session_total_reply_tokens ?? 0) : Math.min(num(call.output), w.max_reply_tokens ?? 0);
   const training = (billed / 1e6) * c.training_kg_co2e_per_million_billed_tokens;
   const out = { class: placed.class, placed: placed.placed, effective_tokens: {}, kwh: {}, kg_co2e: {}, parts: {} };
   for (const s of SCENARIOS) {

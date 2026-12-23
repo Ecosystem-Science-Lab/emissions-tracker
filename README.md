@@ -130,7 +130,7 @@ Each line of the report comes from a source module that `emissions-tracker.json`
 
 No AI company publishes the measured energy or emissions of its models per token. The package uses the peer-reviewed method of Llopis-Garcia (2026). It takes the energy of cached input from newer measurements, in preprints that are not peer reviewed. In the method, a closed model such as Claude Opus or GPT-5 takes the factors of a class of open models whose energy was measured. Each AI figure is therefore an estimate for a class of models.
 
-Example: 100 output tokens of a frontier model are 0.034 g CO₂e, 100 fresh input tokens are 0.011 g, and 100 cache-read tokens are 0.003 g when the reply has 400 tokens. Cached history costs more with a longer reply, because the model reads it again for each token that it writes.
+Example: 100 output tokens of a frontier model are 0.034 g CO₂e, 100 fresh input tokens are 0.011 g, and 100 cache-read tokens are 0.003 g when the reply has 400 tokens. Cached history costs more with a longer reply, because the model reads it again for each token that it writes. This increase stops at 2,000 tokens, the longest reply in the measurements, so the estimate can be too low for longer replies.
 
 The low to high range uses the measured model with the lowest footprint in each class, the dataset's conservative high case, and the range of the measurements of cached input. Three uncertainties are outside the range: the server configuration of the provider (2.1 to 2.8 times the central factor in the paper's alternative case), the class of each closed model, and the absence of a comparison with metered energy.
 

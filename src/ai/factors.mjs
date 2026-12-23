@@ -38,8 +38,8 @@ function checkFactors(f, file) {
   const w = f.token_weights;
   for (const field of ["output", "input", "cache_write"]) if (!(finite(w[field]) && w[field] >= 0)) bad(`token_weights.${field}`, "needs a number of 0 or more");
   if (!isRange(w.cache_read)) bad("token_weights.cache_read", "needs numbers of 0 or more for low, central and high, with low at most central and central at most high");
-  // Both are optional: a copy of an earlier factor file has one cache-read weight for every reply length.
-  if (w.cache_read_per_output_token != null) {
+  // A copy of an earlier factor file has none of these three fields: one cache-read weight for every reply length.
+  if (["cache_read_per_output_token", "max_reply_tokens", "session_total_reply_tokens"].some((field) => w[field] != null)) {
     if (!isRange(w.cache_read_per_output_token)) bad("token_weights.cache_read_per_output_token", "needs numbers of 0 or more for low, central and high, with low at most central and central at most high");
     for (const field of ["max_reply_tokens", "session_total_reply_tokens"]) if (!(finite(w[field]) && w[field] >= 0)) bad(`token_weights.${field}`, "needs a number of 0 or more");
   }

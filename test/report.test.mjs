@@ -186,6 +186,7 @@ test("command line: the region of the AI use source changes the electricity part
   await broken("bad-divisor", (f) => { f.token_weights.divisor = 0; }, /token_weights\.divisor needs a number above 0/);
   await broken("bad-reply-weight", (f) => { f.token_weights.cache_read_per_output_token.central = "x"; }, /token_weights\.cache_read_per_output_token needs numbers/);
   await broken("no-reply-limit", (f) => delete f.token_weights.max_reply_tokens, /token_weights\.max_reply_tokens needs a number of 0 or more/);
+  await broken("no-reply-weight", (f) => delete f.token_weights.cache_read_per_output_token, /token_weights\.cache_read_per_output_token needs numbers/);
   await broken("bad-unmatched", (f) => { f.unmatched_model_class = "huge"; }, /unmatched_model_class must be one of/);
   await broken("reversed-range", (f) => { f.classes.small.kwh_per_million_effective_tokens = { low: 0.2, central: 0.1, high: 0.3 }; }, /classes\.small\.kwh_per_million_effective_tokens needs numbers of 0 or more, with low at most central/);
   await broken("negative-training", (f) => { f.classes.small.training_kg_co2e_per_million_billed_tokens = -1; }, /training_kg_co2e_per_million_billed_tokens needs a number of 0 or more/);
@@ -233,7 +234,8 @@ test("command line: cached history costs more with a longer reply, up to a limit
   near(await run({ output: 1000 }), kwh(1000, 0.136), 0.0005);
   // The reply counts up to 2,000 tokens, so a row that adds up many requests does not multiply its totals.
   near(await run({ output: 50000 }), kwh(50000, 0.261), 0.0005);
-  // A session total has no reply length and takes 256 tokens.
+  // A session total has no reply length and takes 256 tokens, also when its output is less.
+  near(await run({ id: "unlogged:s1:claude-opus-5-5", request_id: null, output: 40, unlogged: true }), kwh(40, 0.043), 0.0005);
   near(await run({ id: "unlogged:s1:claude-opus-5-5", request_id: null, output: 50000, unlogged: true }), kwh(50000, 0.043), 0.0005);
   const old = JSON.parse(await readFile(new URL("../factors/ai-energy.json", import.meta.url), "utf8"));
   old.token_weights = { output: 1, input: 0.3, cache_write: 0.3, cache_read: { low: 0.02, central: 0.05, high: 0.1 }, divisor: 1.339 };
