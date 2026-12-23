@@ -69,11 +69,12 @@ test("energy: each model name takes the class that the dataset or the factor fil
 test("energy: one request matches a hand calculation", () => {
   const e = callEstimate({ model: "claude-opus-5-5", input: 1000, cache_write: 2000, cache_read: 100000, output: 500 }, factors);
   // Effective tokens: (500 output + 0.30 x 3,000 input and cache write + W x 100,000 cache read) / 1.339
-  near(e.effective_tokens.low, (1400 + 0.02 * 100000) / 1.339);
-  near(e.effective_tokens.central, (1400 + 0.05 * 100000) / 1.339);
-  near(e.effective_tokens.high, (1400 + 0.1 * 100000) / 1.339);
+  // W for a reply of 500 tokens: low 0.007, central 0.011 + 0.000125 x 500 = 0.0735, high 0.017 + 0.0002 x 500 = 0.117
+  near(e.effective_tokens.low, (1400 + 0.007 * 100000) / 1.339);
+  near(e.effective_tokens.central, (1400 + 0.0735 * 100000) / 1.339);
+  near(e.effective_tokens.high, (1400 + 0.117 * 100000) / 1.339);
   // Frontier class: 0.87767 kWh per million effective tokens; world grid 0.4832 kg CO2e per kWh
-  const eff = 6400 / 1.339 / 1e6;
+  const eff = 8750 / 1.339 / 1e6;
   near(e.kwh.central, eff * 0.87767);
   near(e.parts.electricity, eff * 0.87767 * 0.4832);
   near(e.parts.hardware, eff * 0.0128425);
@@ -82,8 +83,8 @@ test("energy: one request matches a hand calculation", () => {
   near(e.parts.training, 0.1035 * 0.0128445);
   near(e.kg_co2e.central, eff * (0.87767 * 0.4832 + 0.0128425 + 0.00560246) + 0.1035 * 0.0128445);
   // Low: the measured model with the lowest footprint. High: the conservative high case.
-  near(e.kg_co2e.low, (3400 / 1.339 / 1e6) * (0.291163 * 0.4832 + 0.00513659 + 0.00185859) + 0.1035 * 0.0128445);
-  near(e.kg_co2e.high, (11400 / 1.339 / 1e6) * (1.45002 * 0.4832 + 0.0160531 + 0.0076601) + 0.1035 * 0.0128445);
+  near(e.kg_co2e.low, (2100 / 1.339 / 1e6) * (0.291163 * 0.4832 + 0.00513659 + 0.00185859) + 0.1035 * 0.0128445);
+  near(e.kg_co2e.high, (13100 / 1.339 / 1e6) * (1.45002 * 0.4832 + 0.0160531 + 0.0076601) + 0.1035 * 0.0128445);
   // The example of docs/method-ai.md: 100 output tokens of a frontier model are 0.034 g CO2e.
   near(Math.round(callEstimate({ model: "claude-opus-5-5", output: 100 }, factors).kg_co2e.central * 1e6), 34);
   // The printed factors of Llopis-Garcia (2026), Table 6: kg CO2e per million tokens at 85% input.
@@ -99,8 +100,8 @@ test("energy: the summary groups by UTC day, month and class, and its parts add 
   assert.deepEqual(Object.keys(s.by_class), ["frontier", "mid", "small"]);
   assert.equal(s.total.calls, 3);
   assert.equal(s.total.tokens, 103500 + 50210 + 6000);
-  // Opus 6,400, Sonnet 200 + 3 + 2,500 and Haiku 1,000 + 1,500 weighted tokens, each divided by 1.339
-  const kwh = (6400 * 0.87767 + 2703 * 0.235694 + 2500 * 0.0719732) / 1.339 / 1e6;
+  // Opus 8,750, Sonnet 200 + 3 + (0.011 + 0.000125 x 200) x 50,000 = 2,003 and Haiku 1,000 + 1,500 weighted tokens, each divided by 1.339
+  const kwh = (8750 * 0.87767 + 2003 * 0.235694 + 2500 * 0.0719732) / 1.339 / 1e6;
   near(s.total.kwh.central, kwh);
   near(s.total.kg_co2e_parts.electricity, kwh * 0.4832);
   near(s.total.kg_co2e.central, Object.values(s.total.kg_co2e_parts).reduce((a, b) => a + b, 0));

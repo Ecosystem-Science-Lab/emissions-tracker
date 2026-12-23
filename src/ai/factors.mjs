@@ -38,6 +38,11 @@ function checkFactors(f, file) {
   const w = f.token_weights;
   for (const field of ["output", "input", "cache_write"]) if (!(finite(w[field]) && w[field] >= 0)) bad(`token_weights.${field}`, "needs a number of 0 or more");
   if (!isRange(w.cache_read)) bad("token_weights.cache_read", "needs numbers of 0 or more for low, central and high, with low at most central and central at most high");
+  // Both are optional: a copy of an earlier factor file has one cache-read weight for every reply length.
+  if (w.cache_read_per_output_token != null) {
+    if (!isRange(w.cache_read_per_output_token)) bad("token_weights.cache_read_per_output_token", "needs numbers of 0 or more for low, central and high, with low at most central and central at most high");
+    for (const field of ["max_reply_tokens", "session_total_reply_tokens"]) if (!(finite(w[field]) && w[field] >= 0)) bad(`token_weights.${field}`, "needs a number of 0 or more");
+  }
   if (!(finite(w.divisor) && w.divisor > 0)) bad("token_weights.divisor", "needs a number above 0");
   if (!CLASSES.includes(f.unmatched_model_class)) bad("unmatched_model_class", `must be one of: ${CLASSES.join(", ")}`);
   if (f.grid?.id != null && f.grid.kg_co2e_per_kwh != null) bad("grid", 'has both "id" and "kg_co2e_per_kwh". Remove "id" to use your own number');

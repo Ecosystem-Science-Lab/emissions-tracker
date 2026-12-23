@@ -81,7 +81,7 @@ export default {
 };
 ```
 
-Each call has these fields. Tokens follow one convention for every tool, so the energy factors apply the same way: `input` is fresh input only, `cache_read` is the count of cached input tokens, and `output` includes thinking tokens.
+Each call has these fields. Tokens follow one convention for every tool, so the energy factors apply the same way: `input` is fresh input only, `cache_read` is the count of cached input tokens, and `output` includes thinking tokens. Return one call for each model request. The energy of cached input depends on the length of the reply, so a call that adds up several requests gives a wrong estimate.
 
 ```js
 {
