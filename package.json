@@ -1,6 +1,6 @@
 {
   "name": "emissions-tracker",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Estimate emissions from Claude Code, Codex, Gemini CLI and Antigravity. Report AI use, air travel and other activities.",
   "type": "module",
   "license": "MIT",
