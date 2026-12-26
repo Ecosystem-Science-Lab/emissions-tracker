@@ -155,16 +155,18 @@ test("command line: the region of the AI use source changes the electricity part
   assert.deepEqual(b.grid, { id: "SWE", name: "Sweden", g_co2e_per_kwh: 38.4, year: 2023 });
   assert.deepEqual(a.kwh, b.kwh);
   // Both requests are in the frontier class (gpt-5.4 by the dataset's "gpt-5" pattern):
-  // weighted tokens 17,448,541.95 (Opus) and 5,081,137.8 (gpt-5.4), divided by 1.339, at 0.87767 kWh per million.
-  // The published kWh has the decimals that the page shows (one decimal from 10 kWh), so electricity is checked against 14.767.
-  assert.equal(a.kwh.central, 14.8);
-  near(a.kg_co2e_parts.electricity, 14.767 * 0.4832, 0.001);
-  near(b.kg_co2e_parts.electricity, 14.767 * 0.0384, 0.001);
+  // output and fresh input 13,372,589.1 (Opus) and 685,780.2 (gpt-5.4) weighted tokens, and 169,426,209 cache-read tokens
+  // at 0.0023 + 0.000026 x 2,000 = 0.0543 (both replies are above the limit of 2,000), divided by 1.339, at 0.87767 kWh per million.
+  // The published kWh has the decimals that the page shows (one decimal from 10 kWh), so electricity is checked against 15.245.
+  assert.equal(a.kwh.central, 15.2);
+  near(a.kg_co2e_parts.electricity, 15.245 * 0.4832, 0.001);
+  near(b.kg_co2e_parts.electricity, 15.245 * 0.0384, 0.001);
   for (const part of ["hardware", "construction", "training"]) assert.equal(a.kg_co2e_parts[part], b.kg_co2e_parts[part]);
   // Training: 213,207,643 tokens at 0.0128445 kg per million.
   near(a.kg_co2e_parts.training, 2.739, 0.0005);
-  assert.match(world.html, /Of the emissions from AI use, data center electricity is 70%, model training is 27%, the manufacture of the servers is 2% and the construction of the data centers is 1%\. The grid factor is 0\.483 kg CO₂e per kWh \(World average, 2023\)\./);
+  assert.match(world.html, /Of the emissions from AI use, data center electricity is 71%, model training is 26%, the manufacture of the servers is 2% and the construction of the data centers is 1%\. The grid factor is 0\.483 kg CO₂e per kWh \(World average, 2023\)\./);
   assert.match(world.html, /No AI company publishes the measured energy of its models/);
+  assert.match(world.html, /<a href="https:\/\/arxiv\.org\/abs\/2612\.20495">Sreenivasa 2026<\/a>/);
   await assert.rejects(run({ region: "mars-1" }), /"mars-1" is not a region of factors\/grid-intensity\.json/);
   // A copy of the factor file from version 0.2 stops the report.
   await writeFile(join(world.dir, "old.json"), JSON.stringify({ version: "0.2.0", wh_per_million_tokens: { input: 390 }, grid: { kg_co2e_per_kwh: 0.3497 } }));
@@ -182,6 +184,10 @@ test("command line: the region of the AI use source changes the electricity part
   await broken("no-match", (f) => { f.model_classes = [{ class: "small" }]; }, /Entry 1 of model_classes in .*no-match\.json needs "match"/);
   await broken("bad-range", (f) => { f.classes.mid.kwh_per_million_effective_tokens.high = "x"; }, /classes\.mid\.kwh_per_million_effective_tokens needs numbers/);
   await broken("bad-divisor", (f) => { f.token_weights.divisor = 0; }, /token_weights\.divisor needs a number above 0/);
+  await broken("bad-reply-weight", (f) => { f.token_weights.cache_read_per_output_token.central = "x"; }, /token_weights\.cache_read_per_output_token needs numbers/);
+  await broken("no-reply-limit", (f) => delete f.token_weights.max_reply_tokens, /token_weights\.max_reply_tokens needs a number of 0 or more/);
+  await broken("no-reply-weight", (f) => delete f.token_weights.cache_read_per_output_token, /token_weights\.cache_read_per_output_token needs numbers/);
+  await broken("half-class-weight", (f) => delete f.classes.frontier.cache_read_per_output_token, /classes\.frontier\.cache_read_per_output_token needs numbers/);
   await broken("bad-unmatched", (f) => { f.unmatched_model_class = "huge"; }, /unmatched_model_class must be one of/);
   await broken("reversed-range", (f) => { f.classes.small.kwh_per_million_effective_tokens = { low: 0.2, central: 0.1, high: 0.3 }; }, /classes\.small\.kwh_per_million_effective_tokens needs numbers of 0 or more, with low at most central/);
   await broken("negative-training", (f) => { f.classes.small.training_kg_co2e_per_million_billed_tokens = -1; }, /training_kg_co2e_per_million_billed_tokens needs a number of 0 or more/);
@@ -197,9 +203,9 @@ test("command line: the region of the AI use source changes the electricity part
 
 test("command line: the AI sentence gives whole percents that add up to 100", async () => {
   // One Opus request (frontier class), central case, at the world grid of 0.4832 kg CO2e per kWh.
-  // Effective tokens: (2,000 + 0.30 x 20,000 + 0.05 x 200,000) / 1.339 = 13,442.9, so 0.0134429 million.
-  // Electricity 0.0134429 x 0.87767 x 0.4832 = 0.005701 kg. Hardware x 0.0128425 = 0.000173. Construction x 0.00560246 = 0.0000753.
-  // Training: 222,000 billed tokens x 0.0128445 per million = 0.002852. Total 0.008801 kg: shares 64.8, 32.4, 2.0 and 0.9.
+  // Effective tokens: (2,000 + 0.30 x 20,000 + W x 200,000) / 1.339 with W = 0.0023 + 0.000026 x 2,000 = 0.0543: 14,085.1, so 0.0140851 million.
+  // Electricity 0.0140851 x 0.87767 x 0.4832 = 0.005973 kg. Hardware x 0.0128425 = 0.000181. Construction x 0.00560246 = 0.0000789.
+  // Training: 222,000 billed tokens x 0.0128445 per million = 0.002852. Total 0.009085 kg: shares 65.8, 31.4, 2.0 and 0.9.
   const dir = await mkdtemp(join(tmpdir(), "el-share-"));
   await mkdir(join(dir, "data", "ai-use", "requests"), { recursive: true });
   await writeFile(join(dir, "data", "ai-use", "requests", "a.jsonl"), JSON.stringify({ id: "a", request_id: "q1", ts: "2026-03-01T10:00:00.000Z", model: "claude-opus-5-5", input: 20000, cache_write: 0, cache_read: 200000, output: 2000, tool: "claude-code", source: "claude-code" }) + "\n");
@@ -208,8 +214,37 @@ test("command line: the AI sentence gives whole percents that add up to 100", as
   const pub = JSON.parse(await readFile(join(dir, "r.json"), "utf8"));
   // The shown parts have 3 decimals (0.006, 0.003, 0 and 0), too coarse for percents, so the percents come from the unrounded parts.
   assert.deepEqual(pub.info.ai_use.kg_co2e_parts, { electricity: 0.006, hardware: 0, construction: 0, training: 0.003 });
-  assert.deepEqual(pub.info.ai_use.kg_co2e_share_percent, { electricity: 65, hardware: 2, construction: 1, training: 32 });
-  assert.match(await readFile(join(dir, "r.html"), "utf8"), /data center electricity is 65%, model training is 32%, the manufacture of the servers is 2% and the construction of the data centers is 1%\./);
+  assert.deepEqual(pub.info.ai_use.kg_co2e_share_percent, { electricity: 66, hardware: 2, construction: 1, training: 31 });
+  assert.match(await readFile(join(dir, "r.html"), "utf8"), /data center electricity is 66%, model training is 31%, the manufacture of the servers is 2% and the construction of the data centers is 1%\./);
+});
+
+test("command line: cached history costs more with a longer reply, up to a limit, and a copy of an earlier factor file keeps its fixed weight", async () => {
+  // kWh = (output + W x 10 billion cache read) / 1.339 / 1,000,000 x kWh per million.
+  // Frontier: 0.87767 and W = 0.0023 + 0.000026 x reply. Small: 0.0719732 and W = 0.011 + 0.000125 x reply.
+  const run = async (row, factors = null) => {
+    const dir = await mkdtemp(join(tmpdir(), "el-reply-"));
+    await mkdir(join(dir, "data", "ai-use", "requests"), { recursive: true });
+    const base = { id: "a", request_id: "q1", ts: "2026-03-01T10:00:00.000Z", model: "claude-opus-5-5", session: "s1", input: 0, cache_write: 0, cache_read: 1e10, tool: "claude-code", source: "claude-code" };
+    await writeFile(join(dir, "data", "ai-use", "requests", "a.jsonl"), JSON.stringify({ ...base, ...row }) + "\n");
+    if (factors) await writeFile(join(dir, "f.json"), JSON.stringify(factors));
+    await writeFile(join(dir, "emissions-tracker.json"), JSON.stringify({ sources: [{ module: "ai-use", ...(factors ? { factors: join(dir, "f.json") } : {}) }] }));
+    await main(["report", "--config", join(dir, "emissions-tracker.json"), "--today", "2026-12-13", "--json", join(dir, "r.json")], ctx);
+    return JSON.parse(await readFile(join(dir, "r.json"), "utf8")).info.ai_use.kwh.central;
+  };
+  const kwh = (output, w, perMillion = 0.87767) => ((output + w * 1e10) / 1.339 / 1e6) * perMillion;
+  near(await run({ output: 100 }), kwh(100, 0.0049), 0.051);
+  near(await run({ output: 100, model: "claude-haiku-5-5" }), kwh(100, 0.0235, 0.0719732), 0.051);
+  near(await run({ output: 1000 }), kwh(1000, 0.0283), 0.51);
+  near(await run({ output: 1000, model: "claude-haiku-5-5" }), kwh(1000, 0.136, 0.0719732), 0.051);
+  // The reply counts up to 2,000 tokens, so a row that adds up many requests does not multiply its totals.
+  near(await run({ output: 50000 }), kwh(50000, 0.0543), 0.51);
+  // A session total has no reply length and takes 256 tokens, also when its output is less.
+  near(await run({ id: "unlogged:s1:claude-opus-5-5", request_id: null, output: 40, unlogged: true }), kwh(40, 0.008956), 0.051);
+  near(await run({ id: "unlogged:s1:claude-opus-5-5", request_id: null, output: 50000, unlogged: true }), kwh(50000, 0.008956), 0.051);
+  const old = JSON.parse(await readFile(new URL("../factors/ai-energy.json", import.meta.url), "utf8"));
+  old.token_weights = { output: 1, input: 0.3, cache_write: 0.3, cache_read: { low: 0.02, central: 0.05, high: 0.1 }, divisor: 1.339 };
+  for (const c of Object.values(old.classes)) if (typeof c === "object") { delete c.cache_read; delete c.cache_read_per_output_token; }
+  near(await run({ output: 1000 }, old), kwh(1000, 0.05), 0.51);
 });
 
 test("command line: the first example of the dataset's README gives the result of the dataset's calculator", async () => {

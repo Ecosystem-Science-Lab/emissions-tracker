@@ -33,11 +33,21 @@ function checkFactors(f, file) {
     for (const field of ["kwh_per_million_effective_tokens", "embodied_kg_co2e_per_million_effective_tokens", "construction_kg_co2e_per_million_effective_tokens"]) {
       if (!isRange(k[field])) bad(`classes.${c}.${field}`, "needs numbers of 0 or more, with low at most central and central at most high");
     }
+    // A class can have its own weight of a cache-read token. It then needs both parts.
+    if (k.cache_read != null || k.cache_read_per_output_token != null) {
+      for (const field of ["cache_read", "cache_read_per_output_token"]) if (!isRange(k[field])) bad(`classes.${c}.${field}`, "needs numbers of 0 or more for low, central and high, with low at most central and central at most high");
+      if (f.token_weights.max_reply_tokens == null) bad("token_weights.max_reply_tokens", "needs a number of 0 or more");
+    }
     if (!(finite(k.training_kg_co2e_per_million_billed_tokens) && k.training_kg_co2e_per_million_billed_tokens >= 0)) bad(`classes.${c}.training_kg_co2e_per_million_billed_tokens`, "needs a number of 0 or more");
   }
   const w = f.token_weights;
   for (const field of ["output", "input", "cache_write"]) if (!(finite(w[field]) && w[field] >= 0)) bad(`token_weights.${field}`, "needs a number of 0 or more");
   if (!isRange(w.cache_read)) bad("token_weights.cache_read", "needs numbers of 0 or more for low, central and high, with low at most central and central at most high");
+  // A copy of an earlier factor file has none of these three fields: one cache-read weight for every reply length.
+  if (["cache_read_per_output_token", "max_reply_tokens", "session_total_reply_tokens"].some((field) => w[field] != null)) {
+    if (!isRange(w.cache_read_per_output_token)) bad("token_weights.cache_read_per_output_token", "needs numbers of 0 or more for low, central and high, with low at most central and central at most high");
+    for (const field of ["max_reply_tokens", "session_total_reply_tokens"]) if (!(finite(w[field]) && w[field] >= 0)) bad(`token_weights.${field}`, "needs a number of 0 or more");
+  }
   if (!(finite(w.divisor) && w.divisor > 0)) bad("token_weights.divisor", "needs a number above 0");
   if (!CLASSES.includes(f.unmatched_model_class)) bad("unmatched_model_class", `must be one of: ${CLASSES.join(", ")}`);
   if (f.grid?.id != null && f.grid.kg_co2e_per_kwh != null) bad("grid", 'has both "id" and "kg_co2e_per_kwh". Remove "id" to use your own number');

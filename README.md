@@ -67,7 +67,7 @@ node bin/emissions-tracker.mjs report --config examples/data/emissions-tracker.j
 
 ```text
 Up to 2026-12-13
-  AI use: 0.11 kg CO2e (0.06 to 0.24)
+  AI use: 0.11 kg CO2e (0.05 to 0.44)
   Air travel: 5,415 kg CO2e (3,491 to 5,415)
   Hotel nights: 250 kg CO2e
   Shipping: 41.3 kg CO2e (30.0 to 55.0)
@@ -118,7 +118,7 @@ emissions-tracker tag --project my-project        # once, inside the repository;
 
 | Source | Input | Method |
 |---|---|---|
-| AI use | Token counts of each model request, from each agent's telemetry or local session files | Token-based method of Llopis-Garcia (2026): electricity, server manufacture, construction and training, by token type and model class. [docs/method-ai.md](docs/method-ai.md) |
+| AI use | Token counts of each model request, from each agent's telemetry or local session files | Token-based method of Llopis-Garcia (2026), with cached input from Sreenivasa (2026) and Krupp and others (2026): electricity, server manufacture, construction and training, by token type and model class. [docs/method-ai.md](docs/method-ai.md) |
 | Air travel | Travel file with one entry for each trip and one leg for each flight | Great circle distance times the UK DESNZ 2026 factors by cabin class, with and without non-CO₂ effects. [docs/method-travel.md](docs/method-travel.md) |
 | Activities such as car miles or kWh | CSV or JSON file of dates and quantities | Quantity times your factor per unit. [docs/configuration.md](docs/configuration.md#sources) |
 | Other items | Entries with a quantity and a factor, or with a kg CO₂e figure | Your factor, by category. [docs/method-other.md](docs/method-other.md) |
@@ -128,13 +128,13 @@ Each line of the report comes from a source module that `emissions-tracker.json`
 
 ## Limits of the AI Estimate
 
-No AI company publishes the measured energy or emissions of its models per token. The package uses the peer-reviewed method of Llopis-Garcia (2026). In that method, a closed model such as Claude Opus or GPT-5 takes the factors of a class of open models whose energy was measured. Each AI figure is therefore an estimate for a class of models.
+No AI company publishes the measured energy or emissions of its models per token. The package uses the peer-reviewed method of Llopis-Garcia (2026). It takes the energy of cached input from newer measurements, in preprints that are not peer reviewed. In the method, a closed model such as Claude Opus or GPT-5 takes the factors of a class of open models whose energy was measured. Each AI figure is therefore an estimate for a class of models.
 
-Example: 100 output tokens of a frontier model are 0.034 g CO₂e, 100 fresh input tokens are 0.011 g, and 100 cache-read tokens are 0.003 g.
+Example: 100 output tokens of a frontier model are 0.034 g CO₂e, 100 fresh input tokens are 0.011 g, and 100 cache-read tokens are 0.002 g when the reply has 400 tokens. Cached history costs more with a longer reply, because the model reads it again for each token that it writes. This increase stops at 2,000 tokens, the longest reply in the measurements, so the estimate can be too low for longer replies.
 
-The low to high range uses the measured model with the lowest footprint in each class, the dataset's conservative high case, and the bounds of the cache-read weight. Three uncertainties are outside the range: the server configuration of the provider (2.1 to 2.8 times the central factor in the paper's alternative case), the class of each closed model, and the absence of a comparison with metered energy.
+The low to high range uses the measured model with the lowest footprint in each class, the dataset's conservative high case, and the range of the measurements of cached input. Three uncertainties are outside the range: the server configuration of the provider (2.1 to 2.8 times the central factor in the paper's alternative case), the class of each closed model, and the absence of a comparison with metered energy.
 
-The provider does not say where a request is served, so electricity is converted at the world average grid factor. The estimate leaves out model development other than the final training runs, network transfer, water use and the electricity of the user's own computer. [docs/method-ai.md](docs/method-ai.md) gives the calculation, the factors and their sources.
+The provider does not say where a request is served, so electricity is converted at the world average grid factor. The estimate leaves out model development other than the final training runs, network transfer, water use and the electricity of the user's own computer. [docs/method-ai.md](docs/method-ai.md) gives the calculation and the factors. [docs/sources.md](docs/sources.md) lists each source and the values taken from it.
 
 ## Privacy
 
